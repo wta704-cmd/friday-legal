@@ -12,4 +12,6 @@
   `web/` 내용을 루트에 푸시 → 이 `pitchos/` 폴더 삭제.
 - 2026-11-30 v4 폴리싱: `refine.css`가 추가되어 `index.html`이 app.css 다음에 로드합니다.
   셸 캐시는 `jokbal-shell-v16`(sw.js)이며, 오프라인 셸 목록에도 refine.css가 들어 있습니다.
+- 2026-11-30 팀원 티어·포지션(web-0.5.1): `js/lib/positions.js` 추가, 셸 캐시 `jokbal-shell-v17`,
+  DB는 마이그레이션 0013(`tier`/`position_soccer`/`position_futsal`).
 - 비밀값 없음: Supabase URL과 anon key만 들어 있습니다(둘 다 공개 전제 값, RLS 보호).

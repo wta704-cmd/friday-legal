@@ -679,7 +679,8 @@ export const teams = {
     return request(
       `/team_member_directory${qs({
         team_id: `eq.${teamId}`,
-        select: 'team_id,user_id,role,status,jersey_number,position,display_name,avatar_path,play_mode',
+        select:
+          'team_id,user_id,role,status,jersey_number,position,display_name,avatar_path,play_mode,tier,position_soccer,position_futsal',
         order: 'role.asc,display_name.asc',
       })}`,
     );
@@ -689,6 +690,23 @@ export const teams = {
     return request('/rpc/set_member_position', {
       method: 'POST',
       body: { p_team: teamId, p_user: userId, p_position: position },
+    });
+  },
+
+  /**
+   * 팀원 티어 + 축구/풋살 포지션 저장 (0013). 팀장·매니저만 — RPC가 판단한다.
+   * 넓은 position(GK/DF/MF/FW)은 서버가 상세 포지션에서 파생해 함께 갱신한다.
+   */
+  setProfile(teamId, userId, { tier = null, soccer = null, futsal = null } = {}) {
+    return request('/rpc/set_member_profile', {
+      method: 'POST',
+      body: {
+        p_team: teamId,
+        p_user: userId,
+        p_tier: tier,
+        p_position_soccer: soccer,
+        p_position_futsal: futsal,
+      },
     });
   },
 

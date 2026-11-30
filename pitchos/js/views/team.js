@@ -1,4 +1,4 @@
-// 팀 탭: 팀 배너, 초대코드, 포지션 필터, 팀원 목록과 관리.
+// 팀 탭: 팀 배너, 초대코드, 팀원 티어·포지션 필터, 팀원 목록과 관리.
 
 import { teams as teamsApi } from '../api.js';
 import {
@@ -11,11 +11,19 @@ import {
   myMember,
 } from '../store.js';
 import { ROLE_LABEL, MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
+import {
+  TIERS,
+  SPORTS,
+  tierOf,
+  positionsFor,
+  positionGroup,
+  primaryPosition,
+  sportOf,
+  normalizeMode,
+} from '../lib/positions.js';
 import { h, crest, badge, button, icon, openSheet, confirmDialog, toast, section, list } from '../ui.js';
 import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openJoinTeam } from './teamForms.js';
-
-const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
 
 async function copyInvite(team) {
   const code = String(team.invite_code || '');
@@ -57,91 +65,208 @@ function inviteCard(team) {
   );
 }
 
-function positionSheet(member, { onChanged }) {
-  openSheet({
+// 팀원 설정 시트: 티어(한 줄) + 축구/풋살 포지션(설명 포함).
+function memberSheet(member, { team, onChanged }) {
+  const teamMode = normalizeMode(team?.mode);
+  let tier = member.tier ? String(member.tier).toLowerCase() : null;
+  let sport = teamMode;
+  let soccer = member.position_soccer || null;
+  let futsal = member.position_futsal || null;
+  let saving = false;
+  let saveButton = null;
+  let sheet = null;
+
+  function currentCode() {
+    return sport === 'soccer' ? soccer : futsal;
+  }
+
+  function pick(code) {
+    if (sport === 'soccer') soccer = soccer === code ? null : code;
+    else futsal = futsal === code ? null : code;
+  }
+
+  async function save() {
+    if (saving) return;
+    saving = true;
+    if (saveButton) saveButton.disabled = true;
+    try {
+      await teamsApi.setProfile(state.teamId, member.user_id, { tier, soccer, futsal });
+      toast('팀원 정보를 저장했습니다.', { kind: 'ok' });
+      sheet?.close();
+      await onChanged?.();
+    } catch (error) {
+      toast(error.message, { kind: 'error', ms: 4000 });
+    } finally {
+      saving = false;
+      if (saveButton) saveButton.disabled = false;
+    }
+  }
+
+  saveButton = button('저장', { block: true, size: 'lg', onClick: () => save() });
+
+  sheet = openSheet({
     title: member.display_name,
     subtitle: `${ROLE_LABEL[member.role] || member.role}${member.jersey_number != null ? ` · #${member.jersey_number}` : ''}`,
-    render: (body, { close }) => {
-      let current = member.position || null;
-      const grid = h('div', { class: 'vote-seg', style: { gridTemplateColumns: 'repeat(4, 1fr)' } });
-      function draw() {
-        grid.replaceChildren(
-          ...POSITIONS.map((position) =>
+    footer: saveButton,
+    render: (body) => {
+      const tierRow = h('div', { class: 'tier-row' });
+      const tierHint = h('p', { class: 'hint-box' });
+
+      function drawTiers() {
+        tierRow.replaceChildren(
+          ...TIERS.map((option) =>
             h(
               'button',
               {
-                class: `vote-btn${current === position ? ' is-active vote-ok' : ''}`,
+                class: `tier-chip${tier === option.value ? ' is-active' : ''}`,
                 type: 'button',
-                style: { height: '46px' },
+                'aria-pressed': tier === option.value ? 'true' : 'false',
                 onclick: () => {
-                  current = current === position ? null : position;
-                  draw();
+                  tier = tier === option.value ? null : option.value;
+                  drawTiers();
                 },
               },
-              position,
+              h('b', null, option.label),
+              h('span', null, option.name),
             ),
           ),
         );
+        const picked = tierOf(tier);
+        tierHint.textContent = picked
+          ? `${picked.label} · ${picked.name} — ${picked.desc}`
+          : '티어를 고르면 한 줄 기준이 표시됩니다. 고른 티어를 다시 누르면 미지정으로 돌아갑니다.';
       }
-      draw();
+      drawTiers();
+
+      const sportSeg = h('div', { class: 'vote-seg', style: { gridTemplateColumns: '1fr 1fr' } });
+      const posList = h('div', { class: 'pos-list' });
+
+      function drawSports() {
+        sportSeg.replaceChildren(
+          ...['soccer', 'futsal'].map((value) => {
+            const info = SPORTS[value];
+            return h(
+              'button',
+              {
+                class: `vote-btn${sport === value ? ' is-active vote-ok' : ''}`,
+                type: 'button',
+                'aria-pressed': sport === value ? 'true' : 'false',
+                style: { height: '54px' },
+                onclick: () => {
+                  sport = value;
+                  drawSports();
+                  drawPositions();
+                },
+              },
+              h('span', null, info.label),
+              h('span', { class: 'sport-format' }, info.format),
+            );
+          }),
+        );
+      }
+
+      function drawPositions() {
+        const selected = currentCode();
+        posList.replaceChildren(
+          ...positionsFor(sport).map((option) => {
+            const isOn = selected === option.code;
+            return h(
+              'button',
+              {
+                class: `pos-option${isOn ? ' is-active' : ''}`,
+                type: 'button',
+                'aria-pressed': isOn ? 'true' : 'false',
+                onclick: () => {
+                  pick(option.code);
+                  drawPositions();
+                },
+              },
+              h('span', { class: `pos-option-code ${positionGroup(sport, option.code) || ''}` }, option.code),
+              h(
+                'span',
+                { class: 'pos-option-main' },
+                h('span', { class: 'pos-option-name' }, option.name),
+                h('span', { class: 'pos-option-desc' }, option.desc),
+              ),
+              isOn ? icon('check', { size: 17, className: 'pos-option-check' }) : null,
+            );
+          }),
+        );
+      }
+
+      drawSports();
+      drawPositions();
 
       body.appendChild(
         h(
           'div',
           { class: 'stack' },
-          h('div', { class: 'field' }, h('span', { class: 'field-label' }, '포지션'), grid),
-          h('p', { class: 'hint-box' }, '포지션은 라인업 자동 배분에 쓰입니다. 다시 누르면 비웁니다.'),
-          button('포지션 저장', {
-            block: true,
-            size: 'lg',
-            onClick: async (event) => {
-              const target = event.currentTarget;
-              target.disabled = true;
-              try {
-                await teamsApi.setPosition(state.teamId, member.user_id, current);
-                toast('포지션을 저장했습니다.', { kind: 'ok' });
-                close();
-                await onChanged?.();
-              } catch (error) {
-                toast(error.message, { kind: 'error' });
-              } finally {
-                target.disabled = false;
-              }
-            },
-          }),
+          h(
+            'div',
+            { class: 'field' },
+            h('span', { class: 'field-label' }, '티어'),
+            tierRow,
+            tierHint,
+          ),
+          h(
+            'div',
+            { class: 'field' },
+            h('span', { class: 'field-label' }, '포지션'),
+            sportSeg,
+            posList,
+            h(
+              'p',
+              { class: 'hint-box' },
+              '축구와 풋살 포지션은 따로 저장됩니다. 라인업 자동 배분에는 지금 종목의 포지션이 쓰입니다.',
+            ),
+          ),
           member.user_id !== state.profile?.id
-            ? button('팀에서 내보내기', {
-                block: true,
-                kind: 'danger',
-                iconName: 'trash',
-                onClick: async () => {
-                  const ok = await confirmDialog({
-                    title: `${member.display_name}님을 내보낼까요?`,
-                    message: '팀 기록은 남지만 이 사람은 더 이상 팀 일정·투표·라인업을 볼 수 없습니다.',
-                    confirmLabel: '내보내기',
-                    danger: true,
-                  });
-                  if (!ok) return;
-                  try {
-                    await teamsApi.removeMember(state.teamId, member.user_id);
-                    toast('내보냈습니다.', { kind: 'ok' });
-                    close();
-                    await onChanged?.();
-                  } catch (error) {
-                    toast(error.message, { kind: 'error', ms: 4000 });
-                  }
-                },
-              })
+            ? h(
+                'div',
+                { class: 'sheet-danger' },
+                button('팀에서 내보내기', {
+                  block: true,
+                  kind: 'danger',
+                  iconName: 'trash',
+                  onClick: async () => {
+                    const ok = await confirmDialog({
+                      title: `${member.display_name}님을 내보낼까요?`,
+                      message: '팀 기록은 남지만 이 사람은 더 이상 팀 일정·투표·라인업을 볼 수 없습니다.',
+                      confirmLabel: '내보내기',
+                      danger: true,
+                    });
+                    if (!ok) return;
+                    try {
+                      await teamsApi.removeMember(state.teamId, member.user_id);
+                      toast('내보냈습니다.', { kind: 'ok' });
+                      sheet?.close();
+                      await onChanged?.();
+                    } catch (error) {
+                      toast(error.message, { kind: 'error', ms: 4000 });
+                    }
+                  },
+                }),
+              )
             : null,
         ),
       );
     },
   });
+
+  return sheet;
 }
 
-function memberRow(member, { manager, onChanged }) {
+function memberRow(member, { teamMode, manager, onChanged }) {
   const isMe = member.user_id === state.profile?.id;
-  const meta = member.jersey_number != null ? `#${member.jersey_number}` : '';
+  const tierInfo = tierOf(member.tier);
+  const primary = primaryPosition(member, teamMode);
+  const sportLabel = primary ? sportOf(primary.mode).label : null;
+  const meta = [
+    member.jersey_number != null ? `#${member.jersey_number}` : null,
+    primary?.meta ? `${sportLabel} ${primary.meta.name}` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const clickable = manager && member.status === 'active';
   const tag = clickable ? 'button' : 'div';
   return h(
@@ -149,7 +274,7 @@ function memberRow(member, { manager, onChanged }) {
     {
       class: `member-row${member.status !== 'active' ? ' is-inactive' : ''}`,
       type: clickable ? 'button' : null,
-      onclick: clickable ? () => positionSheet(member, { onChanged }) : null,
+      onclick: clickable ? () => memberSheet(member, { team: currentTeam(), onChanged }) : null,
     },
     crest(member.display_name || 'P', { size: 40, tone: 'avatar' }),
     h(
@@ -172,8 +297,13 @@ function memberRow(member, { manager, onChanged }) {
       'div',
       { class: 'member-tags' },
       member.status !== 'active' ? badge('나감', 'muted') : null,
-      member.position
-        ? h('span', { class: `pos-badge ${member.position}` }, member.position)
+      tierInfo
+        ? h('span', { class: `tier-badge t-${tierInfo.value}` }, tierInfo.label)
+        : clickable
+          ? h('span', { class: 'tier-badge is-empty' }, '티어')
+          : null,
+      primary
+        ? h('span', { class: `pos-badge ${positionGroup(primary.mode, primary.code) || ''}` }, primary.code)
         : h('span', { class: 'pos-badge is-empty' }, clickable ? '포지션' : '미지정'),
       clickable ? icon('chevron', { size: 16, className: 'chev' }) : null,
     ),
@@ -238,16 +368,22 @@ async function build(root, ctx) {
   const chipRow = h('div', { class: 'chip-row' });
   const listHolder = h('div', { class: 'list' });
 
+  function tierOfMember(member) {
+    return tierOf(member.tier)?.value || null;
+  }
+
   function drawChips() {
-    const pools = {
-      ALL: active.length,
-      GK: active.filter((member) => member.position === 'GK').length,
-      DF: active.filter((member) => member.position === 'DF').length,
-      MF: active.filter((member) => member.position === 'MF').length,
-      FW: active.filter((member) => member.position === 'FW').length,
-    };
+    const pools = { ALL: active.length, NONE: active.filter((member) => !tierOfMember(member)).length };
+    for (const option of TIERS) {
+      pools[option.value] = active.filter((member) => tierOfMember(member) === option.value).length;
+    }
+    const entries = [
+      ['ALL', '전체'],
+      ...TIERS.map((option) => [option.value, option.label]),
+      ['NONE', '미지정'],
+    ];
     chipRow.replaceChildren(
-      ...[['ALL', '전체'], ...POSITIONS.map((position) => [position, position])].map(([value, label]) =>
+      ...entries.map(([value, label]) =>
         h(
           'button',
           {
@@ -260,26 +396,35 @@ async function build(root, ctx) {
             },
           },
           label,
-          h('span', { class: 'chip-count' }, String(pools[value])),
+          h('span', { class: 'chip-count' }, String(pools[value] || 0)),
         ),
       ),
     );
   }
 
   function drawList() {
-    const rows = state.members.filter(
-      (member) =>
-        filter === 'ALL' ||
-        (member.position === filter && member.status === 'active'),
-    );
+    const rows = state.members.filter((member) => {
+      if (filter === 'ALL') return true;
+      if (member.status !== 'active') return false;
+      if (filter === 'NONE') return !tierOfMember(member);
+      return tierOfMember(member) === filter;
+    });
+    const emptyLabel =
+      filter === 'ALL' ? '팀원이 없습니다.' : filter === 'NONE' ? '티어가 미지정인 팀원이 없습니다.' : '이 티어인 팀원이 없습니다.';
     listHolder.replaceChildren(
       ...(rows.length
-        ? rows.map((member) => memberRow(member, { manager, onChanged: async () => {
-            await loadMembers(team.id);
-            drawChips();
-            drawList();
-          } }))
-        : [h('p', { class: 'muted small pad' }, filter === 'ALL' ? '팀원이 없습니다.' : `${filter} 포지션 팀원이 없습니다.`)]),
+        ? rows.map((member) =>
+            memberRow(member, {
+              teamMode: team.mode,
+              manager,
+              onChanged: async () => {
+                await loadMembers(team.id);
+                drawChips();
+                drawList();
+              },
+            }),
+          )
+        : [h('p', { class: 'muted small pad' }, emptyLabel)]),
     );
   }
 
@@ -289,7 +434,7 @@ async function build(root, ctx) {
   content.appendChild(
     section(
       `팀원 ${active.length}명`,
-      manager ? h('span', { class: 'section-note' }, '팀원을 눌러 포지션 변경') : null,
+      manager ? h('span', { class: 'section-note' }, '팀원을 눌러 티어·포지션 변경') : null,
       chipRow,
       listHolder,
     ),
@@ -345,7 +490,7 @@ async function build(root, ctx) {
     h(
       'p',
       { class: 'foot-note' },
-      '포지션은 라인업 자동 배분에 쓰입니다. 팀장·매니저는 팀원을 눌러 포지션을 바꾸거나 내보낼 수 있습니다.',
+      '티어는 팀 안에서의 실력을 한눈에 보여 주고, 포지션은 라인업 자동 배분에 쓰입니다. 팀장·매니저는 팀원을 눌러 티어와 포지션을 바꾸거나 내보낼 수 있습니다.',
     ),
   );
 

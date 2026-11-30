@@ -2286,6 +2286,227 @@ select.input {
   user-select: none;
 }
 
+/* ------------------------------------------------- 팀원 티어 · 포지션 (0013 "매치데이") */
+
+/* 목록 카드의 티어 배지 */
+.tier-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 25px;
+  height: 23px;
+  padding: 0 6px;
+  border-radius: 7px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 850;
+  letter-spacing: 0.01em;
+  font-variant-numeric: tabular-nums;
+}
+
+.tier-badge.t-s {
+  background: #fdf0c8;
+  color: #8a5a00;
+}
+
+.tier-badge.t-a {
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.tier-badge.t-b {
+  background: var(--pos-df-soft);
+  color: var(--pos-df-ink);
+}
+
+.tier-badge.t-c {
+  background: #eef1f5;
+  color: var(--ink-2);
+}
+
+.tier-badge.t-rookie {
+  background: #f4f6f9;
+  color: var(--ink-3);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.tier-badge.is-empty {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+/* 시트: 티어 고르기 */
+.tier-row {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.tier-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-height: 54px;
+  padding: 7px 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink-2);
+  line-height: 1.1;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.tier-chip b {
+  font-size: 16px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+
+.tier-chip span {
+  overflow: hidden;
+  max-width: 100%;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 650;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tier-chip:active {
+  transform: scale(0.97);
+}
+
+.tier-chip.is-active {
+  border-color: var(--brand-strong);
+  background: var(--brand);
+  color: #fff;
+  box-shadow: var(--shadow-green);
+}
+
+.tier-chip.is-active span {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+/* 시트: 종목 표기 */
+.sport-format {
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.vote-btn.is-active .sport-format {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* 시트: 포지션 목록(이름 + 역할 설명) */
+.pos-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.pos-option {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+  min-height: 58px;
+  padding: 9px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-align: left;
+  transition: background var(--dur) var(--ease), border-color var(--dur) var(--ease);
+}
+
+.pos-option:active {
+  background: var(--surface-2);
+}
+
+.pos-option.is-active {
+  border-color: var(--brand-strong);
+  background: var(--brand-soft);
+}
+
+.pos-option-code {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 27px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.pos-option-code.GK {
+  background: var(--pos-gk-soft);
+  color: var(--pos-gk-ink);
+}
+
+.pos-option-code.DF {
+  background: var(--pos-df-soft);
+  color: var(--pos-df-ink);
+}
+
+.pos-option-code.MF {
+  background: var(--pos-mf-soft);
+  color: var(--pos-mf-ink);
+}
+
+.pos-option-code.FW {
+  background: var(--pos-fw-soft);
+  color: var(--pos-fw-ink);
+}
+
+.pos-option-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pos-option-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.pos-option-desc {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.45;
+}
+
+.pos-option-check {
+  flex: 0 0 auto;
+  color: var(--brand-deep);
+}
+
+/* 시트: 내보내기 구역 */
+.sheet-danger {
+  margin-top: 4px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
 /* 넓은 화면에서 프레임이 도드라지지 않게 */
 @media (min-width: 520px) {
   body {
