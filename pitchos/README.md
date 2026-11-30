@@ -29,7 +29,10 @@ web/
     lib/crest.js             이름 기반 자동 엠블럼 (FNV-1a)
     lib/lineup.js            라인업 자동 배분 초안
     lib/pitch.js             전술판(피치 보드) 선수 배치 계산 (단위 테스트)
-    views/                   auth · home(경기·투표) · team · records · my
+    lib/positions.js         팀원 티어·축구/풋살 포지션 정의와 설명 (단위 테스트)
+    lib/board.js             게시판 지역 목록·자동 제목·검증·필터 (단위 테스트)
+    lib/pull.js              당겨서 새로고침의 감쇠·임계치 계산 (단위 테스트)
+    views/                   auth · home(경기·투표) · team · board(게시판) · records · my
   samples/                   테스트용 풋살 GPX 샘플(4쿼터)
   tests/                     node --test 단위 테스트 (CI)
 ```

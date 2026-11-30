@@ -4,6 +4,7 @@
 
 import { crestColor, crestInitials, avatarTone } from './lib/crest.js';
 import { layoutQuarter, PITCH_BOX } from './lib/pitch.js';
+import { PULL_THRESHOLD, pullDistance, pullLabel, isArmed, canStartPull, isPullGesture } from './lib/pull.js';
 
 // ---------------------------------------------------------------------------
 // Elements
@@ -109,6 +110,8 @@ const ICONS = {
   sparkles: 'M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8L12 3ZM18.5 15.5l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1Z',
   arrowRight: 'M5 12h14M13 6l6 6-6 6',
   flag: 'M6 21V4M6 5h11l-1.8 3.5L17 12H6',
+  board: 'M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4',
+  megaphone: 'M4 10.5v3a1.5 1.5 0 0 0 1.5 1.5H8l6.5 3.5V6L8 9.5H5.5A1.5 1.5 0 0 0 4 11M18 9.5a3.5 3.5 0 0 1 0 5',
 };
 
 export function icon(name, { size = 22, className = '', strokeWidth = 1.8 } = {}) {
@@ -932,4 +935,168 @@ export function writePrefs(patch) {
     /* ignore */
   }
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// 당겨서 새로고침 (Pull-to-Refresh)
+// ---------------------------------------------------------------------------
+//
+// 화면 최상단에서 아래로 당기면 상단 인디케이터가 감쇠해 내려오고, 임계치를 넘겨
+// 놓으면 활성 탭을 새로 읽는다.
+//
+// iOS Safari는 최상단에서 아래로 당기면 페이지 자체를 새로고침해 버리므로, 당기는
+// 동안의 touchmove에서만 preventDefault를 한다(위로 스크롤하는 제스처는 그대로
+// 넘긴다). 시트·모달이 열려 있거나 최상단이 아니면 아예 관여하지 않는다.
+
+let pullInstalled = false;
+
+export function installPullToRefresh({ onRefresh, isEnabled = () => true } = {}) {
+  if (pullInstalled || typeof document === 'undefined') return null;
+  pullInstalled = true;
+
+  const iconEl = h('span', { class: 'ptr-icon' }, icon('refresh', { size: 17 }));
+  const textEl = h('span', { class: 'ptr-text' }, pullLabel(0));
+  const indicator = h('div', { class: 'ptr', role: 'status', 'aria-live': 'polite', 'aria-hidden': 'true' }, iconEl, textEl);
+  document.body.appendChild(indicator);
+
+  const HIDDEN = -46;
+  let startY = null;
+  let distance = 0;
+  let active = false;
+  let refreshing = false;
+
+  function paint(value, animate) {
+    indicator.style.transition = animate
+      ? 'transform 0.28s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s ease'
+      : 'none';
+    indicator.style.transform = `translate(-50%, ${value + HIDDEN}px)`;
+    indicator.style.opacity = value > 3 ? '1' : '0';
+  }
+
+  function setText(text) {
+    if (textEl.textContent !== text) textEl.textContent = text;
+  }
+
+  function reset() {
+    active = false;
+    startY = null;
+    distance = 0;
+    indicator.classList.remove('is-armed');
+    setText(pullLabel(0));
+    paint(0, true);
+  }
+
+  function sheetOpen() {
+    return document.body.classList.contains('sheet-open') || Boolean(document.querySelector('.sheet-overlay, .modal-overlay'));
+  }
+
+  function blockedTarget(target) {
+    return Boolean(
+      target?.closest?.('.sheet-overlay, .modal-overlay, .sheet, .modal, .ptr, .toast, textarea, input, select'),
+    );
+  }
+
+  function begin(y, target) {
+    if (refreshing) return;
+    if (blockedTarget(target)) return;
+    if (!canStartPull({ scrollY: window.scrollY || window.pageYOffset || 0, sheetOpen: sheetOpen(), enabled: isEnabled() })) {
+      return;
+    }
+    startY = y;
+    active = true;
+    distance = 0;
+  }
+
+  function move(y, event) {
+    if (!active || startY === null) return false;
+    const dy = y - startY;
+    const scrollY = window.scrollY || window.pageYOffset || 0;
+    if (dy <= 0) {
+      // 위로 올리는 제스처: 가로채지 않고, 내려와 있던 인디케이터만 접는다.
+      if (distance > 0) reset();
+      return false;
+    }
+    if (!isPullGesture({ scrollY, dy })) {
+      reset();
+      return false;
+    }
+    distance = pullDistance(dy);
+    event?.preventDefault?.();
+    indicator.setAttribute('aria-hidden', 'false');
+    indicator.classList.toggle('is-armed', isArmed(distance));
+    setText(pullLabel(distance));
+    paint(distance, false);
+    return true;
+  }
+
+  async function finish() {
+    if (!active) return;
+    const shouldRefresh = isArmed(distance);
+    active = false;
+    startY = null;
+    if (!shouldRefresh) {
+      reset();
+      return;
+    }
+    refreshing = true;
+    indicator.classList.add('is-refreshing');
+    setText(pullLabel(0, { refreshing: true }));
+    paint(PULL_THRESHOLD, true);
+    try {
+      await onRefresh?.();
+    } catch {
+      /* 새로고침 실패는 화면이 각자 알린다 */
+    }
+    // 너무 빨리 사라지면 눌렀는지 알 수 없으니 최소 표시 시간을 준다.
+    await new Promise((resolve) => setTimeout(resolve, 320));
+    refreshing = false;
+    indicator.classList.remove('is-refreshing', 'is-armed');
+    indicator.setAttribute('aria-hidden', 'true');
+    setText(pullLabel(0));
+    distance = 0;
+    paint(0, true);
+  }
+
+  document.addEventListener(
+    'touchstart',
+    (event) => {
+      if (event.touches.length !== 1) return;
+      begin(event.touches[0].clientY, event.target);
+    },
+    { passive: true },
+  );
+
+  document.addEventListener(
+    'touchmove',
+    (event) => {
+      if (!active || event.touches.length !== 1) return;
+      move(event.touches[0].clientY, event);
+    },
+    { passive: false },
+  );
+
+  document.addEventListener('touchend', () => void finish(), { passive: true });
+  document.addEventListener('touchcancel', () => void finish(), { passive: true });
+
+  // 데스크톱(마우스)에서도 같은 동작 — 개발·검증과 넓은 화면에서 쓴다.
+  let mouseDown = false;
+  document.addEventListener('mousedown', (event) => {
+    if (event.button !== 0) return;
+    mouseDown = true;
+    begin(event.clientY, event.target);
+  });
+  document.addEventListener('mousemove', (event) => {
+    if (!mouseDown || !active) return;
+    const handled = move(event.clientY, event);
+    if (handled) event.preventDefault();
+  });
+  document.addEventListener('mouseup', () => {
+    mouseDown = false;
+    void finish();
+  });
+
+  // 화면이 바뀌어 스크롤 위치가 초기화되면 남아 있는 인디케이터를 정리한다.
+  window.addEventListener('hashchange', reset);
+
+  return { reset };
 }

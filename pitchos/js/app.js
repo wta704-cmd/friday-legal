@@ -6,13 +6,15 @@ import { state, reset, loadProfile, loadTeams } from './store.js';
 import { renderAuth } from './views/auth.js';
 import { renderHome } from './views/home.js';
 import { renderTeam } from './views/team.js';
+import { renderBoard } from './views/board.js';
 import { renderRecords } from './views/records.js';
 import { renderMy } from './views/my.js';
-import { h, mount, icon, toast, readPrefs, writePrefs, errorState } from './ui.js';
+import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh } from './ui.js';
 
 const TABS = [
   { id: 'home', label: '경기', icon: 'ball', render: renderHome },
   { id: 'team', label: '팀', icon: 'team', render: renderTeam },
+  { id: 'board', label: '게시판', icon: 'board', render: renderBoard },
   { id: 'records', label: '기록', icon: 'chart', render: renderRecords },
   { id: 'my', label: '마이', icon: 'user', render: renderMy },
 ];
@@ -65,6 +67,16 @@ const ctx = {
     void boot();
   },
 };
+
+// 당겨서 새로고침: 최상단에서 아래로 당기면 활성 탭을 다시 읽는다.
+installPullToRefresh({
+  isEnabled: () => Boolean(getSession()),
+  onRefresh: async () => {
+    // 목록을 들고 있는 화면(게시판)은 이 신호로 캐시를 버리고 다시 받는다.
+    window.dispatchEvent(new Event('jokbal:pullrefresh'));
+    await render();
+  },
+});
 
 async function render() {
   if (!getSession()) {

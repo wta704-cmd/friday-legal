@@ -1,4 +1,5 @@
 // 팀 탭: 팀 배너, 초대코드, 팀원 티어·포지션 필터, 팀원 목록과 관리.
+// 팀장·매니저는 팀원의 티어와 포지션을, 팀원은 자기 포지션만 고칠 수 있다(0014 set_my_position).
 
 import { teams as teamsApi } from '../api.js';
 import {
@@ -66,7 +67,8 @@ function inviteCard(team) {
 }
 
 // 팀원 설정 시트: 티어(한 줄) + 축구/풋살 포지션(설명 포함).
-function memberSheet(member, { team, onChanged }) {
+// selfOnly=true면 본인이 자기 포지션만 고치는 시트다(티어는 팀장·매니저 몫).
+function memberSheet(member, { team, onChanged, selfOnly = false }) {
   const teamMode = normalizeMode(team?.mode);
   let tier = tierOf(member.tier)?.value || null;
   let sport = teamMode;
@@ -90,8 +92,13 @@ function memberSheet(member, { team, onChanged }) {
     saving = true;
     if (saveButton) saveButton.disabled = true;
     try {
-      await teamsApi.setProfile(state.teamId, member.user_id, { tier, soccer, futsal });
-      toast('팀원 정보를 저장했습니다.', { kind: 'ok' });
+      if (selfOnly) {
+        await teamsApi.setMyPosition(state.teamId, { soccer, futsal });
+        toast('내 포지션을 저장했습니다.', { kind: 'ok' });
+      } else {
+        await teamsApi.setProfile(state.teamId, member.user_id, { tier, soccer, futsal });
+        toast('팀원 정보를 저장했습니다.', { kind: 'ok' });
+      }
       sheet?.close();
       await onChanged?.();
     } catch (error) {
@@ -102,11 +109,13 @@ function memberSheet(member, { team, onChanged }) {
     }
   }
 
-  saveButton = button('저장', { block: true, size: 'lg', onClick: () => save() });
+  saveButton = button(selfOnly ? '포지션 저장' : '저장', { block: true, size: 'lg', onClick: () => save() });
 
   sheet = openSheet({
     title: member.display_name,
-    subtitle: `${ROLE_LABEL[member.role] || member.role}${member.jersey_number != null ? ` · #${member.jersey_number}` : ''}`,
+    subtitle: selfOnly
+      ? '내 포지션 설정'
+      : `${ROLE_LABEL[member.role] || member.role}${member.jersey_number != null ? ` · #${member.jersey_number}` : ''}`,
     footer: saveButton,
     render: (body) => {
       const tierRow = h('div', { class: 'tier-row' });
@@ -201,13 +210,19 @@ function memberSheet(member, { team, onChanged }) {
         h(
           'div',
           { class: 'stack' },
-          h(
-            'div',
-            { class: 'field' },
-            h('span', { class: 'field-label' }, '티어'),
-            tierRow,
-            tierHint,
-          ),
+          selfOnly
+            ? h(
+                'p',
+                { class: 'hint-box' },
+                `티어는 팀장·매니저가 설정합니다. 지금 티어: ${tierOf(tier)?.label || '미지정'}`,
+              )
+            : h(
+                'div',
+                { class: 'field' },
+                h('span', { class: 'field-label' }, '티어'),
+                tierRow,
+                tierHint,
+              ),
           h(
             'div',
             { class: 'field' },
@@ -220,7 +235,7 @@ function memberSheet(member, { team, onChanged }) {
               '축구와 풋살 포지션은 따로 저장됩니다. 라인업 자동 배분에는 지금 종목의 포지션이 쓰입니다.',
             ),
           ),
-          member.user_id !== state.profile?.id
+          !selfOnly && member.user_id !== state.profile?.id
             ? h(
                 'div',
                 { class: 'sheet-danger' },
@@ -267,14 +282,16 @@ function memberRow(member, { teamMode, manager, onChanged }) {
   ]
     .filter(Boolean)
     .join(' · ');
-  const clickable = manager && member.status === 'active';
+  const clickable = member.status === 'active' && (manager || isMe);
   const tag = clickable ? 'button' : 'div';
   return h(
     tag,
     {
       class: `member-row${member.status !== 'active' ? ' is-inactive' : ''}`,
       type: clickable ? 'button' : null,
-      onclick: clickable ? () => memberSheet(member, { team: currentTeam(), onChanged }) : null,
+      onclick: clickable
+        ? () => memberSheet(member, { team: currentTeam(), onChanged, selfOnly: !manager })
+        : null,
     },
     crest(member.display_name || 'P', { size: 40, tone: 'avatar' }),
     h(

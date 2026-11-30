@@ -4,6 +4,7 @@
 // filters security-critical data on its own.
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SESSION_KEY } from './config.js';
+import { filtersToQuery } from './lib/board.js';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = null, body = null } = {}) {
@@ -675,6 +676,34 @@ export const teams = {
     });
   },
 
+  /** 참여 전에 초대코드로 팀 이름·종목·인원을 확인한다(0014). 잘못된 코드면 ApiError. */
+  async preview(code) {
+    const rows = await request('/rpc/team_join_preview', {
+      method: 'POST',
+      body: { p_code: code },
+    });
+    return Array.isArray(rows) ? rows[0] || null : rows || null;
+  },
+
+  /**
+   * 초대코드로 참여하면서 본인 포지션을 함께 저장한다(0014).
+   * 포지션은 선택 사항 — null이면 나중에 팀 화면에서 정할 수 있다.
+   */
+  joinWithPosition(code, { soccer = null, futsal = null } = {}) {
+    return request('/rpc/join_team_with_code_position', {
+      method: 'POST',
+      body: { p_code: code, p_position_soccer: soccer, p_position_futsal: futsal },
+    });
+  },
+
+  /** 로그인한 사람이 자기 포지션만 바꾼다(0014). 티어는 여전히 팀장·매니저만. */
+  setMyPosition(teamId, { soccer = null, futsal = null } = {}) {
+    return request('/rpc/set_my_position', {
+      method: 'POST',
+      body: { p_team: teamId, p_position_soccer: soccer, p_position_futsal: futsal },
+    });
+  },
+
   members(teamId) {
     return request(
       `/team_member_directory${qs({
@@ -812,6 +841,45 @@ export const matches = {
         })),
       },
     });
+  },
+};
+
+const BOARD_COLUMNS =
+  'id,author_id,author_name,author_avatar,category,sport,region_sido,region_sigungu,match_date,start_time,venue_name,venue_address,price,title,body,contact_info,status,created_at,updated_at';
+
+export const board = {
+  /** 게시판 목록. filters는 lib/board.js의 EMPTY_FILTERS와 같은 모양. */
+  list(filters = {}, { limit = 60 } = {}) {
+    return request(
+      `/board_post_feed${qs({
+        select: BOARD_COLUMNS,
+        order: 'created_at.desc',
+        limit,
+        ...filtersToQuery(filters),
+      })}`,
+    );
+  },
+
+  /** 글 작성. author_id는 RLS가 본인인지 확인하므로 넘긴 값이 그대로 쓰인다. */
+  async create(payload) {
+    const rows = await request('/board_posts', {
+      method: 'POST',
+      body: payload,
+      prefer: 'return=representation',
+    });
+    return Array.isArray(rows) ? rows[0] || null : rows || null;
+  },
+
+  update(id, patch) {
+    return request(`/board_posts?id=eq.${id}`, {
+      method: 'PATCH',
+      body: patch,
+      prefer: 'return=minimal',
+    });
+  },
+
+  remove(id) {
+    return request(`/board_posts?id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
   },
 };
 

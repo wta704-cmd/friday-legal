@@ -2507,6 +2507,410 @@ select.input {
   border-top: 1px solid var(--line);
 }
 
+/* ------------------------------------------------------------------ 게시판
+   지역 매칭·양도 목록은 카드 한 장에 한 글. 왼쪽 날짜 블록으로 훑고,
+   오른쪽에 구분·종목·시각·금액을 붙인다. */
+
+.board-filters {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.board-filter-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.board-filter-row .chip-row {
+  padding: 0;
+  min-width: 0;
+}
+
+.board-region-select {
+  align-self: flex-start;
+  width: auto;
+  max-width: 150px;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 650;
+  box-shadow: var(--shadow-1);
+}
+
+.board-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.board-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  width: 100%;
+  padding: 12px 13px;
+  text-align: left;
+  background: var(--surface);
+  border: 1px solid #e9ecf1;
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-2);
+  transition: transform 0.14s var(--ease), background 0.16s ease;
+}
+
+.board-card:active {
+  transform: scale(0.99);
+  background: var(--surface-2);
+}
+
+.board-card.is-closed {
+  opacity: 0.62;
+}
+
+.board-card .date-block {
+  width: 44px;
+  height: 46px;
+  margin-top: 1px;
+}
+
+.board-card .date-block.is-transfer {
+  background: #fff4e6;
+  border-color: #f7e0c3;
+  color: #a75a0a;
+}
+
+.board-card .chev {
+  margin-top: 14px;
+  color: var(--ink-4);
+}
+
+.board-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.board-tags {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.board-tag {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #eef1f6;
+  color: #5b6472;
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+}
+
+.board-tag.t-match {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.board-tag.t-transfer {
+  background: #fff1df;
+  color: #a75a0a;
+}
+
+.board-tag.t-sport {
+  background: #eef1f6;
+  color: #59616e;
+}
+
+.board-tag.t-open {
+  background: #e4f8ec;
+  color: #0b7a37;
+}
+
+.board-tag.t-closed {
+  background: #f0f2f6;
+  color: #98a2b3;
+}
+
+.board-time {
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.board-title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.36;
+}
+
+.board-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.board-region {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-weight: 650;
+}
+
+.board-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-price {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--brand-deep);
+  font-size: 13px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+/* 상세 시트 */
+.board-info-list {
+  padding: 2px 13px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+}
+
+.board-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid #f0f2f6;
+}
+
+.board-info:last-child {
+  border-bottom: 0;
+}
+
+.board-info-icon {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--ink-4);
+}
+
+.board-info-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.board-info-label {
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+.board-info-value {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.45;
+  word-break: break-all;
+}
+
+.board-body {
+  color: var(--ink-2);
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1.62;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.board-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+/* 글쓰기: 자동 제목 미리보기 */
+.board-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px dashed #cdd6e1;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.board-preview-label {
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+}
+
+.board-preview-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  line-height: 1.42;
+}
+
+.board-preview-error {
+  color: #cf3b3b;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.price-input {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.price-unit {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+/* 초대코드 참여: 팀 확인 카드 + 종목 선택 카드 */
+.join-team-card {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.join-team-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.join-team-name {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.join-team-sub {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.board-join-error {
+  color: #b3261e;
+  background: #fdecec;
+}
+
+.sport-choice-label {
+  font-size: 14.5px;
+  font-weight: 800;
+}
+
+.sport-choice-hint {
+  font-size: 9.5px;
+  font-weight: 600;
+  opacity: 0.62;
+}
+
+/* ------------------------------------------------------------------ 당겨서 새로고침
+   화면 최상단에서 아래로 당길 때만 내려오는 작은 알약 인디케이터.
+   콘텐츠는 움직이지 않고 인디케이터만 따라 내려와 레이아웃이 흔들리지 않는다. */
+
+.ptr {
+  position: fixed;
+  top: 0;
+  left: 50%;
+  z-index: 48;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.97);
+  box-shadow: var(--shadow-lg);
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, -46px);
+  will-change: transform, opacity;
+}
+
+.ptr-icon {
+  display: grid;
+  place-items: center;
+  color: var(--brand-deep);
+  transition: transform 0.18s var(--ease);
+}
+
+.ptr.is-armed {
+  border-color: var(--brand-line);
+  color: var(--brand-deep);
+  box-shadow: 0 8px 22px -12px rgba(22, 163, 74, 0.55);
+}
+
+.ptr.is-armed .ptr-icon {
+  transform: rotate(120deg);
+}
+
+.ptr.is-refreshing .ptr-icon {
+  animation: ptr-spin 0.9s linear infinite;
+}
+
+@keyframes ptr-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ptr {
+    transition: none !important;
+  }
+  .ptr.is-refreshing .ptr-icon {
+    animation: none;
+  }
+}
+
 /* 넓은 화면에서 프레임이 도드라지지 않게 */
 @media (min-width: 520px) {
   body {
