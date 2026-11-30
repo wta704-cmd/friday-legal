@@ -1630,9 +1630,13 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
 
   function draw(animate = false) {
     summaryLabel.textContent = `${result.playerCount}명 · ${result.teams.length}팀 · ${describeSpread(result.teams)}`;
+    const emptyTeam = result.teams.some((team) => team.count === 0);
     notice.textContent = selection
       ? '바꿀 상대 선수를 다른 팀에서 탭하세요.'
-      : '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
+      : emptyTeam
+        ? '팀마다 최소 1명이 필요해요. 팀 수를 줄이거나 참석 인원을 더 모아 주세요.'
+        : '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
+    notice.classList.toggle('is-warn', emptyTeam && !selection);
     grid.replaceChildren(...result.teams.map((team, index) => teamCard(team, index)));
     if (animate) {
       grid.classList.remove('is-fresh');
