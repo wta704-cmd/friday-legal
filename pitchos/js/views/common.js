@@ -1,6 +1,6 @@
 // 화면 공통 조각: 상단 앱바, 팀 스위처, 로딩/에러 래퍼.
 
-import { h, crest, icon, openSheet, emptyState, wordmark } from '../ui.js';
+import { h, crest, icon, openSheet, emptyState, wordmark, skeletonScreen } from '../ui.js';
 import { state, currentTeam, selectTeam } from '../store.js';
 import { MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
 import { openCreateTeam, openJoinTeam } from './teamForms.js';
@@ -165,13 +165,7 @@ export function noTeamState({ iconName = 'whistle', title, body, onDone }) {
 
 /** Build a screen element and swap it in, with a spinner and an error retry. */
 export async function renderScreen(root, ctx, build) {
-  root.replaceChildren(
-    h(
-      'div',
-      { class: 'screen' },
-      h('div', { class: 'spinner-wrap' }, h('div', { class: 'spinner' }), h('p', null, '불러오는 중…')),
-    ),
-  );
+  root.replaceChildren(h('div', { class: 'screen' }, skeletonScreen('hero')));
   const retry = () => renderScreen(root, ctx, build);
   try {
     const screen = await build();

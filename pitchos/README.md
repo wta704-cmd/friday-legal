@@ -9,8 +9,11 @@ RPC·같은 RLS**를 쓰므로 웹에서 만든 일정·투표가 폰 앱과 즉
 ```
 web/
   index.html                 셸 (viewport-fit=cover, apple-mobile-web-app-*, manifest)
-  app.css                    디자인 시스템 (Pretendard, 피치 그린 #22C55E, 430px 프레임,
-                             16~22px 카드 라운드, 스쿼클 아바타, 블러 앱바·탭바, 바텀시트)
+  app.css                    디자인 시스템 v3 (Pretendard, 피치 그린 #22C55E, 430px 프레임,
+                             스쿼클 아바타, 블러 앱바·탭바, 바텀시트)
+  refine.css                 v4 "매치데이" 폴리싱 레이어 (2026-11-30) — app.css 다음에 로드되어
+                             타이포 스케일·면/그림자·터치 타깃·히어로/투표/전술판/GPX 3단계 UI와
+                             시트·토스트·스켈레톤 모션을 덮어쓴다. 클래스 이름은 app.css와 동일.
   manifest.webmanifest       PWA 매니페스트
   sw.js                      오프라인 셸 (API 요청은 캐시하지 않음)
   icons/                     192·512·maskable·apple-touch-icon
@@ -28,8 +31,25 @@ web/
     lib/pitch.js             전술판(피치 보드) 선수 배치 계산 (단위 테스트)
     views/                   auth · home(경기·투표) · team · records · my
   samples/                   테스트용 풋살 GPX 샘플(4쿼터)
-  tests/                     node --test 단위 테스트 (CI) — 원본 pitch-os 저장소에만, 이 배포 사본에는 없음
+  tests/                     node --test 단위 테스트 (CI)
 ```
+
+## 디자인 (2026-11 브랜드 v3 + v4 폴리싱 레이어)
+
+`refine.css`(v4)가 app.css 위에 얹혀 상용 앱 수준으로 마감한다. 토큰·클래스는 v3 그대로 두고
+값만 덮어쓰므로, 새 화면을 만들 때는 app.css의 클래스 이름을 그대로 쓰면 v4 스타일이 자동 적용된다.
+
+- 타이포: 본문 15px, 목록 제목 15.5px/700, 화면 제목 21px/800, KPI 숫자 27px/850(tabular).
+- 면: 흰 카드 + `#e8ebef` 헤어라인 + 2단 그림자, 배경 `#f5f6f8`. 카드 라운드 20px, 시트 28px.
+- 터치: 주요 버튼 48px, 목록 행 58px, 칩 40px, 링크 44px 높이. 스위치는 보이는 크기와 별개로
+  `::after`로 터치 영역을 44px까지 넓힌다.
+- 대비: 보조 텍스트 `--ink-4 #646e7c`(흰 배경 4.8:1), `--ink-3 #5a6370`(5.9:1) — WCAG AA.
+- 히어로: D-day 배지 + 킥오프 시각(34px) + 구장/쿼터 칩 + 참석 아바타 요약.
+- 투표: 4분할 세그먼트(56px), 상태별 채도 다른 활성 색(참석 그린·지각 앰버·미정 차콜·불참 레드).
+- 전술판: 1:1 비율(최대 360px) 잔디, 38px 선수 뱃지 + 이름표, 쿼터 탭은 9쿼터까지 한 줄.
+- GPX 업로드: 1 GPX 선택 → 2 쿼터 확인 → 3 저장 3단계 표시, 드롭존, 분석 결과 KPI+쿼터 막대.
+- 모션: 시트 슬라이드(340ms), 토스트 인/아웃, 스켈레톤 셔머. `prefers-reduced-motion`에서 전부 끔.
+- 첫 화면은 스피너 대신 스켈레톤(`ui.skeletonScreen`)으로 그려 레이아웃 점프를 줄인다.
 
 ## 디자인 (2026-11 브랜드 v3 — JOKBAL.L)
 
@@ -52,7 +72,7 @@ web/
 
 ### 화면
 
-- 상단 고정 앱바(반투명 블러) + 하단 iOS 스타일 탭바(경기·팀·기록·마이, safe-area 대응).
+- 상단 고정 앱바(반투명 블러) + 하단 iOS 스타일 탭바(경기·팀·기록·마이, safe-area 대응, 활성 탭 상단 인디케이터).
   홈 앱바는 제목 대신 JOKBAL.L 워드마크를 둔다.
 - 생성·수정 폼은 화면에 펼치지 않고 바텀시트로 분리: 경기 만들기, 구장 4점 등록,
   팀 만들기/참여, 회원가입, 1:1 문의, 프로필·Q&A, 워치 기록 올리기.
@@ -120,6 +140,8 @@ cd web && python3 -m http.server 8080
 node --test "web/tests/*.test.js"
 ```
 
+CI(`.github/workflows/ci.yml`)의 **Web tests (Node)** job 이 `web` 폴더에서 Node 22 로 `npm test`(= `node --test "tests/*.test.js"`)를 PR·main push 마다 돌립니다. 같은 워크플로에 Swift 엔진·Kotlin 엔진·**Android app unit tests**(`android` 폴더, Java 17, `./gradlew :app:testDebugUnitTest`) job 이 함께 있습니다.
+
 ## 배포
 
 정적 파일이므로 아무 HTTPS 정적 호스팅이나 됩니다.
@@ -149,10 +171,10 @@ Safari로 주소를 연 뒤 **공유 → 홈 화면에 추가**. 이후에는 �
 - 이메일 가입은 기본 SMTP라 시간당 2통 한도가 있습니다(커스텀 SMTP 연결 전까지).
 - 히트맵·리플레이는 이번 웹 범위에 없습니다(쿼터 지표·공유 설정까지).
 - 워치 GPX는 쿼터를 **시간 기준으로 균등 분할**합니다(쉬는 시간 구간을 따로 알 수 없기 때문).
-  아이폰 건강 앱은 운동 하나만 GPX로 내보내는 버튼이 없습니다. 무료로는 [모든 건강 데이터
-  내보내기] zip 안의 `apple_health_export/workout-routes/*.gpx`를 쓰고, 한 경기만 꺼내려면
-  GPX 내보내기 앱(예: HealthFit·RunGap)을 거칩니다. 테스트용 샘플은
-  `samples/apple-watch-futsal-sample.gpx`.
+  기록 경로는 **추가 앱 설치 없는 무료 방법**으로만 안내합니다: 워치 기본 [운동] 앱 →
+  [실외 달리기]로 기록·종료 → 아이폰 기본 [건강] 앱 → 프로필 → [모든 건강 데이터 내보내기] →
+  파일 앱에서 압축 풀기 → `workout-routes/`의 오늘 날짜 `.gpx` → 기록 탭
+  **[+ 워치 기록 올리기]**로 업로드. 테스트용 샘플은 `samples/apple-watch-futsal-sample.gpx`.
 - 계정 탈퇴는 `delete-account` Edge Function을 먼저 부르고, 브라우저 CORS 프리플라이트가
   막히면(배포된 v3 함수에 CORS 헤더가 없음) `delete_my_account()` RPC로 대체합니다. RPC는
   프로필·팀·경기·계정까지 지우지만 스토리지 원본 파일은 지우지 않습니다. 함수의 CORS 수정본은

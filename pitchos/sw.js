@@ -9,12 +9,13 @@
 // visit instead of waiting for a background refresh that the browser's HTTP
 // cache (GitHub Pages sends max-age=600) may answer with the old copy.
 
-const CACHE = 'jokbal-shell-v15';
+const CACHE = 'jokbal-shell-v16';
 
 const SHELL = [
   './',
   './index.html',
   './app.css',
+  './refine.css',
   './manifest.webmanifest',
   './js/app.js',
   './js/api.js',

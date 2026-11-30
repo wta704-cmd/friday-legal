@@ -12,6 +12,7 @@ import {
   badge,
   button,
   crest,
+  icon,
   openSheet,
   toast,
   emptyState,
@@ -301,6 +302,29 @@ function openWatchUpload(ctx) {
   });
 
   const preview = h('div', { class: 'stack' });
+  // 3단계 표시: 파일 선택 → 쿼터 확인 → 저장. 분석이 끝나면 2단계가 켜진다.
+  const stepsEl = h('div', { class: 'steps' });
+  function drawSteps() {
+    const active = analysis ? 2 : 1;
+    const labels = [
+      { n: 1, label: 'GPX 선택' },
+      { n: 2, label: '쿼터 확인' },
+      { n: 3, label: '저장' },
+    ];
+    stepsEl.replaceChildren(
+      ...labels.flatMap((step, index) => {
+        const state = step.n === active ? 'is-on' : step.n < active ? 'is-done' : '';
+        const pill = h(
+          'span',
+          { class: `step-pill ${state}`.trim() },
+          h('b', null, step.n < active ? '✓' : String(step.n)),
+          step.label,
+        );
+        return index < labels.length - 1 ? [pill, h('span', { class: 'step-line' })] : [pill];
+      }),
+    );
+  }
+  drawSteps();
   const saveButton = button('이 기록 저장하기', {
     block: true,
     size: 'lg',
@@ -348,9 +372,11 @@ function openWatchUpload(ctx) {
     try {
       analysis = analyzeGpx(gpxText, { quarterCount: quarterField.value });
       drawPreview();
+      drawSteps();
       saveButton.disabled = false;
     } catch (error) {
       analysis = null;
+      drawSteps();
       saveButton.disabled = true;
       mount(
         preview,
@@ -370,11 +396,25 @@ function openWatchUpload(ctx) {
       preview,
       h(
         'div',
+        { class: 'section-head' },
+        h('h3', { class: 'card-title' }, '분석 결과'),
+        h('span', { class: 'section-note' }, `${analysis.quarters.length}쿼터`),
+      ),
+      h(
+        'div',
         { class: 'kpi-grid' },
         statTile({ label: '총 거리', value: fmt.formatMeters(analysis.distanceM), iconName: 'activity' }),
         statTile({ label: '최고 속도', value: fmt.formatNumber(analysis.topSpeedKmh, 1), unit: 'km/h', iconName: 'clock', tone: 'green' }),
         statTile({ label: '스프린트', value: fmt.formatNumber(analysis.sprintCount), unit: '회', iconName: 'trophy', tone: 'amber' }),
         statTile({ label: '활동 시간', value: fmt.formatDuration(analysis.activeSeconds), iconName: 'heart', tone: 'red' }),
+      ),
+      barChart(
+        analysis.quarters.map((row) => ({
+          label: `${row.quarter}Q`,
+          value: row.distanceM,
+          display: fmt.formatMeters(row.distanceM),
+        })),
+        { emptyLabel: '쿼터 구간이 없습니다.' },
       ),
       h(
         'div',
@@ -401,24 +441,43 @@ function openWatchUpload(ctx) {
     );
   }
 
+  const fileDrop = h(
+    'div',
+    {
+      class: 'file-row',
+      ondragover: (event) => event.preventDefault(),
+      ondrop: (event) => {
+        event.preventDefault();
+        const file = event.dataTransfer?.files?.[0];
+        if (file) void readFile(file);
+      },
+    },
+    icon('share', { size: 22 }),
+    pickButton,
+    fileNameEl,
+    fileInput,
+  );
+
   const sheet = openSheet({
     title: '워치 기록 올리기',
     subtitle: '애플워치 운동 기록(GPX)을 거리·속도·스프린트·쿼터 지표로 바꿉니다.',
+    footer: saveButton,
     onClose: () => undefined,
     render: (body) => {
       body.appendChild(
         h(
           'div',
           { class: 'stack' },
-          matchField.el,
-          quarterField.el,
+          stepsEl,
           h(
             'div',
             { class: 'field' },
             h('span', { class: 'field-label' }, 'GPX 파일'),
-            h('div', { class: 'file-row' }, pickButton, fileNameEl, fileInput),
+            fileDrop,
             h('span', { class: 'field-hint' }, '.gpx 파일만 올릴 수 있습니다. 파일은 브라우저에서만 읽고 원본은 서버에 보내지 않습니다.'),
           ),
+          matchField.el,
+          quarterField.el,
           preview,
           h(
             'div',
@@ -457,7 +516,6 @@ function openWatchUpload(ctx) {
             h('a', { class: 'link-btn', href: SAMPLE_GPX.href, download: 'JOKBAL_풋살_샘플.gpx' }, '샘플 GPX 내려받기'),
           ),
           h('p', { class: 'hint-box' }, '정확도를 높이려면 경기 시작과 동시에 워치 운동을 시작하고, 경기가 끝나면 바로 종료해 주세요.'),
-          saveButton,
         ),
       );
     },

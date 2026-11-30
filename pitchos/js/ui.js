@@ -585,14 +585,17 @@ export function barChart(rows, { emptyLabel = '아직 기록이 없습니다.' }
   const list_ = (rows || []).filter(Boolean);
   if (!list_.length) return h('p', { class: 'muted small center pad' }, emptyLabel);
   const max = Math.max(...list_.map((row) => Number(row.value) || 0), 1);
+  // 칼럼이 많으면 막대 위 숫자가 서로 겹친다 → 6개를 넘으면 숫자는 생략하고
+  // 축 라벨만 남긴다(자세한 값은 아래 표·상세 화면에서).
+  const showValues = list_.length <= 6;
   return h(
     'div',
     { class: 'chart' },
     ...list_.map((row) =>
       h(
         'div',
-        { class: 'chart-col' },
-        h('span', { class: 'chart-value' }, row.display ?? ''),
+        { class: 'chart-col', title: `${row.label} ${row.display ?? ''}`.trim() },
+        showValues ? h('span', { class: 'chart-value' }, row.display ?? '') : null,
         h('div', {
           class: `chart-bar${row.rest ? ' is-rest' : ''}`,
           style: { height: `${Math.max(4, Math.round(((Number(row.value) || 0) / max) * 84))}px` },
@@ -690,6 +693,43 @@ export function pitchBoard({ rows, nameOf, mode = 'futsal', empty = null }) {
 
 export function spinner(label = '불러오는 중…') {
   return h('div', { class: 'spinner-wrap' }, h('div', { class: 'spinner' }), h('p', null, label));
+}
+
+/**
+ * 첫 화면 스켈레톤: 데이터가 오기 전에 '화면 모양'을 먼저 보여 준다.
+ * 한 줄짜리 "불러오는 중…"보다 체감 대기가 짧고, 레이아웃이 튀지 않는다.
+ * 변형: hero(히어로+카드) · list(목록) · simple(카드 한 장).
+ */
+export function skeletonScreen(variant = 'hero') {
+  const block = (className, style = null) => h('div', { class: `sk ${className}`, style });
+  if (variant === 'list') {
+    return h(
+      'div',
+      { class: 'skeleton-screen', 'aria-hidden': 'true' },
+      block('sk-row', { height: '44px', borderRadius: '12px' }),
+      block('sk-row'),
+      block('sk-row'),
+      block('sk-row'),
+      block('sk-row'),
+    );
+  }
+  if (variant === 'simple') {
+    return h(
+      'div',
+      { class: 'skeleton-screen', 'aria-hidden': 'true' },
+      block('sk-card'),
+      block('sk-row'),
+      block('sk-row'),
+    );
+  }
+  return h(
+    'div',
+    { class: 'skeleton-screen', 'aria-hidden': 'true' },
+    block('sk-hero'),
+    block('sk-card'),
+    block('sk-row'),
+    block('sk-row'),
+  );
 }
 
 export function emptyState({ iconName = 'info', title, body, actionLabel, onAction }) {

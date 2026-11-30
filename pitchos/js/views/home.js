@@ -66,6 +66,12 @@ function myRow(rows) {
   return (rows || []).find((row) => row.user_id === uid) || null;
 }
 
+/** 투표에 참여한 인원(미응답 제외) — "6/9명 참석"의 분모. */
+function rsvpsTotal(rows) {
+  const c = counts(rows);
+  return c.going + c.late + c.maybe + c.declined;
+}
+
 function isClosed(match) {
   return fmt.deadlineState(match.rsvp_deadline_at).closed;
 }
@@ -265,10 +271,12 @@ function heroSide(name, logoUrl, label, away = false) {
   );
 }
 
-function heroCard(match, team, onEdit = null) {
+function heroCard(match, team, { rows = [], onEdit = null } = {}) {
   const d = dday(match.kickoff_at);
   const dl = fmt.deadlineState(match.rsvp_deadline_at);
   const practice = match.kind === 'practice';
+  const c = counts(rows);
+  const going = c.going + c.late;
   return h(
     'section',
     { class: 'hero' },
@@ -283,7 +291,7 @@ function heroCard(match, team, onEdit = null) {
         'span',
         { class: 'hero-deadline' },
         dl.closed
-          ? h('span', { class: 'badge badge-closed' }, '마감')
+          ? h('span', { class: 'badge badge-closed' }, '투표 마감')
           : [icon('clock', { size: 12 }), dl.text],
       ),
       onEdit
@@ -313,6 +321,19 @@ function heroCard(match, team, onEdit = null) {
       metaItem('pin', match.pitch_name || '구장 미정'),
       metaItem('flag', `${match.quarter_count}쿼터 × ${match.quarter_minutes}분`),
     ),
+    rows.length
+      ? h(
+          'div',
+          { class: 'hero-summary' },
+          avatarStack(attending(rows), { max: 5, size: 26 }),
+          h(
+            'span',
+            { class: 'hero-summary-text' },
+            h('b', null, String(going)),
+            `/${rsvpsTotal(rows)}명 참석`,
+          ),
+        )
+      : null,
   );
 }
 
@@ -771,9 +792,56 @@ function openCreateMatch(ctx) {
 
   let indoor = false;
 
+  const createButton = button('경기 만들기', {
+    block: true,
+    size: 'lg',
+    iconName: 'plus',
+    onClick: async (event) => {
+      const target = event.currentTarget;
+      const iso = fmt.fromLocalInput(kickoff.value);
+      if (!iso) {
+        toast('경기 일시를 선택해 주세요.', { kind: 'error' });
+        return;
+      }
+      if (new Date(iso).getTime() < Date.now() - 60_000) {
+        toast('지난 시각으로는 만들 수 없습니다.', { kind: 'error' });
+        return;
+      }
+      if (plan.spareMinutes < 0) {
+        toast('총 경기 시간이 실제 진행 시간보다 짧습니다. 쿼터 수나 쿼터 시간을 조정해 주세요.', {
+          kind: 'error',
+          ms: 4400,
+        });
+        return;
+      }
+      target.disabled = true;
+      try {
+        await matchesApi.create({
+          teamId: team.id,
+          kind,
+          kickoff: iso,
+          pitchName: pitchName.value.trim(),
+          indoor,
+          quarterCount: plan.quarters,
+          quarterMinutes: quarterField.value,
+          opponent: opponent.value.trim(),
+        });
+        toast('경기를 만들었습니다.', { kind: 'ok' });
+        sheet.close();
+        rsvpCache.clear();
+        ctx.render();
+      } catch (error) {
+        toast(error.message, { kind: 'error', ms: 4200 });
+      } finally {
+        target.disabled = false;
+      }
+    },
+  });
+
   const sheet = openSheet({
     title: '경기 만들기',
     subtitle: `${team.name} · ${fmt.MODE_LABEL[team.mode] || team.mode}`,
+    footer: createButton,
     render: (body) => {
       body.appendChild(
         h(
@@ -802,51 +870,6 @@ function openCreateMatch(ctx) {
             ),
             switchToggle({ checked: false, label: '실내 구장', onChange: (next) => (indoor = next) }),
           ),
-          button('경기 만들기', {
-            block: true,
-            size: 'lg',
-            iconName: 'plus',
-            onClick: async (event) => {
-              const target = event.currentTarget;
-              const iso = fmt.fromLocalInput(kickoff.value);
-              if (!iso) {
-                toast('경기 일시를 선택해 주세요.', { kind: 'error' });
-                return;
-              }
-              if (new Date(iso).getTime() < Date.now() - 60_000) {
-                toast('지난 시각으로는 만들 수 없습니다.', { kind: 'error' });
-                return;
-              }
-              if (plan.spareMinutes < 0) {
-                toast('총 경기 시간이 실제 진행 시간보다 짧습니다. 쿼터 수나 쿼터 시간을 조정해 주세요.', {
-                  kind: 'error',
-                  ms: 4400,
-                });
-                return;
-              }
-              target.disabled = true;
-              try {
-                await matchesApi.create({
-                  teamId: team.id,
-                  kind,
-                  kickoff: iso,
-                  pitchName: pitchName.value.trim(),
-                  indoor,
-                  quarterCount: plan.quarters,
-                  quarterMinutes: quarterField.value,
-                  opponent: opponent.value.trim(),
-                });
-                toast('경기를 만들었습니다.', { kind: 'ok' });
-                sheet.close();
-                rsvpCache.clear();
-                ctx.render();
-              } catch (error) {
-                toast(error.message, { kind: 'error', ms: 4200 });
-              } finally {
-                target.disabled = false;
-              }
-            },
-          }),
         ),
       );
     },
@@ -1080,9 +1103,58 @@ function openEditMatch(ctx, match, { onSaved = null } = {}) {
     );
 
     let updatedRow = null;
+    const saveButton = button('수정 저장', {
+      block: true,
+      size: 'lg',
+      iconName: 'check',
+      onClick: async (event) => {
+        const target = event.currentTarget;
+        const { patch, errors, unchanged } = buildMatchPatch(
+          match,
+          {
+            title: title.input.value,
+            kind: kindField.value,
+            mode: modeField.value,
+            kickoff: fmt.fromLocalInput(kickoff.input.value),
+            opponent: opponent.input.value,
+            pitchName: pitchName.input.value,
+            indoor,
+            quarterCount: countField.value,
+            quarterMinutes: quarterField.value,
+            deadline: deadline.input.value ? fmt.fromLocalInput(deadline.input.value) : '',
+          },
+          { followKickoff: !deadlineTouched },
+        );
+        if (errors.length) {
+          toast(errors[0], { kind: 'error', ms: 4200 });
+          return;
+        }
+        if (unchanged) {
+          toast('바뀐 내용이 없습니다.', { kind: 'info' });
+          return;
+        }
+        target.disabled = true;
+        try {
+          const rows = await matchesApi.update(match.id, patch);
+          updatedRow = Array.isArray(rows) && rows.length ? rows[0] : { ...match, ...patch };
+          saved = true;
+          rsvpCache.clear();
+          toast('경기를 수정했습니다.', { kind: 'ok' });
+          sheet.close();
+          onSaved?.(updatedRow);
+          void ctx.render();
+        } catch (error) {
+          toast(error.message, { kind: 'error', ms: 4200 });
+        } finally {
+          target.disabled = false;
+        }
+      },
+    });
+
     const sheet = openSheet({
       title: '경기 수정',
       subtitle: `${match.title} · ${fmt.formatKickoff(match.kickoff_at)}`,
+      footer: saveButton,
       onClose: () => resolve(saved ? updatedRow : null),
       render: (body) => {
         body.appendChild(
@@ -1125,53 +1197,6 @@ function openEditMatch(ctx, match, { onSaved = null } = {}) {
               ),
               switchToggle({ checked: indoor, label: '실내 구장', onChange: (next) => (indoor = next) }),
             ),
-            button('수정 저장', {
-              block: true,
-              size: 'lg',
-              iconName: 'check',
-              onClick: async (event) => {
-                const target = event.currentTarget;
-                const { patch, errors, unchanged } = buildMatchPatch(
-                  match,
-                  {
-                    title: title.input.value,
-                    kind: kindField.value,
-                    mode: modeField.value,
-                    kickoff: fmt.fromLocalInput(kickoff.input.value),
-                    opponent: opponent.input.value,
-                    pitchName: pitchName.input.value,
-                    indoor,
-                    quarterCount: countField.value,
-                    quarterMinutes: quarterField.value,
-                    deadline: deadline.input.value ? fmt.fromLocalInput(deadline.input.value) : '',
-                  },
-                  { followKickoff: !deadlineTouched },
-                );
-                if (errors.length) {
-                  toast(errors[0], { kind: 'error', ms: 4200 });
-                  return;
-                }
-                if (unchanged) {
-                  toast('바뀐 내용이 없습니다.', { kind: 'info' });
-                  return;
-                }
-                target.disabled = true;
-                try {
-                  const rows = await matchesApi.update(match.id, patch);
-                  updatedRow = Array.isArray(rows) && rows.length ? rows[0] : { ...match, ...patch };
-                  saved = true;
-                  rsvpCache.clear();
-                  toast('경기를 수정했습니다.', { kind: 'ok' });
-                  sheet.close();
-                  onSaved?.(updatedRow);
-                  void ctx.render();
-                } catch (error) {
-                  toast(error.message, { kind: 'error', ms: 4200 });
-                } finally {
-                  target.disabled = false;
-                }
-              },
-            }),
           ),
         );
       },
@@ -1370,7 +1395,10 @@ function matchRow(match, rows, onOpen, { past = false, onEdit = null } = {}) {
       ),
     ),
     past
-      ? matchStatusBadge(match.status, fmt.MATCH_STATUS_LABEL[match.status] || match.status)
+      ? badge(
+          match.status === 'canceled' ? '취소' : match.status === 'scheduled' ? '지난 경기' : '완료',
+          match.status === 'canceled' ? 'bad' : 'muted',
+        )
       : mine
         ? badge(fmt.lateText(mine.status, mine.late_eta_min), fmt.RSVP_TONE[mine.status])
         : badge('미응답', 'muted'),
@@ -1476,7 +1504,7 @@ async function build(root, ctx) {
     } catch {
       saved = [];
     }
-    content.appendChild(heroCard(next, team, canManage() ? () => openEditMatch(ctx, next) : null));
+    content.appendChild(heroCard(next, team, { rows, onEdit: canManage() ? () => openEditMatch(ctx, next) : null }));
     content.appendChild(
       h(
         'div',
@@ -1501,13 +1529,45 @@ async function build(root, ctx) {
     content.appendChild(
       emptyState({
         iconName: 'calendar',
-        title: '예정된 경기가 없습니다',
+        title: '다음 경기가 없어요',
         body: canManage()
-          ? '경기를 만들면 팀원에게 참석 투표가 열리고, 다음 경기 카드가 여기에 표시됩니다.'
-          : '팀장이 경기를 만들면 여기에 표시됩니다.',
+          ? '경기를 만들면 팀원에게 참석 투표가 열리고, D-day 카드와 라인업이 여기에 바로 뜹니다.'
+          : '팀장이 경기를 만들면 여기에 D-day 카드와 투표가 표시됩니다.',
         actionLabel: canManage() ? '경기 만들기' : null,
         onAction: () => openCreateMatch(ctx),
       }),
+    );
+    // 경기가 없을 때도 할 일이 보이게: 초대코드·구장 등록을 바로 옆에 둔다.
+    content.appendChild(
+      h(
+        'div',
+        { class: 'list' },
+        h(
+          'button',
+          {
+            class: 'list-row',
+            type: 'button',
+            onclick: async () => {
+              const code = currentTeam()?.invite_code || '';
+              if (!code) return;
+              try {
+                await navigator.clipboard.writeText(code);
+                toast(`초대코드 ${code}를 복사했습니다.`, { kind: 'ok' });
+              } catch {
+                toast(`초대코드는 ${code}입니다.`, { kind: 'info' });
+              }
+            },
+          },
+          h('span', { class: 'list-row-icon' }, icon('key', { size: 17 })),
+          h(
+            'div',
+            { class: 'list-row-main' },
+            h('span', { class: 'list-row-title' }, '팀원 초대'),
+            h('span', { class: 'list-row-sub' }, `초대코드 ${currentTeam()?.invite_code || ''} · 눌러서 복사`),
+          ),
+          icon('copy', { size: 17, className: 'chev' }),
+        ),
+      ),
     );
   }
 

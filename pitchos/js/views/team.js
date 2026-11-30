@@ -172,7 +172,9 @@ function memberRow(member, { manager, onChanged }) {
       'div',
       { class: 'member-tags' },
       member.status !== 'active' ? badge('나감', 'muted') : null,
-      member.position ? h('span', { class: `pos-badge ${member.position}` }, member.position) : h('span', { class: 'pos-badge' }, '—'),
+      member.position
+        ? h('span', { class: `pos-badge ${member.position}` }, member.position)
+        : h('span', { class: 'pos-badge is-empty' }, clickable ? '포지션' : '미지정'),
       clickable ? icon('chevron', { size: 16, className: 'chev' }) : null,
     ),
   );
