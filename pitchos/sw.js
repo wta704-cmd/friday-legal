@@ -9,7 +9,7 @@
 // visit instead of waiting for a background refresh that the browser's HTTP
 // cache (GitHub Pages sends max-age=600) may answer with the old copy.
 
-const CACHE = 'jokbal-shell-v21';
+const CACHE = 'jokbal-shell-v22';
 
 const SHELL = [
   './',
@@ -54,6 +54,11 @@ const SHELL = [
   './icons/avatar-celebrate.webp',
   './icons/avatar-keeper.webp',
   './icons/avatar-chill.webp',
+  './icons/avatar-closeup.webp',
+  './icons/avatar-angle.webp',
+  './icons/avatar-ball.webp',
+  './icons/avatar-gloves.webp',
+  './icons/avatar-cleats.webp',
   './icons/logo-hero.png',
   './icons/favicon-64.png',
   './icons/icon-192.png',

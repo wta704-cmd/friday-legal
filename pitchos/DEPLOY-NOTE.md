@@ -24,4 +24,8 @@
   `icons/logo-hero.png` 추가, `js/lib/avatar.js`·`js/views/avatarSheet.js` 추가,
   셸 캐시 `jokbal-shell-v21`, 아이콘·파비콘·매니페스트 `?v=055`, DB는 마이그레이션 0015
   (`profiles.avatar_preset` + 아바타 노출 뷰 4종).
+- 2026-11-30 아바타 10종(web-0.5.6): `icons/avatar-{closeup,angle,ball,gloves,cleats}.webp` 추가,
+  프로필 사진 시트가 5열 2줄(10종 스크롤 없음), `js/lib/avatar.js`·`js/views/avatarSheet.js`·
+  `refine.css` 갱신, 셸 캐시 `jokbal-shell-v22`, DB는 마이그레이션 0016
+  (`profiles_avatar_preset_check`를 10개 값으로 교체).
 - 비밀값 없음: Supabase URL과 anon key만 들어 있습니다(둘 다 공개 전제 값, RLS 보호).

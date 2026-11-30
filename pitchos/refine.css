@@ -3105,11 +3105,11 @@ select.input {
   line-height: 1.45;
 }
 
-/* 캐릭터 5종 */
+/* 캐릭터 10종 — 5열 2줄. 한 화면에 다 보이고 스크롤이 생기지 않게 조밀하게. */
 .avatar-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
 }
 
 .avatar-tile {
@@ -3117,8 +3117,9 @@ select.input {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 9px 6px 8px;
+  gap: 3px;
+  min-width: 0;
+  padding: 6px 2px 5px;
   border: 1.5px solid var(--line);
   border-radius: var(--r-lg);
   background: var(--surface);
@@ -3138,8 +3139,9 @@ select.input {
 .avatar-tile-art {
   display: grid;
   place-items: center;
-  width: 68px;
-  height: 68px;
+  width: 100%;
+  max-width: 58px;
+  aspect-ratio: 1;
   overflow: hidden;
   border-radius: 50%;
   background: var(--surface-3);
@@ -3152,29 +3154,24 @@ select.input {
 }
 
 .avatar-tile-label {
-  margin-top: 4px;
+  max-width: 100%;
+  overflow: hidden;
   color: var(--ink);
-  font-size: 13px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: -0.02em;
-}
-
-.avatar-tile-sub {
-  color: var(--ink-4);
-  font-size: 10.5px;
-  font-weight: 600;
-  text-align: center;
-  line-height: 1.25;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .avatar-tile-check {
   position: absolute;
-  top: 6px;
-  right: 6px;
+  top: 4px;
+  right: 4px;
   display: none;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 17px;
+  height: 17px;
   border-radius: 50%;
   background: var(--brand-strong);
   color: #fff;

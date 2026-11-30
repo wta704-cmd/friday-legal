@@ -1,10 +1,10 @@
 // 마이 탭 > 프로필 사진 시트.
 //
 // 두 가지를 한 시트에서 한다.
-//   1) 캐릭터 — 족발 캐릭터 자세 5종(기본·슈팅·세리머니·골키퍼·휴식)을 탭 한 번으로.
+//   1) 캐릭터 — 족발 캐릭터 10종(자세 5 + 클로즈업·앵글·공·장갑·축구화 5)을 탭 한 번으로.
 //   2) 내 사진 — 파일을 고르면 원형 크롭 위에서 끌어 위치를, 슬라이더로 확대를 맞추고
 //      256×256 JPEG로 저장한다(원 안에 보이는 구도 그대로).
-// 저장은 profiles.avatar_path / avatar_preset 두 값만 바꾼다(0015).
+// 저장은 profiles.avatar_path / avatar_preset 두 값만 바꾼다(0015, 0016).
 
 import { h, icon, openSheet, setChildren, toast } from '../ui.js';
 import { profiles, avatars } from '../api.js';
@@ -103,7 +103,7 @@ export function openAvatarSheet({ onSaved } = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // 1) 캐릭터 자세
+  // 1) 캐릭터 10종
   // -------------------------------------------------------------------------
   function characterPanel() {
     const tiles = AVATAR_PRESETS.map((meta) => {
@@ -113,6 +113,8 @@ export function openAvatarSheet({ onSaved } = {}) {
         {
           class: `avatar-tile${meta.key === preset ? ' is-active' : ''}`,
           type: 'button',
+          title: `${meta.label} · ${meta.sub}`,
+          'aria-label': `${meta.label} — ${meta.sub}`,
           'aria-pressed': meta.key === preset ? 'true' : 'false',
           onclick: async () => {
             if (busy) return;
@@ -128,8 +130,7 @@ export function openAvatarSheet({ onSaved } = {}) {
         },
         h('span', { class: 'avatar-tile-art' }, art),
         h('span', { class: 'avatar-tile-label' }, meta.label),
-        h('span', { class: 'avatar-tile-sub' }, meta.sub),
-        h('span', { class: 'avatar-tile-check' }, icon('check', { size: 13 })),
+        h('span', { class: 'avatar-tile-check' }, icon('check', { size: 12 })),
       );
       return tile;
     });
@@ -137,7 +138,7 @@ export function openAvatarSheet({ onSaved } = {}) {
     return h(
       'div',
       { class: 'stack' },
-      h('p', { class: 'avatar-hint' }, '족발 캐릭터로 아바타를 정합니다. 누르면 바로 저장됩니다.'),
+      h('p', { class: 'avatar-hint' }, '캐릭터 10종 중 하나를 고르면 바로 저장됩니다.'),
       grid,
       h('p', { class: 'hint-box' }, '사진을 올리지 않으면 이 캐릭터가 팀원 목록·참석자·게시판 작성자 자리에 함께 보입니다.'),
     );

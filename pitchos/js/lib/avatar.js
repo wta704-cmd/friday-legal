@@ -1,21 +1,32 @@
 // 프로필 아바타: 족발 캐릭터 자세 프리셋과 내 사진(원형 크롭) 계산.
 //
-// 서버에는 두 값만 둔다(0015):
+// 서버에는 두 값만 둔다(0015, 10종으로 넓힌 0016):
 //   profiles.avatar_path   — 내가 올린 사진의 storage 경로 (avatars/{uid}/avatar-...jpg)
-//   profiles.avatar_preset — 캐릭터 자세 키 ('default' | 'kick' | 'celebrate' | 'keeper' | 'chill')
+//   profiles.avatar_preset — 캐릭터 키 ('default' | 'kick' | 'celebrate' | 'keeper' | 'chill'
+//                            | 'closeup' | 'angle' | 'ball' | 'gloves' | 'cleats')
 // 사진이 있으면 사진이, 없으면 프리셋이, 프리셋도 없으면 기본 캐릭터가 보인다.
 // 그래서 이 파일을 거치지 않고 아바타를 그리는 곳이 없도록 모든 화면이 여기의
 // avatarSrc()/presetOf()를 쓴다.
 
 import { SUPABASE_URL } from '../config.js';
 
-/** 캐릭터 자세 5종. 파일은 web/icons/avatar-<key>.webp (320×320, 원형). */
+/**
+ * 캐릭터 10종. 파일은 web/icons/avatar-<key>.webp (320×320, 원형).
+ *
+ * 앞의 다섯은 자세(전신), 뒤의 다섯은 클로즈업·앵글·소품 컷이다.
+ * 시트에는 label만 보이고 sub는 고른 뒤 위쪽 미리보기 설명으로 나온다.
+ */
 export const AVATAR_PRESETS = [
   { key: 'default', label: '기본', sub: '메인 캐릭터', file: 'avatar-default.webp' },
   { key: 'kick', label: '슈팅', sub: '공을 차는 순간', file: 'avatar-kick.webp' },
   { key: 'celebrate', label: '세리머니', sub: '골 넣고 환호', file: 'avatar-celebrate.webp' },
   { key: 'keeper', label: '골키퍼', sub: '공을 잡는 자세', file: 'avatar-keeper.webp' },
   { key: 'chill', label: '휴식', sub: '경기 후 주장', file: 'avatar-chill.webp' },
+  { key: 'closeup', label: '얼굴', sub: '얼굴만 클로즈업', file: 'avatar-closeup.webp' },
+  { key: 'angle', label: '앵글', sub: '로우앵글 드리블', file: 'avatar-angle.webp' },
+  { key: 'ball', label: '공', sub: '잔디 위 축구공', file: 'avatar-ball.webp' },
+  { key: 'gloves', label: '장갑', sub: '골키퍼 장갑', file: 'avatar-gloves.webp' },
+  { key: 'cleats', label: '축구화', sub: '초록 축구화', file: 'avatar-cleats.webp' },
 ];
 
 export const DEFAULT_PRESET = 'default';
