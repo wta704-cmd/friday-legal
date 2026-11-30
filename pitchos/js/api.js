@@ -652,6 +652,48 @@ export const profiles = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 프로필 사진 (storage `avatars` 버킷 — 0002: 공개 읽기, 본인 폴더만 쓰기)
+// ---------------------------------------------------------------------------
+
+export const avatars = {
+  /**
+   * 256×256 JPEG 한 장을 avatars/{내 id}/avatar-<시각>.jpg 로 올리고 경로를 돌려준다.
+   * 파일 이름에 시각이 들어가므로 새 사진은 항상 새 URL이다(브라우저 캐시에 옛 사진이 남지 않음).
+   */
+  async upload(blob, { uid } = {}) {
+    const owner = uid || currentUser()?.id;
+    if (!owner) throw new ApiError('로그인이 필요합니다.', { status: 401, code: 'session_expired' });
+    if (!(blob instanceof Blob) || !blob.size) {
+      throw new ApiError('사진을 읽지 못했습니다. 다른 사진으로 다시 시도해 주세요.', { status: 400 });
+    }
+    const path = `${owner}/avatar-${Date.now()}.jpg`;
+    const token = await authorize();
+    const { ok, status, data } = await send(
+      `${SUPABASE_URL}/storage/v1/object/avatars/${encodeURI(path)}`,
+      {
+        method: 'POST',
+        body: blob,
+        token,
+        headers: { 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' },
+      },
+    );
+    if (!ok) throw toError(status, data);
+    return path;
+  },
+
+  /** 이전 사진을 지운다(실패해도 저장은 계속 — 남은 파일은 용량만 차지한다). */
+  async remove(path) {
+    if (!path) return;
+    try {
+      const token = await authorize();
+      await send(`${SUPABASE_URL}/storage/v1/object/avatars/${encodeURI(path)}`, { method: 'DELETE', token });
+    } catch {
+      /* best effort */
+    }
+  },
+};
+
 export const teams = {
   list() {
     return request(
@@ -709,7 +751,7 @@ export const teams = {
       `/team_member_directory${qs({
         team_id: `eq.${teamId}`,
         select:
-          'team_id,user_id,role,status,jersey_number,position,display_name,avatar_path,play_mode,tier,position_soccer,position_futsal',
+          'team_id,user_id,role,status,jersey_number,position,display_name,avatar_path,avatar_preset,play_mode,tier,position_soccer,position_futsal',
         order: 'role.asc,display_name.asc',
       })}`,
     );
@@ -802,7 +844,7 @@ export const matches = {
       `/match_rsvp_directory${qs({
         match_id: `eq.${matchId}`,
         select:
-          'match_id,user_id,status,late_eta_min,responded_at,display_name,role,jersey_number,position',
+          'match_id,user_id,status,late_eta_min,responded_at,display_name,role,jersey_number,position,avatar_path,avatar_preset',
         order: 'role.asc,display_name.asc',
       })}`,
     );
@@ -845,7 +887,7 @@ export const matches = {
 };
 
 const BOARD_COLUMNS =
-  'id,author_id,author_name,author_avatar,category,sport,region_sido,region_sigungu,match_date,start_time,venue_name,venue_address,price,title,body,contact_info,status,created_at,updated_at';
+  'id,author_id,author_name,author_avatar,author_preset,category,sport,region_sido,region_sigungu,match_date,start_time,venue_name,venue_address,price,title,body,contact_info,status,created_at,updated_at';
 
 export const board = {
   /** 게시판 목록. filters는 lib/board.js의 EMPTY_FILTERS와 같은 모양. */

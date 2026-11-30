@@ -2917,3 +2917,400 @@ select.input {
     background: radial-gradient(120% 80% at 50% 0%, #f7f9fb 0%, #e9edf2 60%);
   }
 }
+
+/* ------------------------------------------------------------------ 프로필 아바타 (0015)
+ * 사람 아바타는 사진·캐릭터 그림 모두 '원'이다(팀 엠블럼의 스쿼클과 구분).
+ * 사진은 256×256 JPEG를 storage avatars 버킷에서 공개 URL로 받아 온다.
+ */
+.crest.avatar-img,
+.crest.avatar-fallback {
+  border-radius: 50%;
+  clip-path: none;
+  background: var(--surface-3);
+  object-fit: cover;
+}
+
+.profile-avatar {
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 3px var(--surface), var(--shadow-2);
+  overflow: visible;
+  cursor: pointer;
+}
+
+.profile-avatar .avatar-img,
+.profile-avatar .crest {
+  border-radius: 50%;
+}
+
+.profile-avatar-edit {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--brand-strong);
+  color: #fff;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+
+/* 게시판 작성자 */
+.board-author {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.crest.board-author-avatar {
+  width: 18px;
+  height: 18px;
+}
+
+.board-author-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+}
+
+.board-author-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.board-author-main b {
+  font-size: 13.5px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.board-author-main span {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.board-me {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+/* ------------------------------------------------------------------ 프로필 사진 시트 */
+.avatar-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.avatar-current {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.avatar-current-slot {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 62px;
+  height: 62px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+.avatar-current-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-current-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.avatar-current-title {
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.avatar-current-note {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.seg {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.seg-btn {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background var(--dur, 0.2s), color var(--dur, 0.2s);
+}
+
+.seg-btn.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+}
+
+.avatar-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+.avatar-hint {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+/* 캐릭터 5종 */
+.avatar-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.avatar-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 9px 6px 8px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  cursor: pointer;
+  transition: border-color 0.18s, background 0.18s, transform 0.18s;
+}
+
+.avatar-tile:active {
+  transform: scale(0.97);
+}
+
+.avatar-tile.is-active {
+  border-color: var(--brand-strong);
+  background: var(--brand-soft);
+}
+
+.avatar-tile-art {
+  display: grid;
+  place-items: center;
+  width: 68px;
+  height: 68px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-3);
+}
+
+.avatar-tile-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.avatar-tile-label {
+  margin-top: 4px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.avatar-tile-sub {
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.avatar-tile-check {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--brand-strong);
+  color: #fff;
+}
+
+.avatar-tile.is-active .avatar-tile-check {
+  display: grid;
+}
+
+/* 내 사진 */
+.avatar-upload {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 18px 14px;
+  border: 1.5px dashed var(--line-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  cursor: pointer;
+}
+
+.avatar-upload-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  margin-bottom: 2px;
+  border-radius: 50%;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.avatar-upload-main {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.avatar-upload-sub {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+
+.avatar-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.avatar-crop {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  max-width: 78vw;
+  max-height: 78vw;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1px var(--line), inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.avatar-crop.is-dragging {
+  cursor: grabbing;
+}
+
+.avatar-crop-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.avatar-crop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.08);
+  pointer-events: none;
+}
+
+.avatar-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(260px, 78vw);
+}
+
+.avatar-zoom {
+  flex: 1;
+  accent-color: var(--brand-strong);
+}
+
+.avatar-zoom-value {
+  min-width: 46px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.avatar-zoom-edge {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.avatar-photo-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

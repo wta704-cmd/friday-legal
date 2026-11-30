@@ -3,6 +3,7 @@
 // static files that any HTTPS host can serve.
 
 import { crestColor, crestInitials, avatarTone } from './lib/crest.js';
+import { avatarSrc } from './lib/avatar.js';
 import { layoutQuarter, PITCH_BOX } from './lib/pitch.js';
 import { PULL_THRESHOLD, pullDistance, pullLabel, isArmed, canStartPull, isPullGesture } from './lib/pull.js';
 
@@ -136,7 +137,8 @@ export function icon(name, { size = 22, className = '', strokeWidth = 1.8 } = {}
 // Crest / badges / chips
 // ---------------------------------------------------------------------------
 
-export function crest(name, { size = 44, logoUrl = null, tone = 'crest' } = {}) {
+export function crest(name, { size = 44, logoUrl = null, tone = 'crest', className = '' } = {}) {
+  const cls = `crest${className ? ` ${className}` : ''}`;
   const style = { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.36)}px` };
   if (tone === 'avatar') {
     const t = avatarTone(name);
@@ -153,7 +155,7 @@ export function crest(name, { size = 44, logoUrl = null, tone = 'crest' } = {}) 
   }
   if (logoUrl) {
     return h('img', {
-      class: 'crest',
+      class: cls,
       src: logoUrl,
       alt: '',
       width: size,
@@ -161,7 +163,37 @@ export function crest(name, { size = 44, logoUrl = null, tone = 'crest' } = {}) 
       style,
     });
   }
-  return h('div', { class: 'crest', style, 'aria-hidden': 'true' }, crestInitials(name));
+  return h('div', { class: cls, style, 'aria-hidden': 'true' }, crestInitials(name));
+}
+
+/**
+ * 사람 아바타: 내 사진 → 고른 캐릭터 자세 → 기본 족발 캐릭터 순으로 그린다.
+ * 이미지를 못 받으면(오프라인·파일 삭제) 이름 첫 글자 아바타로 대신한다.
+ * 팀 엠블럼(crest)과 달리 사람은 원형이다 — 캐릭터 그림이 원 안에 그려져 있다.
+ */
+export function personAvatar(row, { size = 40, className = '' } = {}) {
+  const name = row?.display_name || row?.name || 'P';
+  const style = { width: `${size}px`, height: `${size}px` };
+  const fallback = () => crest(name, { size, tone: 'avatar', className: 'avatar-fallback' });
+  const img = h('img', {
+    class: `crest avatar-img${className ? ` ${className}` : ''}`,
+    src: avatarSrc(row),
+    alt: '',
+    width: size,
+    height: size,
+    loading: 'lazy',
+    decoding: 'async',
+    style,
+  });
+  img.addEventListener(
+    'error',
+    () => {
+      const replacement = fallback();
+      img.replaceWith(replacement);
+    },
+    { once: true },
+  );
+  return img;
 }
 
 export function badge(text, tone = 'muted') {
@@ -192,11 +224,11 @@ export function wordmark({ className = '', label = 'JOKBAL.L', large = false } =
   );
 }
 
-/** 앱 아이콘(스퀄클 PNG). 홈 화면 아이콘과 같은 파일을 쓴다. */
+/** 앱 로고(로그인 히어로). 홈 화면 아이콘과 같은 족발 캐릭터 로고를 쓴다. */
 export function appIcon(size = 52, className = 'auth-icon') {
   return h('img', {
     class: className,
-    src: './icons/icon-192.png',
+    src: './icons/logo-hero.png',
     alt: '',
     width: size,
     height: size,
@@ -221,7 +253,7 @@ export function avatarStack(rows, { max = 5, size = 30 } = {}) {
   return h(
     'div',
     { class: 'avatar-stack', 'aria-hidden': 'true' },
-    ...shown.map((row) => crest(row.display_name || row.name || 'P', { size, tone: 'avatar' })),
+    ...shown.map((row) => personAvatar(row, { size })),
     rest > 0 ? h('span', { class: 'avatar-more' }, `+${rest}`) : null,
   );
 }

@@ -19,4 +19,9 @@
 - 2026-11-30 공 차는 스플래시·전환 모션 + 소셜 로그인 풀와이드 버튼(web-0.5.3):
   `icons/boot-character.webp`(투명 배경으로 교체, 기존 png 삭제)·`icons/ball-fill.webp` 추가,
   셸 캐시 `jokbal-shell-v19`, 매니페스트 시작 배경 `#1FC25F`, 아이콘·파비콘 `?v=053` 캐시 버스팅.
+- 2026-11-30 새 캐릭터 스플래시 킥 모션 + 프로필 아바타(web-0.5.5): `icons/boot-idle.webp`·
+  `icons/boot-kick.webp`(구 `boot-character.webp` 삭제)·`icons/avatar-{default,kick,celebrate,keeper,chill}.webp`·
+  `icons/logo-hero.png` 추가, `js/lib/avatar.js`·`js/views/avatarSheet.js` 추가,
+  셸 캐시 `jokbal-shell-v21`, 아이콘·파비콘·매니페스트 `?v=055`, DB는 마이그레이션 0015
+  (`profiles.avatar_preset` + 아바타 노출 뷰 4종).
 - 비밀값 없음: Supabase URL과 anon key만 들어 있습니다(둘 다 공개 전제 값, RLS 보호).

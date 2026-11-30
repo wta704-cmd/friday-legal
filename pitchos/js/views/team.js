@@ -22,7 +22,7 @@ import {
   sportOf,
   normalizeMode,
 } from '../lib/positions.js';
-import { h, crest, badge, button, icon, openSheet, confirmDialog, toast, section, list } from '../ui.js';
+import { h, crest, personAvatar, badge, button, icon, openSheet, confirmDialog, toast, section, list } from '../ui.js';
 import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openJoinTeam } from './teamForms.js';
 
@@ -293,7 +293,7 @@ function memberRow(member, { teamMode, manager, onChanged }) {
         ? () => memberSheet(member, { team: currentTeam(), onChanged, selfOnly: !manager })
         : null,
     },
-    crest(member.display_name || 'P', { size: 40, tone: 'avatar' }),
+    personAvatar(member, { size: 40 }),
     h(
       'div',
       { class: 'member-main' },

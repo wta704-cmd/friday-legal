@@ -9,6 +9,7 @@ import {
   badge,
   button,
   icon,
+  personAvatar,
   input,
   select,
   textarea,
@@ -20,6 +21,8 @@ import {
   emptyState,
 } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
+import { openAvatarSheet } from './avatarSheet.js';
+import { presetMeta, presetOf, hasPhoto } from '../lib/avatar.js';
 
 // ---------------------------------------------------------------------------
 // Q&A (offline, same 15 answers as the native help screen)
@@ -449,7 +452,17 @@ async function build(root, ctx) {
       h(
         'div',
         { class: 'profile-head' },
-        h('div', { class: 'profile-avatar' }, (profile.display_name || 'P').slice(0, 1)),
+        h(
+          'button',
+          {
+            class: 'profile-avatar',
+            type: 'button',
+            'aria-label': '프로필 사진 바꾸기',
+            onclick: () => openAvatarSheet({ onSaved: () => ctx.render() }),
+          },
+          personAvatar(profile, { size: 64 }),
+          h('span', { class: 'profile-avatar-edit' }, icon('edit', { size: 13 })),
+        ),
         h(
           'div',
           { class: 'profile-main' },
@@ -465,6 +478,12 @@ async function build(root, ctx) {
           ),
         ),
       ),
+      button(`프로필 사진 · ${hasPhoto(profile) ? '내 사진' : presetMeta(presetOf(profile)).label}`, {
+        block: true,
+        kind: 'ghost',
+        iconName: 'user',
+        onClick: () => openAvatarSheet({ onSaved: () => ctx.render() }),
+      }),
       button('프로필 수정', {
         block: true,
         kind: 'ghost',

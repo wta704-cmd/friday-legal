@@ -26,17 +26,20 @@
       href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css"
     />
 
-    <!-- ?v=053: 홈 화면 아이콘·파비콘 캐시를 새 아이콘으로 한 번 갈아 끼운다. -->
-    <link rel="manifest" href="./manifest.webmanifest?v=053" />
-    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=053" />
-    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=053" />
-    <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png?v=053" />
+    <!-- ?v=055: 홈 화면 아이콘·파비콘 캐시를 새 아이콘으로 한 번 갈아 끼운다. -->
+    <link rel="manifest" href="./manifest.webmanifest?v=055" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png?v=055" />
+    <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png?v=055" />
+    <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png?v=055" />
+    <!-- 스플래시 큰 그림 두 장(대기·킥)은 첫 화면에서 바로 쓰므로 미리 받는다. -->
+    <link rel="preload" as="image" href="./icons/boot-idle.webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="./icons/boot-kick.webp" />
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./refine.css" />
     <style>
-      /* 부팅 스플래시: 초록 피치 위에서 공을 차는 캐릭터.
-         첫 페인트(모듈 로드 전)부터 같은 화면이 떠 있고, app.js가 로딩을 마치면
-         찬 공이 화면을 채운 뒤 이 오버레이를 걷어 낸다. */
+      /* 부팅 스플래시: 초록 피치 위의 족발 캐릭터가 가볍게 뜀을 타다가,
+         로딩이 끝나면 뒤로 젖혔다(윈드업) 앞으로 차면서 킥 포즈로 바뀌고,
+         그 발앞에서 출발한 공이 화면을 가득 채운 뒤 걷힌다. */
       .splash {
         position: fixed;
         inset: 0;
@@ -64,13 +67,48 @@
         padding: 0 24px max(28px, env(safe-area-inset-bottom));
         transform: translateY(-1%);
       }
-      .splash-char {
-        display: block;
-        width: min(62vw, 258px);
-        height: auto;
-        animation: splash-hop 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-        filter: drop-shadow(0 16px 20px rgba(6, 58, 28, 0.16));
+      /* 무대: 두 프레임(대기·킥)을 같은 상자에 겹쳐 두고, 킥 순간에 그림만 바꾼다.
+         transform-origin을 발밑에 두어 젖혔다 차는 회전이 발을 축으로 일어난다. */
+      .splash-stage {
+        position: relative;
+        width: min(64vw, 268px);
+        aspect-ratio: 720 / 1244;
+        transform-origin: 50% 92%;
+        filter: drop-shadow(0 16px 22px rgba(6, 58, 28, 0.18));
         will-change: transform;
+      }
+      .splash-hop {
+        position: absolute;
+        inset: 0;
+        animation: splash-hop 2.1s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+        will-change: transform;
+      }
+      .splash-char,
+      .splash-char-kick {
+        position: absolute;
+        inset: 0;
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+      }
+      .splash-char {
+        opacity: 1;
+      }
+      .splash-char-kick {
+        opacity: 0;
+      }
+      /* 킥 순간: 뜀을 멈추고 그림을 바꾼다(짧게 겹쳐 바뀌어 깜빡이지 않는다). */
+      .splash.is-kick .splash-hop {
+        animation: none;
+      }
+      .splash.is-kick .splash-char {
+        opacity: 0;
+        transition: opacity 0.09s linear;
+      }
+      .splash.is-kick .splash-char-kick {
+        opacity: 1;
+        transition: opacity 0.09s linear;
       }
       .splash-word {
         margin: 20px 0 0;
@@ -92,10 +130,6 @@
         font-weight: 600;
         letter-spacing: 0.02em;
         line-height: 1;
-      }
-      /* 공을 차는 순간: 반동을 멈추고 글자는 비켜 준다. */
-      .splash.is-kick .splash-char {
-        animation: none;
       }
       .splash.is-kick .splash-word,
       .splash.is-kick .splash-note {
@@ -129,14 +163,14 @@
           transform: translateY(0) scale(1);
         }
         45% {
-          transform: translateY(-10px) scale(1.015);
+          transform: translateY(-10px) scale(1.012);
         }
         62% {
-          transform: translateY(0) scale(0.988);
+          transform: translateY(0) scale(0.99);
         }
       }
       @media (prefers-reduced-motion: reduce) {
-        .splash-char {
+        .splash-hop {
           animation: none;
         }
       }
@@ -156,15 +190,20 @@
 
     <div id="splash" class="splash" role="status" aria-live="polite">
       <div class="splash-inner">
-        <img
-          class="splash-char"
-          src="./icons/boot-character.webp"
-          alt=""
-          width="828"
-          height="1253"
-          fetchpriority="high"
-          decoding="async"
-        />
+        <div class="splash-stage">
+          <div class="splash-hop">
+            <img
+              class="splash-char"
+              src="./icons/boot-idle.webp"
+              alt=""
+              width="720"
+              height="1244"
+              fetchpriority="high"
+              decoding="async"
+            />
+            <img class="splash-char-kick" src="./icons/boot-kick.webp" alt="" width="720" height="1244" decoding="async" />
+          </div>
+        </div>
         <p class="splash-word">JOKBAL.L</p>
         <p class="splash-note">불러오는 중…</p>
       </div>

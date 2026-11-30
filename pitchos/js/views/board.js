@@ -26,7 +26,7 @@ import {
   toInt,
   todayInSeoul,
 } from '../lib/board.js';
-import { h, button, icon, chip, openSheet, confirmDialog, toast, emptyState, spinner } from '../ui.js';
+import { h, button, icon, chip, personAvatar, openSheet, confirmDialog, toast, emptyState, spinner } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 
 // 탭을 오가도 고른 필터가 유지되게 모듈에 둔다.
@@ -42,6 +42,15 @@ if (typeof window !== 'undefined') {
 // ---------------------------------------------------------------------------
 // 작은 조각
 // ---------------------------------------------------------------------------
+
+/** 게시판 행(author_name·author_avatar·author_preset)을 아바타가 읽는 모양으로. */
+function authorOf(post) {
+  return {
+    display_name: post.author_name || '익명',
+    avatar_path: post.author_avatar || null,
+    avatar_preset: post.author_preset || null,
+  };
+}
 
 function field(label, control, hint = null) {
   return h(
@@ -159,7 +168,12 @@ function postCard(post, { onOpen }) {
         showRegion
           ? h('span', { class: 'board-region' }, [post.region_sido, post.region_sigungu].filter(Boolean).join(' '))
           : null,
-        h('span', { class: 'board-author' }, `${post.author_name || '익명'} · ${timeAgo(post.created_at)}`),
+        h(
+          'span',
+          { class: 'board-author' },
+          personAvatar(authorOf(post), { size: 18, className: 'board-author-avatar' }),
+          `${post.author_name || '익명'} · ${timeAgo(post.created_at)}`,
+        ),
         info.price ? h('span', { class: 'board-price' }, info.price) : null,
       ),
     ),
@@ -264,6 +278,18 @@ function openPostDetail(post, { onChanged }) {
         h(
           'div',
           { class: 'stack' },
+          h(
+            'div',
+            { class: 'board-author-row' },
+            personAvatar(authorOf(post), { size: 38 }),
+            h(
+              'div',
+              { class: 'board-author-main' },
+              h('b', null, post.author_name || '익명'),
+              h('span', null, timeAgo(post.created_at)),
+            ),
+            post.author_id === state.profile?.id ? h('span', { class: 'board-me' }, '내 글') : null,
+          ),
           h(
             'div',
             { class: 'board-tags' },

@@ -11,7 +11,7 @@ import {
   h,
   badge,
   button,
-  crest,
+  personAvatar,
   icon,
   openSheet,
   toast,
@@ -208,11 +208,12 @@ async function teamSharedSection(ctx) {
       holder.replaceChildren(
         ...rows.map((row) => {
           const mine = row.user_id === state.profile?.id;
-          const name = mine ? state.profile?.display_name || '나' : names.get(row.user_id)?.display_name || '팀원';
+          const member = mine ? state.profile : names.get(row.user_id);
+          const name = mine ? state.profile?.display_name || '나' : member?.display_name || '팀원';
           return h(
             'div',
             { class: 'member-row' },
-            crest(name, { size: 34, tone: 'avatar' }),
+            personAvatar({ ...(member || {}), display_name: name }, { size: 34 }),
             h(
               'div',
               { class: 'member-main' },

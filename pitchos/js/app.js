@@ -162,10 +162,10 @@ function showBoot() {
       { class: 'boot' },
       h('img', {
         class: 'boot-char',
-        src: './icons/boot-character.webp',
+        src: './icons/boot-idle.webp',
         alt: '',
         width: 150,
-        height: 227,
+        height: 259,
       }),
       h('p', { class: 'boot-word' }, 'JOKBAL.L'),
       h('p', { class: 'boot-note' }, '불러오는 중…'),
@@ -173,15 +173,42 @@ function showBoot() {
   );
 }
 
-// 캐릭터 이미지 안에서 공이 차지하는 위치·크기(비율). 캐릭터가 공을 찬 지점에서
-// 그대로 축구공이 출발하도록 스플래시 캐릭터의 실제 크기에 곱해 쓴다.
-const KICK_BALL = { x: 0.688, y: 0.849, size: 0.468 };
+// 킥 프레임(boot-kick.webp) 안에서 축구공이 차지하는 위치·크기(비율).
+// 캐릭터가 공을 찬 그 지점에서 그대로 공이 출발하도록 무대의 실제 크기에 곱해 쓴다.
+const KICK_BALL = { x: 0.738, y: 0.801, size: 0.478 };
+
+/** 킥 프레임이 아직 안 받아졌으면 잠깐(최대 260ms) 기다린다 — 빈 그림으로 바뀌는 깜빡임 방지. */
+function kickFrameReady(img) {
+  return new Promise((resolve) => {
+    if (!img) return resolve(false);
+    if (img.complete && img.naturalWidth > 0) return resolve(true);
+    const timer = window.setTimeout(() => resolve(false), 260);
+    img.addEventListener(
+      'load',
+      () => {
+        window.clearTimeout(timer);
+        resolve(true);
+      },
+      { once: true },
+    );
+    img.addEventListener(
+      'error',
+      () => {
+        window.clearTimeout(timer);
+        resolve(false);
+      },
+      { once: true },
+    );
+  });
+}
 
 /**
- * 로딩이 끝났을 때: 캐릭터가 공을 차고, 그 공이 화면을 가득 채운 뒤 페이드아웃하며
- * 뒤의 메인 화면이 드러난다. prefers-reduced-motion에서는 확대 없이 부드럽게 사라진다.
+ * 로딩이 끝났을 때의 전환:
+ *   ① 캐릭터가 살짝 뒤로 젖힌다(윈드업) ② 앞으로 스윙하는 순간 그림이 대기 → 킥 자세로
+ *   바뀌고 ③ 발앞에서 튀어나온 공이 회전하며 화면을 가득 채운 뒤 페이드아웃하며 메인 화면이
+ *   드러난다. prefers-reduced-motion에서는 모션 없이 부드럽게 사라진다.
  */
-function finishSplash({ kick = true } = {}) {
+async function finishSplash({ kick = true } = {}) {
   if (splashClosed) return;
   splashClosed = true;
   const el = splashEl;
@@ -189,10 +216,12 @@ function finishSplash({ kick = true } = {}) {
 
   const done = () => el.remove();
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const char = el.querySelector('.splash-char');
+  const stage = el.querySelector('.splash-stage');
+  const kickFrame = el.querySelector('.splash-char-kick');
   const ball = el.querySelector('.splash-ball');
 
-  if (!kick || reduce || !char || !ball || typeof ball.animate !== 'function') {
+  const ready = kick ? await kickFrameReady(kickFrame) : false;
+  if (!kick || reduce || !ready || !stage || !ball || typeof ball.animate !== 'function') {
     const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], {
       duration: reduce ? 180 : 260,
       easing: 'ease-out',
@@ -202,9 +231,8 @@ function finishSplash({ kick = true } = {}) {
     return;
   }
 
-  // 반동 애니메이션을 끄고 제자리 좌표로 캐릭터의 자리를 잰다.
-  el.classList.add('is-kick');
-  const rect = char.getBoundingClientRect();
+  // 발밑을 축으로 젖혔다 차는 회전. 공의 출발점을 재려면 변형 전 상자를 먼저 잰다.
+  const rect = stage.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
   const d0 = Math.max(24, rect.width * KICK_BALL.size);
@@ -216,44 +244,40 @@ function finishSplash({ kick = true } = {}) {
   ball.style.width = `${d0}px`;
   ball.style.height = `${d0}px`;
 
-  // 찬 듯한 캐릭터 반동: 살짝 젖혔다가 앞으로.
-  char.animate(
+  stage.animate(
     [
-      { transform: 'rotate(0deg) scale(1)', offset: 0 },
-      { transform: 'rotate(-3.5deg) scale(0.985) translateY(1.5%)', offset: 0.4 },
-      { transform: 'rotate(1.5deg) scale(1.01) translateY(-1%)', offset: 1 },
+      { transform: 'rotate(0deg) translateY(0) scale(1)', offset: 0 },
+      { transform: 'rotate(-7deg) translateY(1.6%) scale(0.972)', offset: 0.6, easing: 'cubic-bezier(.45,0,.7,1)' },
+      { transform: 'rotate(-4deg) translateY(1%) scale(0.978)', offset: 0.72 },
+      { transform: 'rotate(3.5deg) translateY(-1.6%) scale(1.03)', offset: 1, easing: 'cubic-bezier(.2,.75,.3,1)' },
     ],
-    { duration: 240, easing: 'cubic-bezier(.3,.9,.4,1)', fill: 'forwards' },
+    { duration: 260, fill: 'forwards' },
   );
-  const charFade = char.animate([{ opacity: 1 }, { opacity: 0 }], {
-    duration: 260,
-    delay: 150,
-    easing: 'ease-in',
-    fill: 'forwards',
-  });
 
-  // 공은 캐릭터가 찬 공 자리에서 살짝 작게 숨어 있다가 화면 밖까지 커진다.
+  // 스윙이 앞으로 넘어가는 순간 자세를 바꾼다(다리 들어 차는 프레임).
+  window.setTimeout(() => el.classList.add('is-kick'), 120);
+
+  // 킥 임팩트 타이밍에 발앞 공이 출발해 화면을 덮는다.
   const launch = ball.animate(
     [
-      { transform: `${shift} scale(0.84) rotate(0deg)`, opacity: 0, offset: 0 },
-      { transform: `${shift} scale(1) rotate(45deg)`, opacity: 1, offset: 0.12 },
+      { transform: `${shift} scale(0.9) rotate(0deg)`, opacity: 0, offset: 0 },
+      { transform: `${shift} scale(1) rotate(40deg)`, opacity: 1, offset: 0.12 },
       {
-        transform: `translate(${vw / 2 - d0 / 2}px, ${vh / 2 - d0 / 2}px) scale(${scale}) rotate(310deg)`,
+        transform: `translate(${vw / 2 - d0 / 2}px, ${vh / 2 - d0 / 2}px) scale(${scale}) rotate(320deg)`,
         opacity: 1,
         offset: 1,
       },
     ],
-    { duration: 520, delay: 110, easing: 'cubic-bezier(.42,.02,.24,1)', fill: 'forwards' },
+    { duration: 540, delay: 205, easing: 'cubic-bezier(.42,.02,.24,1)', fill: 'forwards' },
   );
 
   launch.finished
     .catch(() => undefined)
     .then(() => {
       // 공이 화면을 다 덮은 시점: 뒤의 초록 배경·캐릭터는 조용히 치우고 공만 남긴다.
-      charFade.cancel();
       el.classList.add('is-covered');
       return ball.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 300,
+        duration: 280,
         easing: 'ease-out',
         fill: 'forwards',
       }).finished;

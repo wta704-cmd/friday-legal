@@ -25,6 +25,7 @@ import {
   button,
   icon,
   crest,
+  personAvatar,
   openSheet,
   confirmDialog,
   toast,
@@ -598,7 +599,7 @@ async function openMatchSheet(match, ctx) {
                       h(
                         'div',
                         { class: 'member-row' },
-                        crest(row.display_name || 'P', { size: 34, tone: 'avatar' }),
+                        personAvatar(row, { size: 34 }),
                         h(
                           'div',
                           { class: 'member-main' },
