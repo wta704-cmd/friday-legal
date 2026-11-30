@@ -4068,9 +4068,14 @@ summary,
   letter-spacing: -0.01em;
 }
 
+.qt-targets {
+  gap: 6px;
+}
+
+/* 목표 시간 칩 6개(수동·10·15·20·25분·직접)가 390px 한 줄에 들어오도록 폭을 줄인다. */
 .qt-targets .chip {
-  height: 34px;
-  padding: 0 12px;
+  height: 32px;
+  padding: 0 10px;
   font-size: 12px;
 }
 
