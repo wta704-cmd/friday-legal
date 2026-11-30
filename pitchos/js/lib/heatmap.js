@@ -480,14 +480,20 @@ const HEAT_STOPS = [
   { at: 1.0, rgb: [239, 68, 68] }, // 빨강
 ];
 
+/** 이보다 옅은 칸은 칠하지 않는다(피치가 그대로 비친다). */
+export const HEAT_MIN_INTENSITY = 0.12;
+
 /**
- * 0..1 강도 → rgba 문자열. 0.06 미만은 투명해서 피치가 비쳐 보인다.
+ * 0..1 강도 → rgba 문자열. `HEAT_MIN_INTENSITY` 미만은 투명해서 피치가 비쳐 보이고,
+ * 그 위는 제곱근보다 급한 곡선(`t^1.35`)으로 올려 한두 번 지나간 자리는 옅게,
+ * 머문 자리는 진하게 남긴다.
  * @param {number} intensity
  * @param {number} alphaScale
  */
 export function heatColor(intensity, alphaScale = 0.92) {
   const value = Math.min(1, Math.max(0, Number(intensity) || 0));
-  if (value < 0.06) return 'rgba(0,0,0,0)';
+  if (value < HEAT_MIN_INTENSITY) return 'rgba(0,0,0,0)';
+  const t = (value - HEAT_MIN_INTENSITY) / (1 - HEAT_MIN_INTENSITY);
   let from = HEAT_STOPS[0];
   let to = HEAT_STOPS[HEAT_STOPS.length - 1];
   for (let index = 1; index < HEAT_STOPS.length; index += 1) {
@@ -498,10 +504,9 @@ export function heatColor(intensity, alphaScale = 0.92) {
     }
   }
   const span = Math.max(0.0001, to.at - from.at);
-  const t = Math.min(1, Math.max(0, (value - from.at) / span));
-  const rgb = from.rgb.map((channel, index) => Math.round(channel + (to.rgb[index] - channel) * t));
-  // 약한 곳은 옅게, 강한 곳은 진하게(제곱근으로 올려 초반을 살짝 밝힌다).
-  const alpha = Math.min(1, Math.max(0.12, Math.sqrt(value))) * alphaScale;
+  const colorT = Math.min(1, Math.max(0, (value - from.at) / span));
+  const rgb = from.rgb.map((channel, index) => Math.round(channel + (to.rgb[index] - channel) * colorT));
+  const alpha = Math.min(1, Math.max(0.06, t ** 1.35)) * alphaScale;
   return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(3)})`;
 }
 
@@ -563,7 +568,7 @@ export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText
       for (let x = 0; x < w; x += 1) {
         const colFloat = ((x + 0.5) / w) * smooth.cols - 0.5;
         const intensity = sampleGrid(smooth, rowFloat, colFloat);
-        if (intensity < 0.055) continue;
+        if (intensity < HEAT_MIN_INTENSITY) continue;
         const [r, g, b, a] = rgbaParts(heatColor(intensity, 0.9));
         const offset = (y * w + x) * 4;
         data[offset] = r;

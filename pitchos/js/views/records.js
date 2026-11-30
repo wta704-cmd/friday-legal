@@ -109,10 +109,10 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
     );
   }
 
-  const grids = new Map(rows.map((row) => [String(row.quarter), row.grid]));
+  const grids = new Map();
   grids.set('all', overall);
-  const labels = new Map(rows.map((row) => [String(row.quarter), `${row.quarter}Q`]));
-  labels.set('all', '전체');
+  for (const row of rows) grids.set(String(row.quarter), row.grid);
+  const labels = new Map([[`all`, '전체'], ...rows.map((row) => [String(row.quarter), `${row.quarter}Q`])]);
   let current = 'all';
 
   const canvas = h('canvas', { class: 'heat-canvas', role: 'img', 'aria-label': '피치 히트맵' });
