@@ -118,10 +118,12 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
   const canvas = h('canvas', { class: 'heat-canvas', role: 'img', 'aria-label': '피치 히트맵' });
   const caption = h('p', { class: 'heat-caption' });
   const chipRow = h('div', { class: 'chip-row heat-chips' });
+  let drawnWidth = 0;
 
   function draw() {
     const grid = grids.get(current) || overall;
     const width = Math.round(canvas.parentElement?.clientWidth || canvas.clientWidth || 320);
+    drawnWidth = width;
     renderHeatmap(canvas, grid, { width, label: labels.get(current) || '' });
     const sourceLabel = grid.source === 'calibrated' ? '구장 4점 보정' : '자동 정렬';
     const units =
@@ -157,13 +159,25 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
   );
 
   drawChips();
+  draw();
   // 시트가 열린 직후에는 폭이 0일 수 있어 한 프레임 뒤 한 번 더 그린다.
-  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
+  if (typeof requestAnimationFrame === 'function') {
+    requestAnimationFrame(() => {
+      const width = Math.round(canvas.parentElement?.clientWidth || 0);
+      if (width && Math.abs(width - drawnWidth) >= 2) draw();
+    });
+  }
+  // 폭이 실제로 바뀔 때만, 다음 프레임에 다시 그린다(그리는 중 리사이즈 알림 루프 방지).
   if (typeof ResizeObserver === 'function') {
-    const observer = new ResizeObserver(() => draw());
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      const width = Math.round(canvas.parentElement?.clientWidth || 0);
+      if (!width || Math.abs(width - drawnWidth) < 2) return;
+      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(draw);
+    });
     observer.observe(canvas.parentElement || canvas);
   }
-  draw();
   return el;
 }
 
