@@ -794,7 +794,7 @@ export const teams = {
 };
 
 const MATCH_COLUMNS =
-  'id,team_id,title,kind,kickoff_at,quarter_count,quarter_minutes,mode,is_indoor,status,rsvp_deadline_at,opponent_name,pitch_name';
+  'id,team_id,title,kind,match_type,kickoff_at,quarter_count,quarter_minutes,mode,is_indoor,status,rsvp_deadline_at,opponent_name,pitch_name,scrimmage_teams';
 
 export const matches = {
   list(teamId) {
@@ -820,6 +820,7 @@ export const matches = {
         p_quarter_count: payload.quarterCount,
         p_quarter_minutes: payload.quarterMinutes,
         p_opponent: payload.opponent || null,
+        p_match_type: payload.matchType || 'match',
       },
     });
   },
@@ -836,6 +837,22 @@ export const matches = {
       method: 'PATCH',
       body: patch,
       prefer: 'return=representation',
+    });
+  },
+
+  /** 경기 후 추가 쿼터(경기 상세·기록 화면). 팀장·매니저만 — RPC가 판단한다. */
+  setQuarters(matchId, quarterCount) {
+    return request('/rpc/set_match_quarters', {
+      method: 'POST',
+      body: { p_match: matchId, p_quarter_count: Number(quarterCount) },
+    });
+  },
+
+  /** 자체전 자동 팀 짜기 결과 저장(0017). null을 보내면 편성을 비운다. */
+  saveScrimmageTeams(matchId, payload) {
+    return request('/rpc/save_scrimmage_teams', {
+      method: 'POST',
+      body: { p_match: matchId, p_payload: payload },
     });
   },
 

@@ -29,3 +29,9 @@
   `refine.css` 갱신, 셸 캐시 `jokbal-shell-v22`, DB는 마이그레이션 0016
   (`profiles_avatar_preset_check`를 10개 값으로 교체).
 - 비밀값 없음: Supabase URL과 anon key만 들어 있습니다(둘 다 공개 전제 값, RLS 보호).
+- 2026-11-30 경기 구분·추가 쿼터·자체전 자동 팀 짜기 + 메뉴 테두리 제거(web-0.5.7):
+  `js/lib/scrimmage.js` 추가(순수 함수 + 테스트 16건), `js/views/home.js`(경기 만들기/수정·경기 상세 쿼터 카드·
+  자체전 팀 카드·자동 팀 짜기 시트), `js/views/records.js`(기록 저장 시 경기 쿼터 동기화), `js/app.js`(탭 진입 모션),
+  `refine.css`(iOS 탭 하이라이트·포커스 링·회색 테두리 제거·프레스/fade-up/범프 모션), 셸 캐시 `jokbal-shell-v23`,
+  DB는 마이그레이션 0017(`matches.match_type`·`matches.scrimmage_teams`, `create_match` p_match_type,
+  `set_match_quarters`, `save_scrimmage_teams`).

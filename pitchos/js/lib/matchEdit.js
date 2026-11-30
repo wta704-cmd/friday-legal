@@ -17,13 +17,15 @@ const MINUTE = 60_000;
 const DAY = 86_400_000;
 
 export const MATCH_KINDS = ['match', 'practice'];
+export const MATCH_TYPES = ['match', 'scrimmage'];
 export const MATCH_MODES = ['futsal', 'soccer'];
 
-/** create_match가 만드는 제목과 같은 규칙. */
-export function autoTitle(kind, opponent) {
+/** create_match가 만드는 제목과 같은 규칙. 자체전은 상대 팀이 없다. */
+export function autoTitle(kind, opponent, matchType = 'match') {
   const name = String(opponent ?? '').trim();
-  const title = kind === 'practice' ? '팀 연습' : name ? `vs ${name}` : '경기';
-  return title.slice(0, 60);
+  if (kind === 'practice') return '팀 연습';
+  if (matchType === 'scrimmage') return '자체전';
+  return (name ? `vs ${name}` : '경기').slice(0, 60);
 }
 
 /** KST 기준 그날 00:00의 순간(epoch ms). */
@@ -88,13 +90,24 @@ export function buildMatchPatch(match, form, { now = Date.now(), followKickoff =
   const kind = MATCH_KINDS.includes(form.kind) ? form.kind : null;
   if (!kind) errors.push('경기 종류를 다시 선택해 주세요.');
 
+  // 경기 구분은 kind='match'일 때만 의미가 있다. 팀 연습은 null.
+  const requestedType = form.matchType ?? source.match_type ?? 'match';
+  const matchType =
+    kind === 'practice'
+      ? null
+      : MATCH_TYPES.includes(requestedType)
+        ? requestedType
+        : null;
+  if (kind !== 'practice' && !matchType) errors.push('경기 구분(자체전·매칭)을 다시 선택해 주세요.');
+
   const mode = MATCH_MODES.includes(form.mode) ? form.mode : null;
   if (!mode) errors.push('경기 유형(풋살·축구)을 다시 선택해 주세요.');
 
   const title = text(form.title).slice(0, 60);
   if (!title) errors.push('경기 이름을 입력해 주세요.');
 
-  const opponent = nullable(form.opponent);
+  // 자체전은 상대 팀이 없다. 매칭으로 바꿨을 때만 입력값을 쓴다.
+  const opponent = matchType === 'scrimmage' ? null : nullable(form.opponent);
   if (opponent && opponent.length > 40) errors.push('상대 팀 이름은 40자까지 입력할 수 있습니다.');
 
   const pitchName = nullable(form.pitchName);
@@ -140,8 +153,13 @@ export function buildMatchPatch(match, form, { now = Date.now(), followKickoff =
 
   set('title', title, text(source.title));
   set('kind', kind, source.kind);
+  set('match_type', matchType, source.match_type ?? (source.kind === 'practice' ? null : 'match'));
   set('mode', mode, source.mode);
   set('opponent_name', opponent, nullable(source.opponent_name));
+  // 자체전이 아니게 되면(매칭·팀 연습) 저장된 팀 편성은 의미가 없다 — 함께 지운다.
+  if (matchType !== 'scrimmage' && source.scrimmage_teams) {
+    patch.scrimmage_teams = null;
+  }
   set('pitch_name', pitchName, nullable(source.pitch_name));
   if (kickoff !== null) {
     const iso = new Date(kickoff).toISOString();

@@ -10,14 +10,14 @@ import * as fmt from '../lib/format.js';
 import { draftLineup, PER_SIDE } from '../lib/lineup.js';
 import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js';
 import {
-  planQuarters,
-  describePlan,
-  matchTiming,
-  QUARTER_MINUTES,
-  QUARTER_COUNT,
-  BREAK_MINUTES,
-  TOTAL_MINUTES,
-} from '../lib/quarters.js';
+  buildTeams,
+  describeSpread,
+  hydrateTeams,
+  normalizePlayers,
+  swapPlayers,
+} from '../lib/scrimmage.js';
+import { tierOf } from '../lib/positions.js';
+import { matchTiming } from '../lib/quarters.js';
 import {
   h,
   badge,
@@ -35,7 +35,6 @@ import {
   spinner,
   mount,
   input,
-  stepper,
   switchToggle,
   pitchBoard,
   avatarStack,
@@ -44,6 +43,26 @@ import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from '
 import { openCreateTeam } from './teamForms.js';
 
 const rsvpCache = new Map();
+
+// 경기 생성은 쿼터 수를 묻지 않는다(2026-11-30 요청). 표준값으로 만들고, 실제
+// 경기가 끝나면 경기 상세·기록 화면에서 '+ 쿼터'로 늘려 저장한다.
+const DEFAULT_QUARTERS = 4;
+const DEFAULT_QUARTER_MINUTES = 12;
+
+/** 팀 연습 / 자체전 / 매칭 */
+function isScrimmage(match) {
+  return match?.kind !== 'practice' && match?.match_type === 'scrimmage';
+}
+
+function matchTypeLabel(match) {
+  if (!match || match.kind === 'practice') return '팀 연습';
+  return match.match_type === 'scrimmage' ? '자체전' : '매칭';
+}
+
+function matchTypeTone(match) {
+  if (!match || match.kind === 'practice') return 'muted';
+  return match.match_type === 'scrimmage' ? 'warn' : 'ok';
+}
 
 async function loadRsvps(matchId, force = false) {
   if (!force && rsvpCache.has(matchId)) return rsvpCache.get(matchId);
@@ -272,10 +291,16 @@ function heroSide(name, logoUrl, label, away = false) {
   );
 }
 
+function scrimmageHeroSide(match) {
+  const teams = Array.isArray(match.scrimmage_teams?.teams) ? match.scrimmage_teams.teams : [];
+  return heroSide('자체전', null, teams.length ? `${teams.length}팀 편성 완료` : '자동 팀 짜기', true);
+}
+
 function heroCard(match, team, { rows = [], onEdit = null } = {}) {
   const d = dday(match.kickoff_at);
   const dl = fmt.deadlineState(match.rsvp_deadline_at);
   const practice = match.kind === 'practice';
+  const scrimmage = isScrimmage(match);
   const c = counts(rows);
   const going = c.going + c.late;
   return h(
@@ -287,7 +312,7 @@ function heroCard(match, team, { rows = [], onEdit = null } = {}) {
       match.status === 'live'
         ? h('span', { class: 'badge badge-live' }, 'LIVE')
         : h('span', { class: `dday${d.today ? ' is-today' : ''}` }, d.text),
-      h('span', { class: 'hero-kind' }, practice ? '팀 연습' : '경기'),
+      h('span', { class: 'hero-kind' }, matchTypeLabel(match)),
       h(
         'span',
         { class: 'hero-deadline' },
@@ -307,14 +332,14 @@ function heroCard(match, team, { rows = [], onEdit = null } = {}) {
     h(
       'div',
       { class: `hero-matchup${practice ? ' is-practice' : ''}` },
-      heroSide(team.name, team.logo_url, practice ? '자체 연습' : '우리 팀'),
+      heroSide(team.name, team.logo_url, practice ? '자체 연습' : scrimmage ? '우리 팀' : '우리 팀'),
       h(
         'div',
         { class: 'hero-clock' },
         h('span', { class: 'hero-clock-time' }, fmt.formatClock(match.kickoff_at)),
         h('span', { class: 'hero-clock-date' }, fmt.formatMonthDay(match.kickoff_at)),
       ),
-      practice ? null : heroSide(opponentName(match), null, '상대 팀', true),
+      practice ? null : scrimmage ? scrimmageHeroSide(match) : heroSide(opponentName(match), null, '상대 팀', true),
     ),
     h(
       'div',
@@ -503,10 +528,6 @@ async function openMatchSheet(match, ctx) {
         const c = counts(rsvps);
         const manager = canManage();
         const closed = isClosed(match);
-        const timing = matchTiming({
-          quarters: match.quarter_count,
-          quarterMinutes: match.quarter_minutes,
-        });
         const rows = [...rsvps].sort((a, b) => {
           const order = { going: 0, late: 1, maybe: 2, declined: 3, no_response: 4 };
           return (order[a.status] ?? 5) - (order[b.status] ?? 5);
@@ -525,12 +546,12 @@ async function openMatchSheet(match, ctx) {
               h(
                 'div',
                 { class: 'meta-cell' },
-                h('span', { class: 'meta-label' }, '쿼터'),
-                h('span', { class: 'meta-value' }, `${match.quarter_count} × ${match.quarter_minutes}분`),
+                h('span', { class: 'meta-label' }, '경기 구분'),
+                h('span', { class: 'meta-value' }, matchTypeLabel(match)),
                 h(
                   'span',
                   { class: 'meta-sub' },
-                  `총 ${timing.elapsedMinutes}분 · 휴식 ${timing.breakCount}회`,
+                  match.kind === 'practice' ? `${match.quarter_count}쿼터` : isScrimmage(match) ? '우리 팀끼리' : '상대 팀과',
                 ),
               ),
               h('div', { class: 'meta-cell' }, h('span', { class: 'meta-label' }, '방식'), h('span', { class: 'meta-value' }, match.is_indoor ? '실내 · 시간/심박' : '야외 · GPS')),
@@ -540,6 +561,15 @@ async function openMatchSheet(match, ctx) {
               voteControl(match, rsvps, draw),
               attendanceBlock(rsvps),
             ),
+            quarterCard(match, { onChanged: () => draw() }),
+            isScrimmage(match)
+              ? scrimmageCard(match, rsvps, {
+                  onSaved: () => {
+                    draw();
+                    void ctx.render();
+                  },
+                })
+              : null,
             manager
               ? button('경기 수정', {
                   kind: 'ghost',
@@ -664,32 +694,7 @@ function nextSaturdayEvening() {
 
 function openCreateMatch(ctx) {
   const team = currentTeam();
-  let kind = 'match';
-  const kindSeg = h('div', { class: 'vote-seg', style: { gridTemplateColumns: '1fr 1fr' } });
-  function drawKind() {
-    kindSeg.replaceChildren(
-      ...[
-        { value: 'match', label: '경기' },
-        { value: 'practice', label: '팀 연습' },
-      ].map((option) =>
-        h(
-          'button',
-          {
-            class: `vote-btn${kind === option.value ? ' is-active vote-muted' : ''}`,
-            type: 'button',
-            style: { height: '46px', flexDirection: 'row', gap: '5px' },
-            onclick: () => {
-              kind = option.value;
-              drawKind();
-              opponent.el.style.display = kind === 'practice' ? 'none' : '';
-            },
-          },
-          option.label,
-        ),
-      ),
-    );
-  }
-  drawKind();
+  let indoor = false;
 
   const kickoff = input({
     label: '경기 일시',
@@ -698,100 +703,40 @@ function openCreateMatch(ctx) {
     hint: '투표는 경기 48시간 전 22시(한국시간)에 자동 마감됩니다.',
   });
   const opponent = input({ label: '상대 팀 이름', placeholder: '예: 화이트울브스', maxlength: 40 });
-  const pitchName = input({ label: '구장 이름', placeholder: '예: 강남 풋살파크 A구장', maxlength: 60 });
-  // 시간 계획: 총 경기 시간 · 쿼터 시간 · 쉬는 시간을 넣으면 쿼터 수가 자동으로 맞춰진다.
-  // (120분 · 12분 · 1분 → 9쿼터, 실제 9×12 + 8×1 = 116분)
-  let manualQuarters = null; // null이면 자동 계산, 숫자면 사용자가 직접 조정
-  let plan = planQuarters({
-    totalMinutes: TOTAL_MINUTES.default,
-    quarterMinutes: QUARTER_MINUTES.default,
-    breakMinutes: BREAK_MINUTES.default,
-  });
+  const typeHint = h('p', { class: 'field-hint' });
 
-  const planNoteText = h('span', { class: 'plan-note-text' });
-  const planState = h('span', { class: 'plan-state' });
-  const planReset = h(
-    'button',
-    {
-      class: 'link-btn',
-      type: 'button',
-      onclick: () => {
-        manualQuarters = null;
-        syncPlan();
-      },
-    },
-    '자동으로',
+  const kindField = segmentField(
+    '종류',
+    [
+      { value: 'match', label: '경기' },
+      { value: 'practice', label: '팀 연습' },
+    ],
+    'match',
+    () => syncFields(),
+  );
+  const typeField = segmentField(
+    '경기 구분',
+    [
+      { value: 'scrimmage', label: '자체전' },
+      { value: 'match', label: '매칭' },
+    ],
+    'match',
+    () => syncFields(),
   );
 
-  const totalField = stepper({
-    label: '총 경기 시간',
-    value: plan.totalMinutes,
-    min: TOTAL_MINUTES.min,
-    max: TOTAL_MINUTES.max,
-    step: 5,
-    chips: [60, 90, 120, 150, 180],
-    onChange: () => {
-      manualQuarters = null;
-      syncPlan();
-    },
-  });
-  const quarterField = stepper({
-    label: '쿼터 시간',
-    value: plan.quarterMinutes,
-    min: QUARTER_MINUTES.min,
-    max: QUARTER_MINUTES.max,
-    step: 1,
-    chips: [10, 11, 12, 13, 14, 15],
-    onChange: () => {
-      manualQuarters = null;
-      syncPlan();
-    },
-  });
-  const breakField = stepper({
-    label: '쉬는 시간',
-    value: plan.breakMinutes,
-    min: BREAK_MINUTES.min,
-    max: BREAK_MINUTES.max,
-    step: 1,
-    chips: [0, 1, 2, 3],
-    onChange: () => {
-      manualQuarters = null;
-      syncPlan();
-    },
-  });
-  const countField = stepper({
-    label: '쿼터 수',
-    ariaLabel: '쿼터 수',
-    value: plan.quarters,
-    min: QUARTER_COUNT.min,
-    max: QUARTER_COUNT.max,
-    step: 1,
-    suffix: '쿼터',
-    hint: '총 경기 시간에서 자동으로 계산됩니다. − / + 로 직접 조정해도 됩니다.',
-    onChange: (value) => {
-      manualQuarters = value;
-      syncPlan();
-    },
-  });
-  const planNote = h('div', { class: 'plan-note' }, planNoteText, h('span', { class: 'plan-state-slot' }, planState, planReset));
-
-  function syncPlan() {
-    plan = planQuarters({
-      totalMinutes: totalField.value,
-      quarterMinutes: quarterField.value,
-      breakMinutes: breakField.value,
-      quarters: manualQuarters,
-    });
-    countField.set(plan.quarters, { silent: true });
-    planNoteText.textContent = describePlan(plan);
-    planState.textContent = plan.manual ? '직접 조정' : '자동 계산';
-    planState.classList.toggle('is-manual', plan.manual);
-    planReset.hidden = !plan.manual;
-    planNote.classList.toggle('is-warn', plan.spareMinutes < 0);
+  // 경기일 때만 구분(자체전/매칭)을 묻는다. 자체전은 상대 팀 이름이 없고,
+  // 팀 연습은 구분 자체가 없다. 쿼터 수는 생성 시 묻지 않는다.
+  function syncFields() {
+    const practice = kindField.value === 'practice';
+    typeField.el.hidden = practice;
+    opponent.el.hidden = practice || typeField.value === 'scrimmage';
+    typeHint.textContent = practice
+      ? '팀 연습은 참석 투표와 라인업만 씁니다.'
+      : typeField.value === 'scrimmage'
+        ? '자체전은 우리 팀을 둘·셋으로 나눠 경기해요. 팀은 경기 상세에서 자동으로 짤 수 있습니다.'
+        : '상대 팀과 하는 경기입니다. 상대 팀 이름을 적으면 제목이 자동으로 정해져요.';
   }
-  syncPlan();
-
-  let indoor = false;
+  syncFields();
 
   const createButton = button('경기 만들기', {
     block: true,
@@ -808,26 +753,25 @@ function openCreateMatch(ctx) {
         toast('지난 시각으로는 만들 수 없습니다.', { kind: 'error' });
         return;
       }
-      if (plan.spareMinutes < 0) {
-        toast('총 경기 시간이 실제 진행 시간보다 짧습니다. 쿼터 수나 쿼터 시간을 조정해 주세요.', {
-          kind: 'error',
-          ms: 4400,
-        });
-        return;
-      }
+      const practice = kindField.value === 'practice';
+      const scrimmage = !practice && typeField.value === 'scrimmage';
       target.disabled = true;
       try {
         await matchesApi.create({
           teamId: team.id,
-          kind,
+          kind: practice ? 'practice' : 'match',
+          matchType: practice ? null : scrimmage ? 'scrimmage' : 'match',
           kickoff: iso,
           pitchName: pitchName.value.trim(),
           indoor,
-          quarterCount: plan.quarters,
-          quarterMinutes: quarterField.value,
-          opponent: opponent.value.trim(),
+          quarterCount: DEFAULT_QUARTERS,
+          quarterMinutes: DEFAULT_QUARTER_MINUTES,
+          opponent: scrimmage ? '' : opponent.value.trim(),
         });
-        toast('경기를 만들었습니다.', { kind: 'ok' });
+        toast(
+          practice ? '팀 연습을 만들었습니다.' : scrimmage ? '자체전을 만들었습니다. 팀은 경기 상세에서 짜세요.' : '경기를 만들었습니다.',
+          { kind: 'ok', ms: 3600 },
+        );
         sheet.close();
         rsvpCache.clear();
         ctx.render();
@@ -839,6 +783,8 @@ function openCreateMatch(ctx) {
     },
   });
 
+  const pitchName = input({ label: '구장 이름', placeholder: '예: 강남 풋살파크 A구장', maxlength: 60 });
+
   const sheet = openSheet({
     title: '경기 만들기',
     subtitle: `${team.name} · ${fmt.MODE_LABEL[team.mode] || team.mode}`,
@@ -848,17 +794,16 @@ function openCreateMatch(ctx) {
         h(
           'div',
           { class: 'stack' },
-          h('div', { class: 'field' }, h('span', { class: 'field-label' }, '종류'), kindSeg),
+          h('div', { class: 'field-row' }, kindField.el),
+          typeField.el,
+          typeHint,
           kickoff.el,
           opponent.el,
           pitchName.el,
           h(
-            'div',
-            { class: 'plan-block' },
-            totalField.el,
-            quarterField.el,
-            h('div', { class: 'field-row' }, breakField.el, countField.el),
-            planNote,
+            'p',
+            { class: 'hint-box' },
+            `쿼터는 기본 ${DEFAULT_QUARTERS}쿼터 × ${DEFAULT_QUARTER_MINUTES}분으로 시작합니다. 경기가 끝나면 경기 상세나 기록 화면에서 실제 쿼터 수로 늘려 저장하세요.`,
           ),
           h(
             'div',
@@ -885,7 +830,7 @@ function openCreateMatch(ctx) {
 function segmentField(label, options, value, onChange) {
   let current = value;
   const row = h('div', {
-    class: 'vote-seg',
+    class: 'vote-seg seg-field',
     style: { gridTemplateColumns: `repeat(${options.length}, 1fr)` },
   });
   function draw() {
@@ -921,7 +866,7 @@ function segmentField(label, options, value, onChange) {
  */
 function openEditMatch(ctx, match, { onSaved = null } = {}) {
   return new Promise((resolve) => {
-    const previousAuto = autoTitle(match.kind, match.opponent_name);
+    const previousAuto = autoTitle(match.kind, match.opponent_name, match.match_type);
     let indoor = Boolean(match.is_indoor);
     let deadlineTouched = false;
     let saved = false;
@@ -961,8 +906,8 @@ function openEditMatch(ctx, match, { onSaved = null } = {}) {
         { value: 'practice', label: '팀 연습' },
       ],
       match.kind === 'practice' ? 'practice' : 'match',
-      (value) => {
-        opponent.el.style.display = value === 'practice' ? 'none' : '';
+      () => {
+        syncTypeDisplay();
         followAutoTitle();
       },
     );
@@ -975,112 +920,36 @@ function openEditMatch(ctx, match, { onSaved = null } = {}) {
       match.mode === 'soccer' ? 'soccer' : 'futsal',
       () => undefined,
     );
-    opponent.el.style.display = kindField.value === 'practice' ? 'none' : '';
 
     // 제목이 자동 제목(예: 'vs 화이트울브스')이면 종류·상대를 바꿀 때 같이 바꾼다.
     // 손으로 고친 제목은 절대 건드리지 않는다.
     function followAutoTitle() {
       if (title.input.value.trim() !== previousAuto) return;
-      title.input.value = autoTitle(kindField.value, opponent.input.value);
+      title.input.value = autoTitle(kindField.value, opponent.input.value, typeField.value);
     }
     opponent.input.addEventListener('input', followAutoTitle);
 
-    // 시간 계획 — 생성 시트와 같은 계산(총 경기 시간·쿼터 시간·쉬는 시간 → 쿼터 수 자동).
-    // 수정은 저장된 값에서 시작하므로 처음에는 '직접 조정' 상태다. 총 시간을 고르면
-    // 다시 자동 계산으로 돌아가고, '자동으로' 버튼도 같은 일을 한다.
-    const savedTiming = matchTiming({ quarters: match.quarter_count, quarterMinutes: match.quarter_minutes });
-    let plan = planQuarters({
-      totalMinutes: savedTiming.elapsedMinutes,
-      quarterMinutes: match.quarter_minutes,
-      breakMinutes: BREAK_MINUTES.default,
-      quarters: match.quarter_count,
-    });
-    let manualQuarters = match.quarter_count;
-
-    const planNoteText = h('span', { class: 'plan-note-text' });
-    const planState = h('span', { class: 'plan-state' });
-    const planReset = h(
-      'button',
-      {
-        class: 'link-btn',
-        type: 'button',
-        onclick: () => {
-          manualQuarters = null;
-          syncPlan();
-        },
+    const typeField = segmentField(
+      '경기 구분',
+      [
+        { value: 'scrimmage', label: '자체전' },
+        { value: 'match', label: '매칭' },
+      ],
+      match.kind === 'practice' ? 'match' : match.match_type === 'scrimmage' ? 'scrimmage' : 'match',
+      () => {
+        syncTypeDisplay();
+        followAutoTitle();
       },
-      '자동으로',
     );
-    const planNote = h('div', { class: 'plan-note' }, planNoteText, h('span', { class: 'plan-state-slot' }, planState, planReset));
 
-    const totalField = stepper({
-      label: '총 경기 시간',
-      value: plan.totalMinutes,
-      min: TOTAL_MINUTES.min,
-      max: TOTAL_MINUTES.max,
-      step: 5,
-      chips: [60, 90, 120, 150, 180],
-      hint: '쿼터 수를 계산하는 기준입니다. 경기에 저장되는 값은 쿼터 수·쿼터 시간입니다.',
-      onChange: () => {
-        manualQuarters = null;
-        syncPlan();
-      },
-    });
-    const breakField = stepper({
-      label: '쉬는 시간',
-      value: plan.breakMinutes,
-      min: BREAK_MINUTES.min,
-      max: BREAK_MINUTES.max,
-      step: 1,
-      chips: [0, 1, 2, 3],
-      onChange: () => {
-        manualQuarters = null;
-        syncPlan();
-      },
-    });
-    const quarterField = stepper({
-      label: '쿼터 시간',
-      value: match.quarter_minutes,
-      min: QUARTER_MINUTES.min,
-      max: QUARTER_MINUTES.max,
-      step: 1,
-      chips: [10, 11, 12, 13, 14, 15],
-      onChange: () => {
-        manualQuarters = null;
-        syncPlan();
-      },
-    });
-    const countField = stepper({
-      label: '쿼터 수',
-      ariaLabel: '쿼터 수',
-      value: match.quarter_count,
-      min: QUARTER_COUNT.min,
-      max: QUARTER_COUNT.max,
-      step: 1,
-      suffix: '쿼터',
-      hint: '총 경기 시간에서 자동으로 계산됩니다. − / + 로 직접 조정해도 됩니다.',
-      onChange: (value) => {
-        manualQuarters = value;
-        syncPlan();
-      },
-    });
-
-    function syncPlan() {
-      plan = planQuarters({
-        totalMinutes: totalField.value,
-        quarterMinutes: quarterField.value,
-        breakMinutes: breakField.value,
-        quarters: manualQuarters,
-      });
-      countField.set(plan.quarters, { silent: true });
-      planNoteText.textContent = describePlan(plan);
-      planState.textContent = plan.manual ? '직접 조정' : '자동 계산';
-      planState.classList.toggle('is-manual', plan.manual);
-      planReset.hidden = !plan.manual;
-      planNote.classList.toggle('is-warn', plan.spareMinutes < 0);
+    // 종류(경기/팀 연습)와 구분(자체전/매칭)에 따라 상대 팀 입력을 보이거나 숨긴다.
+    // 쿼터 수는 여기서 묻지 않는다 — 경기 상세·기록 화면에서 늘려 저장한다.
+    function syncTypeDisplay() {
+      const practice = kindField.value === 'practice';
+      typeField.el.hidden = practice;
+      opponent.el.style.display = practice || typeField.value === 'scrimmage' ? 'none' : '';
     }
-    syncPlan();
-
+    syncTypeDisplay();
     function syncDeadlineFromKickoff() {
       if (deadlineTouched) return;
       const iso = fmt.fromLocalInput(kickoff.input.value);
@@ -1115,13 +984,14 @@ function openEditMatch(ctx, match, { onSaved = null } = {}) {
           {
             title: title.input.value,
             kind: kindField.value,
+            matchType: typeField.value,
             mode: modeField.value,
             kickoff: fmt.fromLocalInput(kickoff.input.value),
             opponent: opponent.input.value,
             pitchName: pitchName.input.value,
             indoor,
-            quarterCount: countField.value,
-            quarterMinutes: quarterField.value,
+            quarterCount: match.quarter_count,
+            quarterMinutes: match.quarter_minutes,
             deadline: deadline.input.value ? fmt.fromLocalInput(deadline.input.value) : '',
           },
           { followKickoff: !deadlineTouched },
@@ -1164,17 +1034,10 @@ function openEditMatch(ctx, match, { onSaved = null } = {}) {
             { class: 'stack' },
             title.el,
             h('div', { class: 'field-row' }, kindField.el, modeField.el),
+            typeField.el,
             kickoff.el,
             opponent.el,
             pitchName.el,
-            h(
-              'div',
-              { class: 'plan-block' },
-              totalField.el,
-              quarterField.el,
-              h('div', { class: 'field-row' }, breakField.el, countField.el),
-              planNote,
-            ),
             h(
               'div',
               { class: 'field' },
@@ -1387,6 +1250,13 @@ function matchRow(match, rows, onOpen, { past = false, onEdit = null } = {}) {
         'span',
         { class: 'member-name' },
         match.title,
+        match.kind === 'practice'
+          ? null
+          : h(
+              'span',
+              { class: `type-chip${isScrimmage(match) ? ' is-scrimmage' : ''}` },
+              matchTypeLabel(match),
+            ),
         !past && d.text ? h('span', { class: 'me-tag' }, d.text) : null,
       ),
       h(
@@ -1441,6 +1311,426 @@ function matchRow(match, rows, onOpen, { past = false, onEdit = null } = {}) {
     ),
     icon('chevron', { size: 17, className: 'chev' }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Quarters (경기 후 추가 쿼터)
+// ---------------------------------------------------------------------------
+
+/**
+ * 경기 상세의 쿼터 카드. 팀장·매니저는 − / + 로 실제 쿼터 수를 늘리거나 줄여
+ * 저장한다(0017 set_match_quarters). 생성 시트에서는 더 이상 쿼터 수를 묻지 않고,
+ * 경기가 끝난 뒤 이곳이나 기록(GPX) 화면에서 맞춘다.
+ */
+function quarterCard(match, { onChanged = null } = {}) {
+  const manager = canManage();
+  let count = Number(match.quarter_count) || DEFAULT_QUARTERS;
+  const minutes = Number(match.quarter_minutes) || DEFAULT_QUARTER_MINUTES;
+  let busy = false;
+
+  const figure = h('b', { class: 'quarter-value' }, String(count));
+  const unit = h('span', { class: 'quarter-unit' }, '쿼터');
+  const summary = h('span', { class: 'card-sub' });
+  const minus = h(
+    'button',
+    { class: 'quarter-step', type: 'button', 'aria-label': '쿼터 줄이기' },
+    icon('minus', { size: 18 }),
+  );
+  function paint({ bump = false } = {}) {
+    figure.textContent = String(count);
+    const timing = matchTiming({ quarters: count, quarterMinutes: minutes });
+    summary.textContent = `${minutes}분 × ${count} · 총 ${timing.elapsedMinutes}분`;
+    minus.disabled = busy || count <= 1;
+    if (bump) {
+      figure.classList.remove('is-bump');
+      void figure.offsetWidth;
+      figure.classList.add('is-bump');
+    }
+  }
+
+  async function commit(next) {
+    if (!manager || busy) return;
+    const value = Math.min(20, Math.max(1, Number(next) || 1));
+    if (value === count) return;
+    const previous = count;
+    busy = true;
+    count = value;
+    paint({ bump: true });
+    try {
+      await matchesApi.setQuarters(match.id, value);
+      match.quarter_count = value;
+      toast(`${value}쿼터로 저장했습니다.`, { kind: 'ok', ms: 2200 });
+      // 라인업 쿼터 탭·기록 화면도 같은 경기 값을 쓰므로 조금 뒤 화면을 다시 그린다.
+      if (onChanged) window.setTimeout(() => onChanged(value), 520);
+    } catch (error) {
+      count = previous;
+      paint();
+      toast(error.message, { kind: 'error', ms: 4200 });
+    } finally {
+      busy = false;
+      paint();
+    }
+  }
+
+  minus.addEventListener('click', () => commit(count - 1));
+  paint();
+
+  return h(
+    'div',
+    { class: `card quarter-card${manager ? ' is-manager' : ''}` },
+    h(
+      'div',
+      { class: 'quarter-top' },
+      h('div', { class: 'quarter-main' }, h('h3', { class: 'card-title' }, '쿼터'), summary),
+      h('div', { class: 'quarter-figure' }, figure, unit),
+    ),
+    manager
+      ? h(
+          'div',
+          { class: 'quarter-controls' },
+          minus,
+          h(
+            'button',
+            {
+              class: 'quarter-add',
+              type: 'button',
+              onclick: () => commit(count + 1),
+            },
+            icon('plus', { size: 17 }),
+            '쿼터 추가',
+          ),
+        )
+      : null,
+    h(
+      'p',
+      { class: 'quarter-hint' },
+      manager
+        ? '경기가 끝난 뒤 실제 쿼터 수로 맞춰 두면 라인업·기록이 그대로 따라갑니다.'
+        : '쿼터 수는 팀장·매니저가 경기 후에 맞춥니다.',
+    ),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Scrimmage teams (자체전 자동 팀 짜기)
+// ---------------------------------------------------------------------------
+
+/** 투표 행 + 팀원 정보(티어·넓은 포지션)를 자동 배분 입력으로. */
+function scrimmagePlayers(match, rows) {
+  const members = memberMap();
+  return normalizePlayers(rows, {
+    includeLate: true,
+    tierOf: (userId) => members.get(userId)?.tier,
+    positionOf: (row) => members.get(row.user_id)?.position || row.position,
+  });
+}
+
+function tierBadge(player) {
+  if (!player.tier) return h('span', { class: 'tier-badge is-empty' }, '티어');
+  const meta = tierOf(player.tier);
+  return h('span', { class: `tier-badge t-${String(player.tier).toLowerCase()}` }, meta?.label || player.tier);
+}
+
+function jerseyDot(color) {
+  return h('span', { class: 'jersey-dot', style: { background: color } });
+}
+
+function teamSummaryRow(team, { mine = false } = {}) {
+  const rows = team.members.map((member) => member.row).filter(Boolean);
+  return h(
+    'div',
+    { class: `scrimmage-row${mine ? ' is-mine' : ''}` },
+    jerseyDot(team.color),
+    h(
+      'div',
+      { class: 'scrimmage-main' },
+      h(
+        'span',
+        { class: 'scrimmage-name' },
+        team.name,
+        mine ? h('span', { class: 'me-badge' }, '내 팀') : null,
+      ),
+      h('span', { class: 'scrimmage-meta' }, `${team.count}명 · 평균 ${team.avg}`),
+    ),
+    rows.length ? avatarStack(rows, { max: 4, size: 24 }) : null,
+  );
+}
+
+/** 경기 상세의 자체전 팀 카드. 저장된 편성이 있으면 팀원 누구나 자기 조끼를 본다. */
+function scrimmageCard(match, rows, { onSaved } = {}) {
+  const manager = canManage();
+  const players = scrimmagePlayers(match, rows);
+  const saved = hydrateTeams(match.scrimmage_teams, players);
+  const myId = state.profile?.id;
+  const myTeam = saved?.teams.find((team) => team.members.some((member) => member.user_id === myId));
+
+  return card(
+    h(
+      'div',
+      { class: 'card-head' },
+      h('h3', { class: 'card-title' }, '자체전 팀'),
+      h('span', { class: 'card-sub' }, `${players.length}명 참석`),
+    ),
+    saved
+      ? h(
+          'div',
+          { class: 'scrimmage-teams' },
+          ...saved.teams.map((team) => teamSummaryRow(team, { mine: team === myTeam })),
+        )
+      : h(
+          'p',
+          { class: 'hint-box' },
+          manager
+            ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요.'
+            : '팀장이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
+        ),
+    myTeam
+      ? h(
+          'div',
+          { class: 'my-team-banner' },
+          jerseyDot(myTeam.color),
+          h('span', { class: 'my-team-text' }, h('b', null, myTeam.name)),
+          h('span', { class: 'my-team-sub' }, `내 팀 · ${myTeam.count}명`),
+        )
+      : null,
+    manager
+      ? button(saved ? '다시 짜기' : '자동 팀 짜기', {
+          kind: saved ? 'ghost' : 'primary',
+          block: true,
+          iconName: 'sparkles',
+          disabled: players.length < 2,
+          onClick: () => openScrimmageSheet(match, rows, { onSaved }),
+        })
+      : null,
+  );
+}
+
+/**
+ * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 →
+ * 이대로 저장. 저장은 save_scrimmage_teams RPC(팀장·매니저만, 서버가 재검증).
+ */
+function openScrimmageSheet(match, rows, { onSaved } = {}) {
+  const all = scrimmagePlayers(match, rows);
+  const savedPayload = match.scrimmage_teams || null;
+  let includeLate = savedPayload?.includeLate !== false;
+  let teamCount = Number(savedPayload?.teamCount) === 3 ? 3 : 2;
+  let variant = 0;
+  let selection = null;
+  let saving = false;
+
+  function roster() {
+    return includeLate ? all : all.filter((player) => player.status === 'going');
+  }
+
+  /** 저장된 편성이 지금 참석자와 정확히 같으면 그대로 이어서 보여 준다. */
+  function restoredSplit() {
+    const saved = hydrateTeams(savedPayload, roster());
+    if (!saved) return null;
+    const savedIds = new Set(saved.teams.flatMap((team) => team.members.map((member) => member.user_id)));
+    const current = roster();
+    if (!current.length || !current.every((player) => savedIds.has(player.user_id))) return null;
+    const totals = saved.teams.map((team) => team.total);
+    return {
+      teams: saved.teams,
+      teamCount: saved.teams.length,
+      playerCount: savedIds.size,
+      spread: totals.length ? Math.max(...totals) - Math.min(...totals) : 0,
+    };
+  }
+
+  let result = restoredSplit() || buildTeams(roster(), { teamCount, variant });
+  teamCount = result.teams.length;
+  const grid = h('div', { class: 'scrimmage-grid' });
+  const summaryLabel = h('span', { class: 'section-note' });
+  const notice = h('p', { class: 'scrimmage-notice' });
+  const saveButton = button('이대로 저장', { block: true, size: 'lg', iconName: 'check' });
+  const againButton = button('다시 짜기', {
+    kind: 'ghost',
+    iconName: 'refresh',
+    onClick: () => {
+      variant += 1;
+      selection = null;
+      result = buildTeams(roster(), { teamCount, variant });
+      draw(true);
+    },
+  });
+
+  function sameSelection(teamIndex, player) {
+    return selection && selection.teamIndex === teamIndex && selection.userId === player.user_id;
+  }
+
+  function pick(teamIndex, player) {
+    if (!selection) {
+      selection = { teamIndex, userId: player.user_id };
+      draw();
+      return;
+    }
+    if (selection.teamIndex === teamIndex) {
+      selection = null;
+      draw();
+      return;
+    }
+    const teams = swapPlayers(result.teams, selection, { teamIndex, userId: player.user_id });
+    const totals = teams.map((team) => team.total);
+    result = {
+      ...result,
+      teams,
+      spread: totals.length ? Math.max(...totals) - Math.min(...totals) : 0,
+    };
+    selection = null;
+    draw();
+    const swapped = grid.querySelector(`.scrimmage-team[data-team="${teamIndex}"]`);
+    swapped?.classList.add('is-swapped');
+    window.setTimeout(() => swapped?.classList.remove('is-swapped'), 420);
+  }
+
+  function teamCard(team, teamIndex) {
+    return h(
+      'div',
+      {
+        class: 'scrimmage-team',
+        dataset: { team: String(teamIndex) },
+        style: { background: `color-mix(in srgb, ${team.color} 8%, #fff)` },
+      },
+      h(
+        'div',
+        { class: 'scrimmage-team-head' },
+        jerseyDot(team.color),
+        h('span', { class: 'scrimmage-team-name' }, team.name),
+        h('span', { class: 'scrimmage-team-stat' }, `평균 ${team.avg}`),
+        h('span', { class: 'scrimmage-team-count' }, `${team.count}명`),
+      ),
+      h(
+        'div',
+        { class: 'scrimmage-members' },
+        ...(team.members.length
+          ? team.members.map((player) =>
+              h(
+                'button',
+                {
+                  class: `scrimmage-player${sameSelection(teamIndex, player) ? ' is-picked' : ''}`,
+                  type: 'button',
+                  'aria-pressed': sameSelection(teamIndex, player) ? 'true' : 'false',
+                  onclick: () => pick(teamIndex, player),
+                },
+                personAvatar(player.row, { size: 32 }),
+                h(
+                  'span',
+                  { class: 'scrimmage-player-main' },
+                  h('span', { class: 'scrimmage-player-name' }, player.name),
+                  h('span', { class: 'scrimmage-player-meta' }, `${player.position} · ${player.score}점`),
+                ),
+                tierBadge(player),
+              ),
+            )
+          : [h('p', { class: 'muted small pad' }, '이 팀에 선수가 없습니다.')]),
+      ),
+    );
+  }
+
+  function draw(animate = false) {
+    summaryLabel.textContent = `${result.playerCount}명 · ${result.teams.length}팀 · ${describeSpread(result.teams)}`;
+    notice.textContent = selection
+      ? '바꿀 상대 선수를 다른 팀에서 탭하세요.'
+      : '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
+    grid.replaceChildren(...result.teams.map((team, index) => teamCard(team, index)));
+    if (animate) {
+      grid.classList.remove('is-fresh');
+      void grid.offsetWidth;
+      grid.classList.add('is-fresh');
+    }
+    saveButton.disabled = saving || result.playerCount < 2 || result.teams.some((team) => team.count === 0);
+    againButton.disabled = result.playerCount < 2;
+  }
+
+  saveButton.addEventListener('click', async () => {
+    if (saving || saveButton.disabled) return;
+    saving = true;
+    saveButton.disabled = true;
+    saveButton.textContent = '저장 중…';
+    const payload = {
+      teamCount: result.teams.length,
+      includeLate,
+      teams: result.teams.map((team) => ({
+        key: team.key,
+        name: team.name,
+        color: team.color,
+        members: team.members.map((member) => member.user_id),
+      })),
+    };
+    try {
+      const saved = await matchesApi.saveScrimmageTeams(match.id, payload);
+      match.scrimmage_teams = saved || payload;
+      toast('팀 편성을 저장했습니다. 팀원 모두가 내 조끼 색을 볼 수 있어요.', { kind: 'ok', ms: 3400 });
+      sheet.close();
+      onSaved?.();
+    } catch (error) {
+      toast(error.message, { kind: 'error', ms: 4400 });
+      saving = false;
+      saveButton.textContent = '이대로 저장';
+      draw();
+    }
+  });
+
+  const teamSegment = segmentField(
+    '팀 수',
+    [
+      { value: '2', label: '2팀 (청·백)' },
+      { value: '3', label: '3팀 (청·백·홍)' },
+    ],
+    String(teamCount),
+    (value) => {
+      teamCount = Number(value) === 3 ? 3 : 2;
+      variant = 0;
+      selection = null;
+      result = buildTeams(roster(), { teamCount, variant });
+      draw(true);
+    },
+  );
+
+  const sheet = openSheet({
+    title: '⚽ 자동 팀 짜기',
+    subtitle: `${match.title} · ${all.length}명 참석`,
+    footer: h('div', { class: 'scrimmage-footer' }, againButton, saveButton),
+    render: (body) => {
+      body.appendChild(
+        h(
+          'div',
+          { class: 'stack scrimmage-sheet' },
+          h(
+            'div',
+            { class: 'scrimmage-controls' },
+            teamSegment.el,
+            h(
+              'div',
+              { class: 'share-row' },
+              h(
+                'div',
+                { class: 'share-row-main' },
+                h('span', { class: 'share-title' }, '지각 포함'),
+                h('span', { class: 'share-sub' }, '지각 투표한 팀원도 팀에 넣습니다.'),
+              ),
+              switchToggle({
+                checked: includeLate,
+                label: '지각 포함',
+                onChange: (next) => {
+                  includeLate = next;
+                  variant = 0;
+                  selection = null;
+                  result = buildTeams(roster(), { teamCount, variant });
+                  draw(true);
+                },
+              }),
+            ),
+          ),
+          h('div', { class: 'section-head-row' }, h('h3', { class: 'card-title' }, '편성'), summaryLabel),
+          grid,
+          notice,
+        ),
+      );
+      draw(true);
+    },
+  });
 }
 
 // ---------------------------------------------------------------------------

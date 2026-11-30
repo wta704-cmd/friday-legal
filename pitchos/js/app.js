@@ -24,6 +24,7 @@ const tabbar = document.getElementById('tabbar');
 
 let booted = false;
 let rendering = false;
+let lastTabId = null;
 
 function currentTabId() {
   const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
@@ -89,7 +90,18 @@ async function render() {
     const tab = TABS.find((item) => item.id === currentTabId()) || TABS[0];
     markTab(tab.id);
     tabbar.hidden = false;
+    const enteredTab = lastTabId !== tab.id;
+    lastTabId = tab.id;
     await tab.render(root, ctx);
+    // 탭을 옮겼을 때만 콘텐츠가 아래에서 부드럽게 올라온다(투표·저장 같은 같은
+    // 탭 안의 다시 그리기에는 모션을 붙이지 않는다).
+    if (enteredTab) {
+      const screen = root.querySelector('.screen');
+      if (screen) {
+        screen.classList.add('is-enter');
+        window.setTimeout(() => screen.classList.remove('is-enter'), 720);
+      }
+    }
   } catch (error) {
     if (error instanceof ApiError && error.isAuthError) {
       toast('로그인 정보가 만료되었습니다. 다시 로그인해 주세요.', { kind: 'error', ms: 4200 });

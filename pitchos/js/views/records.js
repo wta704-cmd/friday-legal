@@ -3,8 +3,8 @@
 // 이 웹은 GPS를 직접 기록하지 않는다. 폰·워치 앱이 남긴 세션을 읽고, 애플워치
 // 피트니스 기록(GPX)은 여기서 올려 거리·속도·스프린트·쿼터 지표로 바꿔 저장한다.
 
-import { sessions as sessionsApi } from '../api.js';
-import { state, loadMatches, loadMembers, currentTeam, memberMap } from '../store.js';
+import { matches as matchesApi, sessions as sessionsApi } from '../api.js';
+import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } from '../store.js';
 import * as fmt from '../lib/format.js';
 import { analyzeGpx, GpxError } from '../lib/gpx.js';
 import {
@@ -273,7 +273,7 @@ function openWatchUpload(ctx) {
     max: 20,
     step: 1,
     suffix: '쿼터',
-    hint: '고른 경기의 쿼터 수가 기본값입니다. 녹음이 다르면 − / + 로 맞춰 주세요.',
+    hint: '고른 경기의 쿼터 수가 기본값입니다. 실제 경기 쿼터 수로 맞추면 저장할 때 그 경기에도 반영됩니다.',
     onChange: () => {
       if (gpxText) parse();
     },
@@ -343,7 +343,24 @@ function openWatchUpload(ctx) {
           analysis,
           shareWithTeam,
         });
-        toast(`${result.quarterCount}쿼터 기록을 저장했습니다.`, { kind: 'ok', ms: 3200 });
+        // 기록에서 맞춘 쿼터 수가 그 경기의 값과 다르면 경기에도 저장한다(0017).
+        // 추가 쿼터(예: 4 → 5)는 여기서 넣는 것이 기본 동선이다.
+        const recordMatch = state.matches.find((row) => row.id === matchId) || null;
+        const quarters = Number(quarterField.value);
+        let synced = false;
+        if (recordMatch && canManage() && Number(recordMatch.quarter_count) !== quarters) {
+          try {
+            await matchesApi.setQuarters(matchId, quarters);
+            recordMatch.quarter_count = quarters;
+            synced = true;
+          } catch {
+            /* 기록은 이미 저장됐다. 경기 쿼터 동기화 실패는 아래 문구로만 알린다. */
+          }
+        }
+        toast(
+          `${result.quarterCount}쿼터 기록을 저장했습니다.${synced ? ` 경기도 ${quarters}쿼터로 맞췄습니다.` : ''}`,
+          { kind: 'ok', ms: 3600 },
+        );
         sheet.close();
         ctx.render();
       } catch (error) {
