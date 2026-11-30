@@ -561,14 +561,6 @@ async function build(root, ctx) {
   }
 
   content.appendChild(teamSwitcher(() => ctx.render()));
-  content.appendChild(
-    button('+ 워치 기록 올리기', {
-      block: true,
-      kind: 'soft',
-      iconName: 'share',
-      onClick: () => openWatchUpload(ctx),
-    }),
-  );
   await Promise.all([loadMembers(), loadMatches()]);
 
   const userId = state.profile.id;
@@ -591,6 +583,15 @@ async function build(root, ctx) {
     content.appendChild(await teamSharedSection(ctx));
     return screen;
   }
+
+  content.appendChild(
+    button('+ 워치 기록 올리기', {
+      block: true,
+      kind: 'soft',
+      iconName: 'share',
+      onClick: () => openWatchUpload(ctx),
+    }),
+  );
 
   const totals = sessions.reduce(
     (acc, session) => {
