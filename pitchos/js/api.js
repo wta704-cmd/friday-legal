@@ -5,6 +5,7 @@
 
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SESSION_KEY } from './config.js';
 import { filtersToQuery } from './lib/board.js';
+import { heatmapToStored } from './lib/heatmap.js';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = null, body = null } = {}) {
@@ -826,7 +827,7 @@ export const teams = {
 };
 
 const MATCH_COLUMNS =
-  'id,team_id,title,kind,match_type,kickoff_at,quarter_count,quarter_minutes,mode,is_indoor,status,rsvp_deadline_at,opponent_name,pitch_name,scrimmage_teams';
+  'id,team_id,title,kind,match_type,kickoff_at,quarter_count,quarter_minutes,mode,is_indoor,status,rsvp_deadline_at,opponent_name,pitch_name,pitch_id,scrimmage_teams';
 
 export const matches = {
   list(teamId) {
@@ -999,6 +1000,11 @@ export const pitches = {
 const SESSION_COLUMNS =
   'id,match_id,user_id,client_session_uuid,is_indoor,share_with_team,started_at,ended_at,point_count,record_source,sync_policy,platform,device_model';
 
+// heatmap: 칸별 점유 밀도 0..100 그리드 `{cols,rows,cells}`. 좌표를 저장하지 않고
+// 그리드만 남기는 `summary_only` 정책과 맞물린다(원본 GPS는 기기 안에만).
+const QUARTER_COLUMNS =
+  'quarter,is_rest,active_seconds,distance_m,distance_per_min,top_speed_kmh,sprint_count,high_accel_count,high_decel_count,avg_heart_rate,max_heart_rate,grid_cols,grid_rows,flipped,heatmap';
+
 export const sessions = {
   mine(userId) {
     return request(
@@ -1015,8 +1021,7 @@ export const sessions = {
     return request(
       `/quarter_stats${qs({
         session_id: `eq.${sessionId}`,
-        select:
-          'quarter,is_rest,active_seconds,distance_m,distance_per_min,top_speed_kmh,sprint_count,high_accel_count,high_decel_count,avg_heart_rate,max_heart_rate',
+        select: QUARTER_COLUMNS,
         order: 'quarter.asc',
       })}`,
     );
@@ -1028,8 +1033,7 @@ export const sessions = {
     return request(
       `/quarter_stats${qs({
         session_id: `in.(${sessionIds.join(',')})`,
-        select:
-          'session_id,quarter,is_rest,active_seconds,distance_m,distance_per_min,top_speed_kmh,sprint_count,high_accel_count,high_decel_count,avg_heart_rate,max_heart_rate',
+        select: `session_id,${QUARTER_COLUMNS}`,
         order: 'quarter.asc',
       })}`,
     );
@@ -1088,28 +1092,37 @@ export const sessions = {
         ended_at: endedAt,
         point_count: analysis.pointCount,
         record_source: 'watch',
+        // 좌표 원본은 서버로 보내지 않고, 칸 밀도 그리드(heatmap)만 요약에 담는다.
+        // 그래서 여전히 summary_only가 맞다(`full`은 raw JSONL 경로가 필요하다).
         sync_policy: 'summary_only',
-        engine_version: 'web-gpx-1.1.0',
+        engine_version: 'web-gpx-1.2.0',
       },
     });
     const sessionId = inserted?.[0]?.id;
     if (!sessionId) throw new ApiError('세션을 저장하지 못했습니다.', { status: 500 });
 
-    const rows = analysis.quarters.map((quarter) => ({
-      session_id: sessionId,
-      match_id: matchId || null,
-      user_id: uid,
-      quarter: quarter.quarter,
-      is_rest: Boolean(quarter.isRest),
-      active_seconds: quarter.activeSeconds,
-      distance_m: quarter.distanceM,
-      distance_per_min: quarter.distancePerMin,
-      top_speed_kmh: quarter.topSpeedKmh,
-      sprint_count: quarter.sprintCount,
-      avg_heart_rate: quarter.avgHeartRate,
-      max_heart_rate: quarter.maxHeartRate,
-      engine_version: 'web-gpx-1.1.0',
-    }));
+    const rows = analysis.quarters.map((quarter) => {
+      const heatmap = heatmapToStored(quarter.heatmap);
+      return {
+        session_id: sessionId,
+        match_id: matchId || null,
+        user_id: uid,
+        quarter: quarter.quarter,
+        is_rest: Boolean(quarter.isRest),
+        active_seconds: quarter.activeSeconds,
+        distance_m: quarter.distanceM,
+        distance_per_min: quarter.distancePerMin,
+        top_speed_kmh: quarter.topSpeedKmh,
+        sprint_count: quarter.sprintCount,
+        avg_heart_rate: quarter.avgHeartRate,
+        max_heart_rate: quarter.maxHeartRate,
+        grid_cols: heatmap?.cols || 28,
+        grid_rows: heatmap?.rows || 18,
+        flipped: false,
+        heatmap,
+        engine_version: 'web-gpx-1.2.0',
+      };
+    });
     await request('/quarter_stats', { method: 'POST', prefer: 'return=minimal', body: rows });
 
     return { sessionId, quarterCount: rows.length };

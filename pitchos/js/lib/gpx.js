@@ -15,6 +15,11 @@
 //    포함되므로 각 쿼터는 실제 플레이+휴식 구간을 함께 담는다).
 //    `quarterRanges`(웹 쿼터 타이머가 남긴 실제 시작·종료 시각)를 주면 그 구간에
 //    속한 포인트만으로 계산해, 쉬는 시간이 쿼터에 섞이지 않는다.
+//  - 히트맵: 쿼터마다 그 구간의 좌표를 피치 정규화 그리드(기본 28×18)로 만든다.
+//    구장 4점(`heatmap.corners`)을 주면 그 보정으로, 없으면 주축 자동 정렬로.
+//    자세한 계산은 `lib/heatmap.js`.
+
+import { HEATMAP_COLS, HEATMAP_ROWS, buildHeatmap, mergeGrids } from './heatmap.js';
 
 export const SPRINT_SPEED_MS = 5.5;
 export const MAX_PLAUSIBLE_SPEED_MS = 15;
@@ -246,7 +251,7 @@ function summarizePoints(points) {
   };
 }
 
-function quarterRow({ quarter, isRest, startedAt, endedAt, elapsedSeconds, pointCount, summary }) {
+function quarterRow({ quarter, isRest, startedAt, endedAt, elapsedSeconds, pointCount, summary, heatmap = null }) {
   const distanceM = summary ? summary.distanceM : 0;
   const activeSeconds = summary ? summary.activeSeconds : 0;
   return {
@@ -265,14 +270,31 @@ function quarterRow({ quarter, isRest, startedAt, endedAt, elapsedSeconds, point
     sprintCount: summary ? summary.sprints.length : 0,
     avgHeartRate: summary ? summary.avgHeartRate : null,
     maxHeartRate: summary ? summary.maxHeartRate : null,
+    heatmap,
   };
+}
+
+/** 히트맵 옵션: 구장 4점(`heatmap.corners`)과 격자 크기. 없으면 자동 정렬·기본 크기. */
+function heatmapOptions(options) {
+  const source = options?.heatmap || {};
+  return {
+    corners: source.corners || null,
+    cols: Number(source.cols) || HEATMAP_COLS,
+    rows: Number(source.rows) || HEATMAP_ROWS,
+  };
+}
+
+/** 쿼터 좌표 묶음 → 히트맵 그리드(점이 없으면 null). */
+function quarterHeatmap(points, options) {
+  if (!Array.isArray(points) || !points.length) return null;
+  return buildHeatmap(points, heatmapOptions(options));
 }
 
 /**
  * 쿼터 타이머 시간표로 나눈다: 각 구간 [startedAtMs, endedAtMs]에 속한 포인트만 쓴다.
  * 구간에 포인트가 2개 미만이면 거리·속도는 0으로 두고 실제 경과 시간만 남긴다.
  */
-function analyzeByRanges(points, ranges) {
+function analyzeByRanges(points, ranges, options = {}) {
   const timed = points.filter((point) => point.time !== null);
   const inRange = (point, range) => point.time >= range.startedAtMs && point.time <= range.endedAtMs;
 
@@ -292,6 +314,7 @@ function analyzeByRanges(points, ranges) {
       elapsedSeconds: (range.endedAtMs - range.startedAtMs) / 1000,
       pointCount: subset.length,
       summary,
+      heatmap: quarterHeatmap(subset, options),
     }),
   );
 
@@ -325,17 +348,21 @@ function analyzeByRanges(points, ranges) {
       : null,
     maxHeartRate: heartRates.length ? Math.max(...heartRates) : null,
     quarters,
+    heatmap: mergeGrids(quarters.map((quarter) => quarter.heatmap)),
   };
 }
 
 /**
  * 좌표 목록 → 요약 + 쿼터별 지표.
  * @param {Array<{lat:number, lon:number, time:number|null, hr:number|null}>} points
- * @param {{quarterCount?:number, quarterRanges?:Array<{quarter?:number, startedAtMs:number, endedAtMs:number, isRest?:boolean}>}} options
+ * @param {{quarterCount?:number,
+ *          quarterRanges?:Array<{quarter?:number, startedAtMs:number, endedAtMs:number, isRest?:boolean}>,
+ *          heatmap?:{corners?:Array|object|null, cols?:number, rows?:number}}} options
  */
-export function analyzePoints(points, { quarterCount = null, quarterRanges = null } = {}) {
+export function analyzePoints(points, { quarterCount = null, quarterRanges = null, heatmap = null } = {}) {
+  const options = { heatmap };
   const ranges = normalizeQuarterRanges(quarterRanges);
-  if (ranges) return analyzeByRanges(points, ranges);
+  if (ranges) return analyzeByRanges(points, ranges, options);
 
   const summary = summarizePoints(points);
   const { segments, sprints, distanceM, topSpeedMs, heartRates } = summary;
@@ -355,6 +382,7 @@ export function analyzePoints(points, { quarterCount = null, quarterRanges = nul
     topSpeedMs: 0,
     sprintCount: 0,
     heartRates: [],
+    points: [],
   }));
 
   const quarterOf = (time) => {
@@ -362,6 +390,9 @@ export function analyzePoints(points, { quarterCount = null, quarterRanges = nul
     const ratio = Math.min(0.999999, Math.max(0, (time - startedAt) / spanMs));
     return quarters[Math.min(count - 1, Math.floor(ratio * count))];
   };
+
+  // 히트맵은 같은 균등 분할 기준으로 포인트를 나눠 만든다(세그먼트가 아니라 점).
+  for (const point of points) quarterOf(point.time).points.push(point);
 
   for (const segment of segments) {
     const quarter = quarterOf(segment.endAt);
@@ -374,6 +405,7 @@ export function analyzePoints(points, { quarterCount = null, quarterRanges = nul
     quarterOf(sprint.endAt).sprintCount += 1;
   }
 
+  const heatmaps = quarters.map((quarter) => quarterHeatmap(quarter.points, options));
   return {
     mode: 'even',
     rangeApplied: false,
@@ -388,10 +420,12 @@ export function analyzePoints(points, { quarterCount = null, quarterRanges = nul
       ? Math.round(heartRates.reduce((sum, hr) => sum + hr, 0) / heartRates.length)
       : null,
     maxHeartRate: heartRates.length ? Math.max(...heartRates) : null,
-    quarters: quarters.map((quarter) => ({
+    heatmap: mergeGrids(heatmaps),
+    quarters: quarters.map((quarter, index) => ({
       quarter: quarter.quarter,
       isRest: false,
       elapsedSeconds: round(spanMs / count / 1000, 1),
+      pointCount: quarter.points.length,
       distanceM: round(quarter.distanceM),
       activeSeconds: round(quarter.activeSeconds),
       distancePerMin: quarter.activeSeconds > 0 ? round((quarter.distanceM / quarter.activeSeconds) * 60) : 0,
@@ -401,6 +435,7 @@ export function analyzePoints(points, { quarterCount = null, quarterRanges = nul
         ? Math.round(quarter.heartRates.reduce((sum, hr) => sum + hr, 0) / quarter.heartRates.length)
         : null,
       maxHeartRate: quarter.heartRates.length ? Math.max(...quarter.heartRates) : null,
+      heatmap: heatmaps[index],
     })),
   };
 }

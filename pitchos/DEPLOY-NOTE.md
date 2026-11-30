@@ -44,3 +44,8 @@
   셸 캐시 `jokbal-shell-v27`.
 - 2026-11-30 쿼터 타이머 칩 정리(web-0.6.2): 목표 시간 칩 6개가 390px 한 줄에 들어오도록 `.qt-targets` 여백·간격 조정,
   셸 캐시 `jokbal-shell-v28`.
+- 2026-12-01 GPS 피치 히트맵(web-0.6.3, pitch-os#56): `js/lib/heatmap.js` 추가(위경도 → 피치 정규화,
+  28×18 밀도 그리드, 구장 4점 보정/주축 자동 정렬, Canvas 렌더러), `js/lib/gpx.js`(쿼터별 heatmap),
+  `js/api.js`(`quarter_stats.heatmap`·`grid_cols`·`grid_rows`·`flipped` 저장, `matches.pitch_id`),
+  `js/views/records.js`(기록 탭 '피치 히트맵' 카드·세션 상세·업로드 미리보기), `refine.css`(`.heat-*`),
+  셸 캐시 `jokbal-shell-v29`. DB는 0019(형식 고정 — 0001에 이미 있는 `quarter_stats.heatmap jsonb`).

@@ -3,10 +3,11 @@
 // 이 웹은 GPS를 직접 기록하지 않는다. 폰·워치 앱이 남긴 세션을 읽고, 애플워치
 // 피트니스 기록(GPX)은 여기서 올려 거리·속도·스프린트·쿼터 지표로 바꿔 저장한다.
 
-import { matches as matchesApi, sessions as sessionsApi } from '../api.js';
+import { matches as matchesApi, pitches as pitchesApi, sessions as sessionsApi } from '../api.js';
 import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } from '../store.js';
 import * as fmt from '../lib/format.js';
 import { analyzeGpx, GpxError } from '../lib/gpx.js';
+import { HEATMAP_COLS, HEATMAP_ROWS, cornersFromPitch, gridFromStored, mergeGrids, renderHeatmap } from '../lib/heatmap.js';
 import {
   TARGET_PRESETS,
   formatClockSeconds,
@@ -57,6 +58,113 @@ function sessionSub(session) {
   if (session.is_indoor) parts.push('실내');
   parts.push(session.record_source === 'watch' ? '워치' : session.record_source === 'both' ? '워치+폰' : '폰');
   return parts.join(' · ');
+}
+
+// ---------------------------------------------------------------------------
+// 피치 히트맵
+// ---------------------------------------------------------------------------
+//
+// quarter_stats.heatmap(jsonb)은 28×18 칸의 밀도(0..100)다. 좌표 원본은 기기 밖으로
+// 나오지 않고 이 그리드만 저장되므로, 웹에서는 캔버스에 피치를 그리고 칸 값을
+// 보간해 칠한다. `전체` 칩은 쿼터 그리드를 합친 값이다.
+
+const NO_HEATMAP_TEXT = '좌표 저장 전에 올린 기록이라 히트맵이 없습니다. GPX를 다시 올리면 표시됩니다.';
+
+/** 쿼터 행(DB jsonb 또는 분석 결과의 그리드 객체) → 그리드. 없으면 null. */
+function gridOfRow(row) {
+  if (!row) return null;
+  const stored = row.heatmap ?? row.grid ?? null;
+  if (!stored) return null;
+  return gridFromStored(stored, { cols: row.grid_cols, rows: row.grid_rows });
+}
+
+function heatColorBar() {
+  return h(
+    'div',
+    { class: 'heat-scale', 'aria-hidden': 'true' },
+    h('span', { class: 'heat-scale-label' }, '적음'),
+    h('span', { class: 'heat-scale-bar' }),
+    h('span', { class: 'heat-scale-label' }, '많음'),
+  );
+}
+
+/**
+ * 히트맵 칩 + 캔버스 + 설명. 카드에 넣어 쓰는 본문만 돌려준다.
+ * @param {{quarters: Array, emptyText?: string, note?: string}} input
+ * quarters의 각 행은 `heatmap`(jsonb) 또는 `grid`를 가진다. 휴식 쿼터는 빼고 그린다.
+ */
+function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
+  const rows = (quarters || [])
+    .filter((row) => row && !row.is_rest)
+    .map((row) => ({ quarter: Number(row.quarter) || 0, grid: gridOfRow(row) }))
+    .filter((row) => row.grid);
+  const overall = mergeGrids(rows.map((row) => row.grid));
+
+  if (!overall) {
+    return h(
+      'div',
+      { class: 'heat-empty' },
+      h('span', { class: 'heat-empty-title' }, '히트맵 없음'),
+      h('p', null, emptyText),
+    );
+  }
+
+  const grids = new Map(rows.map((row) => [String(row.quarter), row.grid]));
+  grids.set('all', overall);
+  const labels = new Map(rows.map((row) => [String(row.quarter), `${row.quarter}Q`]));
+  labels.set('all', '전체');
+  let current = 'all';
+
+  const canvas = h('canvas', { class: 'heat-canvas', role: 'img', 'aria-label': '피치 히트맵' });
+  const caption = h('p', { class: 'heat-caption' });
+  const chipRow = h('div', { class: 'chip-row heat-chips' });
+
+  function draw() {
+    const grid = grids.get(current) || overall;
+    const width = Math.round(canvas.parentElement?.clientWidth || canvas.clientWidth || 320);
+    renderHeatmap(canvas, grid, { width, label: labels.get(current) || '' });
+    const sourceLabel = grid.source === 'calibrated' ? '구장 4점 보정' : '자동 정렬';
+    const units =
+      grid.pointCount > 0
+        ? `${fmt.formatNumber(grid.pointCount)}개 좌표`
+        : '저장된 좌표 밀도';
+    caption.textContent = `${sourceLabel} · ${units}`;
+  }
+
+  function drawChips() {
+    chipRow.replaceChildren(
+      ...[...grids.keys()].map((key) =>
+        chip(labels.get(key) || key, {
+          active: key === current,
+          onClick: () => {
+            current = key;
+            drawChips();
+            draw();
+          },
+        }),
+      ),
+    );
+  }
+
+  const el = h(
+    'div',
+    { class: 'heat-block' },
+    grids.size > 1 ? chipRow : null,
+    h('div', { class: 'heat-canvas-wrap' }, canvas),
+    heatColorBar(),
+    caption,
+    note ? h('p', { class: 'hint-box' }, note) : null,
+  );
+
+  drawChips();
+  // 시트가 열린 직후에는 폭이 0일 수 있어 한 프레임 뒤 한 번 더 그린다.
+  if (typeof requestAnimationFrame === 'function') requestAnimationFrame(draw);
+  if (typeof ResizeObserver === 'function') {
+    const observer = new ResizeObserver(() => draw());
+    observer.observe(canvas.parentElement || canvas);
+  }
+  draw();
+  return el;
 }
 
 function quarterTable(rows) {
@@ -186,7 +294,19 @@ function openSessionSheet(session, quarters, onChange) {
             ),
           ),
           section('쿼터별 기록', null, quarterTable(quarters)),
-          h('p', { class: 'hint-box' }, '히트맵·리플레이는 폰·워치 앱에서 볼 수 있습니다. 웹에서는 쿼터 지표와 공유 설정을 확인합니다.'),
+          section(
+            '피치 히트맵',
+            null,
+            heatmapPanel({
+              quarters,
+              note: '많이 머문 자리일수록 빨갛게 진해집니다. 왼쪽 위 숫자는 쿼터입니다.',
+            }),
+          ),
+          h(
+            'p',
+            { class: 'hint-box' },
+            '좌표 원본은 워치에서 내보낸 GPX에만 있고, 서버에는 어느 칸에 얼마나 머물렀는지(히트맵 그리드)만 저장됩니다.',
+          ),
         ),
       );
     },
@@ -305,6 +425,17 @@ function openWatchUpload(ctx) {
   let shareWithTeam = false;
   let busy = false;
   let useTimer = timerRows.length > 0;
+  // 구장 4점(pitches)은 팀 단위로 한 번만 불러 둔다. 경기에 pitch_id가 있고 그 구장의
+  // 네 꼭짓점이 있으면 히트맵을 그 구장 방향에 맞춘다(없으면 자동 정렬).
+  let pitches = [];
+
+  function cornersForSelectedMatch() {
+    if (!matchId) return null;
+    const match = state.matches.find((row) => row.id === matchId);
+    if (!match?.pitch_id) return null;
+    const pitch = pitches.find((row) => row.id === match.pitch_id);
+    return cornersFromPitch(pitch);
+  }
 
   const matchField = select({
     label: '어느 경기의 기록인가요?',
@@ -331,6 +462,16 @@ function openWatchUpload(ctx) {
     if (match?.quarter_count) quarterField.set(match.quarter_count, { silent: true });
     if (gpxText) parse();
   });
+
+  if (state.teamId) {
+    pitchesApi
+      .list(state.teamId)
+      .then((rows) => {
+        pitches = rows || [];
+        if (gpxText) parse();
+      })
+      .catch(() => undefined);
+  }
 
   // 타이머 시간표를 쓰면 쿼터 수는 시간표가 정한다(쿼터 스텝퍼는 숨긴다).
   const timerToggle = timerRows.length
@@ -507,7 +648,10 @@ function openWatchUpload(ctx) {
     try {
       const options =
         useTimer && timerRows.length ? { quarterRanges: timerRows } : { quarterCount: quarterField.value };
-      analysis = analyzeGpx(gpxText, options);
+      analysis = analyzeGpx(gpxText, {
+        ...options,
+        heatmap: { cols: HEATMAP_COLS, rows: HEATMAP_ROWS, corners: cornersForSelectedMatch() },
+      });
       drawPreview();
       drawSteps();
       saveButton.disabled = !analysis || (analysis.rangeApplied && analysis.pointCount === 0);
@@ -552,6 +696,17 @@ function openWatchUpload(ctx) {
           display: fmt.formatMeters(row.distanceM),
         })),
         { emptyLabel: '쿼터 구간이 없습니다.' },
+      ),
+      h(
+        'div',
+        { class: 'card card-flush heat-preview' },
+        h('div', { class: 'section-head' }, h('h3', { class: 'card-title' }, '피치 히트맵 미리보기')),
+        heatmapPanel({
+          quarters: analysis.quarters,
+          note: analysis.heatmap?.source === 'calibrated'
+            ? '이 경기의 구장 4점으로 보정했습니다. 상대 골대가 위입니다.'
+            : '구장 4점이 없어 기록의 주축에 맞춰 자동으로 세웠습니다. 상대 골대가 위입니다.',
+        }),
       ),
       h(
         'div',
@@ -1120,6 +1275,7 @@ async function build(root, ctx) {
   const sessionChips = h('div', { class: 'chip-row' });
   const chartHolder = h('div', { class: 'stack' });
   const shareHolder = h('div');
+  const heatHolder = h('div');
 
   function drawChart() {
     const quarters = bySession.get(selectedSession.id) || [];
@@ -1173,6 +1329,7 @@ async function build(root, ctx) {
         }),
       ),
     );
+    mount(heatHolder, heatmapPanel({ quarters }));
   }
   drawChart();
 
@@ -1187,6 +1344,23 @@ async function build(root, ctx) {
         chartHolder,
         h('p', { class: 'hint-box' }, '쿼터별 이동 거리입니다. 휴식 쿼터는 빗금으로 표시됩니다.'),
         shareHolder,
+      ),
+    ),
+  );
+
+  content.appendChild(
+    section(
+      '피치 히트맵',
+      h('span', { class: 'section-note' }, '어디서 뛰었나'),
+      h(
+        'div',
+        { class: 'card' },
+        heatHolder,
+        h(
+          'p',
+          { class: 'hint-box' },
+          '많이 머문 자리일수록 빨갛게 진해집니다. 구장 4점을 보정한 팀은 그 방향으로, 아니면 기록의 주축에 맞춰 자동 정렬합니다.',
+        ),
       ),
     ),
   );
