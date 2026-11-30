@@ -406,6 +406,8 @@ export function heatmapToStored(grid) {
     rows: grid.rows,
     cells: grid.cells,
     source: grid.source === 'calibrated' ? 'calibrated' : 'auto',
+    // 화면의 "N개 좌표" 캡션용(칸 밀도만으로는 총점을 알 수 없다).
+    points: Number(grid.pointCount) || gridPointCount(grid),
   };
 }
 
