@@ -1799,10 +1799,10 @@ select.input {
 }
 
 .social-btn {
-  height: 48px;
-  border-radius: 14px;
-  font-size: 14px;
-  font-weight: 750;
+  height: 50px;
+  border-radius: 15px;
+  font-size: 15px;
+  font-weight: 780;
 }
 
 /* ------------------------------------------------------------------ profile / team */

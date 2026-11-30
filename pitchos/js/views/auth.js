@@ -41,18 +41,78 @@ const PROVIDERS = [
   // 2026-11-22: 카카오 디벨로퍼스 비즈 앱 전환 + account_email 필수 동의 설정을
   // 마쳐 KOE205(이메일 동의항목 권한 없음)가 해소됐다. Supabase provider의
   // redirect URL은 https://zsmoaipnnsqiwvqninzw.supabase.co/auth/v1/callback.
-  { id: 'kakao', label: '카카오', className: 'kakao', enabled: true },
-  { id: 'naver', label: '네이버', className: 'naver', enabled: true },
-  { id: 'google', label: '구글', className: 'google', enabled: true },
+  { id: 'kakao', label: '카카오', action: '카카오로 계속하기', className: 'kakao', enabled: true },
+  { id: 'naver', label: '네이버', action: '네이버로 계속하기', className: 'naver', enabled: true },
+  { id: 'google', label: '구글', action: 'Google로 계속하기', className: 'google', enabled: true },
   // Apple은 Apple Developer 계정과 Supabase Apple provider 키가 등록되어야 열린다.
   {
     id: 'apple',
     label: 'Apple',
+    action: 'Apple로 계속하기',
     className: 'apple',
     enabled: false,
     pending: 'Apple 로그인은 준비 중입니다. 다른 방법으로 로그인해 주세요.',
   },
 ];
+
+/** 소셜 버튼 왼쪽의 브랜드 로고. 텍스트는 버튼 색에 맞춰 currentColor를 쓴다. */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function logo(paths, { viewBox = '0 0 24 24', fill = 'currentColor' } = {}) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', viewBox);
+  svg.setAttribute('fill', fill);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('focusable', 'false');
+  for (const [d, color] of paths) {
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', d);
+    if (color) path.setAttribute('fill', color);
+    svg.appendChild(path);
+  }
+  return svg;
+}
+
+function providerLogo(id) {
+  if (id === 'naver') {
+    return h('span', { class: 'social-n', 'aria-hidden': 'true' }, 'N');
+  }
+  if (id === 'google') {
+    return logo(
+      [
+        [
+          'M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z',
+          '#EA4335',
+        ],
+        [
+          'M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z',
+          '#4285F4',
+        ],
+        [
+          'M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z',
+          '#FBBC05',
+        ],
+        [
+          'M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z',
+          '#34A853',
+        ],
+      ],
+      { viewBox: '0 0 48 48' },
+    );
+  }
+  if (id === 'kakao') {
+    return logo([
+      [
+        'M12 3.2c-5.04 0-9.12 3.14-9.12 7.01 0 2.45 1.63 4.61 4.09 5.87-.18.63-.65 2.3-.74 2.66-.11.43.16.42.33.31.14-.09 2.2-1.49 3.09-2.09.77.11 1.56.17 2.35.17 5.04 0 9.12-3.14 9.12-7.01S17.04 3.2 12 3.2z',
+      ],
+    ]);
+  }
+  return logo([
+    [
+      'M16.36 12.9c.02 2.6 2.28 3.47 2.31 3.48-.02.06-.36 1.24-1.19 2.45-.72 1.05-1.47 2.09-2.65 2.11-1.16.02-1.53-.69-2.86-.69-1.32 0-1.73.67-2.83.71-1.14.04-2.01-1.13-2.73-2.17-1.57-2.27-2.77-6.42-1.16-9.23.8-1.39 2.23-2.28 3.78-2.3 1.12-.02 2.17.75 2.86.75.68 0 1.97-.93 3.32-.79.56.02 2.14.23 3.16 1.71-.08.05-1.88 1.1-1.86 3.27M14.3 4.7c.6-.73 1.01-1.75.9-2.76-.87.04-1.93.58-2.56 1.31-.56.65-1.05 1.69-.92 2.68.97.08 1.97-.49 2.58-1.23',
+    ],
+  ]);
+}
 
 export function openLegal(name, title) {
   openSheet({
@@ -276,7 +336,8 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
                   }
                 },
               },
-              provider.label,
+              h('span', { class: 'social-logo' }, providerLogo(provider.id)),
+              h('span', { class: 'social-label' }, provider.action),
             ),
           ),
         ),
