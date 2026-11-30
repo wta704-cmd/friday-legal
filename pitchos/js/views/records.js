@@ -819,9 +819,43 @@ function quarterTimerSection(ctx) {
     );
   }
 
+  function clearButton() {
+    return h(
+      'button',
+      {
+        class: 'qt-clear',
+        type: 'button',
+        onclick: async () => {
+          const ok = await confirmDialog({
+            title: '쿼터 타이머를 비울까요?',
+            message: '저장된 쿼터 시간표가 지워집니다. 이미 저장한 기록은 그대로 남습니다.',
+            confirmLabel: '비우기',
+            danger: true,
+          });
+          if (ok) {
+            service.clear();
+            toast('타이머를 비웠습니다.', { kind: 'ok' });
+          }
+        },
+      },
+      '초기화',
+    );
+  }
+
   function paintFoot() {
     const summary = timerSummary(service.state);
-    if (!summary.count && !service.state.running) {
+    if (!summary.count && service.state.running) {
+      footEl.replaceChildren(
+        h(
+          'div',
+          { class: 'qt-foot-top' },
+          h('span', { class: 'qt-note' }, `${service.state.running.quarter}쿼터 진행 중 · 종료를 누르면 기록됩니다.`),
+          clearButton(),
+        ),
+      );
+      return;
+    }
+    if (!summary.count) {
       footEl.replaceChildren(
         h(
           'p',
@@ -841,26 +875,7 @@ function quarterTimerSection(ctx) {
           `${summary.count}쿼터 · 플레이 ${formatStopwatch(summary.playMs)}` +
             (summary.restCount ? ` · 휴식 ${summary.restCount}` : ''),
         ),
-        h(
-          'button',
-          {
-            class: 'qt-clear',
-            type: 'button',
-            onclick: async () => {
-              const ok = await confirmDialog({
-                title: '쿼터 타이머를 비울까요?',
-                message: '저장된 쿼터 시간표가 지워집니다. 이미 저장한 기록은 그대로 남습니다.',
-                confirmLabel: '비우기',
-                danger: true,
-              });
-              if (ok) {
-                service.clear();
-                toast('타이머를 비웠습니다.', { kind: 'ok' });
-              }
-            },
-          },
-          '초기화',
-        ),
+        clearButton(),
       ),
     );
   }
@@ -910,6 +925,7 @@ function quarterTimerSection(ctx) {
         const total = Math.max(1, st.targetMinutes * 60_000);
         subEl.textContent = `남은 ${formatStopwatch(remaining)} · 목표 ${st.targetMinutes}분이 되면 자동 종료`;
         barEl.hidden = false;
+        barEl.classList.toggle('is-low', remaining <= 10_000);
         barFill.style.width = `${Math.max(0, Math.min(100, (remaining / total) * 100))}%`;
       } else {
         subEl.textContent = `${running.quarter}쿼터 진행 중 · 종료를 누를 때까지 기록합니다`;

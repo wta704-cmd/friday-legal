@@ -40,3 +40,5 @@
   `js/views/records.js`(쿼터 타이머 카드·휘슬 테스트·워치 기록 시트의 '타이머 시간표 적용'), `js/lib/gpx.js`
   (`quarterRanges` 구간 분할), `js/api.js`(`quarter_stats.is_rest`, engine `web-gpx-1.1.0`), `js/app.js`(전역 타이머 감시),
   `refine.css`(`.qt-*` 카드·표), 셸 캐시 `jokbal-shell-v26`. DB 마이그레이션 없음.
+- 2026-11-30 쿼터 타이머 마감(web-0.6.1): 진행 중 0쿼터 푸터 문구(0쿼터 요약 숨김), 남은 10초 이하 막대 주황,
+  셸 캐시 `jokbal-shell-v27`.

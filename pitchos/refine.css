@@ -4035,6 +4035,10 @@ summary,
   transition: width 0.25s linear;
 }
 
+.qt-bar.is-low .qt-bar-fill {
+  background: linear-gradient(90deg, #fbbf24, #f59e0b);
+}
+
 .qt-main {
   min-height: 62px;
   font-size: 18px;
