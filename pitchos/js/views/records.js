@@ -167,16 +167,19 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
       if (width && Math.abs(width - drawnWidth) >= 2) draw();
     });
   }
-  // 폭이 실제로 바뀔 때만, 다음 프레임에 다시 그린다(그리는 중 리사이즈 알림 루프 방지).
-  if (typeof ResizeObserver === 'function') {
-    let frame = 0;
-    const observer = new ResizeObserver(() => {
+  // 폭이 바뀔 때(회전·창 크기 변경)만 다시 그린다. ResizeObserver는 캔버스의
+  // intrinsic 높이 변경까지 알려 와 "undelivered notifications" 경고를 만들기 때문에
+  // 창 resize 이벤트를 쓰고, 카드가 화면에서 빠지면 스스로 listener를 뗀다.
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    const onResize = () => {
+      if (!canvas.isConnected) {
+        window.removeEventListener('resize', onResize);
+        return;
+      }
       const width = Math.round(canvas.parentElement?.clientWidth || 0);
-      if (!width || Math.abs(width - drawnWidth) < 2) return;
-      if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(draw);
-    });
-    observer.observe(canvas.parentElement || canvas);
+      if (width && Math.abs(width - drawnWidth) >= 2) draw();
+    };
+    window.addEventListener('resize', onResize);
   }
   return el;
 }
