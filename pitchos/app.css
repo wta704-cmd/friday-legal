@@ -3771,3 +3771,185 @@ body {
 .hero-meta-item {
   font-variant-numeric: tabular-nums;
 }
+
+/* ------------------------------------------------------------------ 팀 직책(0018)
+ * 회장=골드, 부회장·주장·코치·서기=포인트 컬러, 선수=뉴트럴.
+ * 어두운 팀 배너 안에서도 같은 색 정체성을 유지한다.
+ */
+
+.badge-president {
+  color: #40300a;
+  background: linear-gradient(135deg, #ffe9a8 0%, #f2c14e 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.45);
+  font-weight: 800;
+}
+
+.badge-vice {
+  color: #1d4ed8;
+  background: #e7f0ff;
+}
+
+.badge-captain {
+  color: #9a5b00;
+  background: #fff1dc;
+}
+
+.badge-coach {
+  color: #5b45c9;
+  background: #efebff;
+}
+
+.badge-secretary {
+  color: #0e6e6e;
+  background: #dff5f5;
+}
+
+.team-banner-tags .badge-president {
+  color: #40300a;
+  background: linear-gradient(135deg, #ffe9a8 0%, #f2c14e 100%);
+}
+
+.team-banner-tags .badge-vice {
+  color: #fff;
+  background: rgba(37, 99, 235, 0.85);
+}
+
+.team-banner-tags .badge-captain {
+  color: #3b2a00;
+  background: #ffd79a;
+}
+
+.team-banner-tags .badge-coach {
+  color: #fff;
+  background: rgba(109, 82, 226, 0.85);
+}
+
+.team-banner-tags .badge-secretary {
+  color: #fff;
+  background: rgba(13, 128, 128, 0.85);
+}
+
+/* 팀 배너 안의 '팀 수정' — 회장·부회장에게만 그린다. */
+.team-banner-edit {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 11px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  backdrop-filter: blur(6px);
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+
+.team-banner-edit:active {
+  transform: scale(0.97);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+/* 팀원 시트의 직책 선택(2열 × 3행) */
+.role-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.role-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding: 10px 11px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.role-option:active {
+  transform: scale(0.985);
+}
+
+.role-option.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: inset 0 0 0 1px var(--brand);
+}
+
+.role-option.is-locked {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.role-option-head {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.role-option-desc {
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.35;
+  letter-spacing: -0.01em;
+}
+
+.role-lock {
+  color: var(--ink-3);
+}
+
+/* 팀 수정 시트의 엠블럼 미리보기 + 색 고르기 */
+.crest-edit {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.crest-preview {
+  flex: 0 0 auto;
+}
+
+.crest-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.crest-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px rgba(23, 23, 25, 0.08);
+  color: var(--ink-3);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.15s ease;
+}
+
+.crest-swatch.is-active {
+  border-color: var(--ink);
+}
+
+.crest-swatch:active {
+  transform: scale(0.94);
+}

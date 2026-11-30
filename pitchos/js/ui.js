@@ -137,7 +137,7 @@ export function icon(name, { size = 22, className = '', strokeWidth = 1.8 } = {}
 // Crest / badges / chips
 // ---------------------------------------------------------------------------
 
-export function crest(name, { size = 44, logoUrl = null, tone = 'crest', className = '' } = {}) {
+export function crest(name, { size = 44, logoUrl = null, tone = 'crest', color = null, className = '' } = {}) {
   const cls = `crest${className ? ` ${className}` : ''}`;
   const style = { width: `${size}px`, height: `${size}px`, fontSize: `${Math.round(size * 0.36)}px` };
   if (tone === 'avatar') {
@@ -150,8 +150,9 @@ export function crest(name, { size = 44, logoUrl = null, tone = 'crest', classNa
   } else if (tone === 'ghost') {
     style.background = 'rgba(255,255,255,0.16)';
     style.color = '#fff';
-  } else if (!logoUrl) {
-    style.background = crestColor(name);
+  } else {
+    // 팀이 고른 엠블럼 색(0018 teams.crest_color)이 있으면 그것을, 없으면 이름 해시 색을 쓴다.
+    style.background = color || crestColor(name);
   }
   if (logoUrl) {
     return h('img', {

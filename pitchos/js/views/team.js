@@ -1,5 +1,6 @@
-// 팀 탭: 팀 배너, 초대코드, 팀원 티어·포지션 필터, 팀원 목록과 관리.
-// 팀장·매니저는 팀원의 티어와 포지션을, 팀원은 자기 포지션만 고칠 수 있다(0014 set_my_position).
+// 팀 탭: 팀 배너(이름·종목·엠블럼·직책), 초대코드, 팀원 티어·포지션 필터, 팀원 목록과 관리.
+// 직책은 회장·부회장·주장·코치·서기·선수(0018). 운영진은 팀원의 직책·티어·포지션을,
+// 선수는 자기 포지션만 고칠 수 있다. 팀 정보 수정은 회장·부회장만.
 
 import { teams as teamsApi } from '../api.js';
 import {
@@ -9,9 +10,20 @@ import {
   currentTeam,
   myRole,
   canManage,
+  canEditTeam,
   myMember,
 } from '../store.js';
-import { ROLE_LABEL, MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
+import { MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
+import {
+  roleLabel,
+  roleOf,
+  roleBadgeTone,
+  normalizeRole,
+  roleChoicesFor,
+  canRemoveMember,
+  handsOverPresidency,
+  sortMembersByRole,
+} from '../lib/roles.js';
 import {
   TIERS,
   SPORTS,
@@ -24,7 +36,7 @@ import {
 } from '../lib/positions.js';
 import { h, crest, personAvatar, badge, button, icon, openSheet, confirmDialog, toast, section, list } from '../ui.js';
 import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
-import { openCreateTeam, openJoinTeam } from './teamForms.js';
+import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 
 async function copyInvite(team) {
   const code = String(team.invite_code || '');
@@ -66,11 +78,16 @@ function inviteCard(team) {
   );
 }
 
-// 팀원 설정 시트: 티어(한 줄) + 축구/풋살 포지션(설명 포함).
-// selfOnly=true면 본인이 자기 포지션만 고치는 시트다(티어는 팀장·매니저 몫).
+// 팀원 설정 시트: 직책(회장·부회장·주장·코치·서기·선수) + 티어 + 축구/풋살 포지션.
+// selfOnly=true면 본인이 자기 포지션만 고치는 시트다(직책·티어는 운영진 몫).
 function memberSheet(member, { team, onChanged, selfOnly = false }) {
   const teamMode = normalizeMode(team?.mode);
+  const isSelf = member.user_id === state.profile?.id;
+  const choices = selfOnly ? [] : roleChoicesFor(myRole(), member.role, { self: isSelf });
+  const canPickRole = choices.some((choice) => !choice.disabled);
+  const canRemove = !selfOnly && !isSelf && canRemoveMember(myRole(), member.role);
   let tier = tierOf(member.tier)?.value || null;
+  let role = normalizeRole(member.role);
   let sport = teamMode;
   let soccer = member.position_soccer || null;
   let futsal = member.position_futsal || null;
@@ -91,13 +108,24 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
     if (saving) return;
     saving = true;
     if (saveButton) saveButton.disabled = true;
+    const roleChanged = role !== normalizeRole(member.role);
     try {
+      if (roleChanged) {
+        const handover = handsOverPresidency(myRole(), member.role, role);
+        await teamsApi.setRole(state.teamId, member.user_id, role);
+        toast(
+          handover
+            ? `${member.display_name}님에게 회장을 넘겼습니다. 이전 회장은 부회장이 됩니다.`
+            : `${member.display_name}님 직책을 ${roleLabel(role)}(으)로 바꿨습니다.`,
+          { kind: 'ok', ms: 3400 },
+        );
+      }
       if (selfOnly) {
         await teamsApi.setMyPosition(state.teamId, { soccer, futsal });
-        toast('내 포지션을 저장했습니다.', { kind: 'ok' });
+        if (!roleChanged) toast('내 포지션을 저장했습니다.', { kind: 'ok' });
       } else {
         await teamsApi.setProfile(state.teamId, member.user_id, { tier, soccer, futsal });
-        toast('팀원 정보를 저장했습니다.', { kind: 'ok' });
+        if (!roleChanged) toast('팀원 정보를 저장했습니다.', { kind: 'ok' });
       }
       sheet?.close();
       await onChanged?.();
@@ -115,7 +143,7 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
     title: member.display_name,
     subtitle: selfOnly
       ? '내 포지션 설정'
-      : `${ROLE_LABEL[member.role] || member.role}${member.jersey_number != null ? ` · #${member.jersey_number}` : ''}`,
+      : `${roleLabel(member.role)}${member.jersey_number != null ? ` · #${member.jersey_number}` : ''}`,
     footer: saveButton,
     render: (body) => {
       const tierRow = h('div', { class: 'tier-row' });
@@ -146,6 +174,49 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
           : '티어를 고르면 한 줄 기준이 표시됩니다. 고른 티어를 다시 누르면 미지정으로 돌아갑니다.';
       }
       drawTiers();
+
+      // 직책: 고를 수 없는 값은 잠금 표시와 함께 흐리게 둔다(서버가 같은 규칙으로 재확인).
+      const roleGrid = h('div', { class: 'role-grid' });
+      const roleHint = h('p', { class: 'hint-box' });
+      function drawRoles() {
+        roleGrid.replaceChildren(
+          ...choices.map((choice) =>
+            h(
+              'button',
+              {
+                class: `role-option${role === choice.value ? ' is-active' : ''}${choice.disabled ? ' is-locked' : ''}`,
+                type: 'button',
+                'aria-pressed': role === choice.value ? 'true' : 'false',
+                disabled: choice.disabled,
+                onclick: () => {
+                  if (choice.disabled) return;
+                  role = choice.value;
+                  drawRoles();
+                },
+              },
+              h(
+                'span',
+                { class: 'role-option-head' },
+                h('span', { class: `badge badge-${roleBadgeTone(choice.value)}` }, choice.label),
+                choice.disabled ? icon('lock', { size: 14, className: 'role-lock' }) : null,
+                role === choice.value && !choice.disabled ? icon('check', { size: 15 }) : null,
+              ),
+              h('span', { class: 'role-option-desc' }, choice.desc),
+            ),
+          ),
+        );
+        const picked = roleOf(role);
+        if (!canPickRole) {
+          roleHint.textContent = `${
+            isSelf ? '본인 직책' : '이 팀원의 직책'
+          }을 바꾸려면 회장·부회장 권한이 필요합니다. 지금 직책: ${roleLabel(member.role)}.`;
+        } else if (handsOverPresidency(myRole(), member.role, role)) {
+          roleHint.textContent = `회장은 팀에 한 명입니다. 저장하면 ${member.display_name}님이 회장이 되고 지금 회장은 부회장이 됩니다.`;
+        } else {
+          roleHint.textContent = `${picked.label} — ${picked.desc}`;
+        }
+      }
+      if (canPickRole) drawRoles();
 
       const sportSeg = h('div', { class: 'vote-seg', style: { gridTemplateColumns: '1fr 1fr' } });
       const posList = h('div', { class: 'pos-list' });
@@ -210,11 +281,20 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
         h(
           'div',
           { class: 'stack' },
+          canPickRole
+            ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, '직책'), roleGrid, roleHint)
+            : h(
+                'p',
+                { class: 'hint-box' },
+                selfOnly
+                  ? `내 직책: ${roleLabel(member.role)}. 직책은 팀 화면에서 운영진이 바꿉니다.`
+                  : `직책: ${roleLabel(member.role)}. 직책 변경은 회장·부회장만 할 수 있습니다.`,
+              ),
           selfOnly
             ? h(
                 'p',
                 { class: 'hint-box' },
-                `티어는 팀장·매니저가 설정합니다. 지금 티어: ${tierOf(tier)?.label || '미지정'}`,
+                `티어는 운영진이 설정합니다. 지금 티어: ${tierOf(tier)?.label || '미지정'}`,
               )
             : h(
                 'div',
@@ -235,7 +315,7 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
               '축구와 풋살 포지션은 따로 저장됩니다. 라인업 자동 배분에는 지금 종목의 포지션이 쓰입니다.',
             ),
           ),
-          !selfOnly && member.user_id !== state.profile?.id
+          canRemove
             ? h(
                 'div',
                 { class: 'sheet-danger' },
@@ -302,11 +382,7 @@ function memberRow(member, { teamMode, manager, onChanged }) {
         { class: 'member-name' },
         member.display_name,
         isMe ? h('span', { class: 'me-tag' }, '나') : null,
-        member.role === 'owner'
-          ? badge('팀장', 'primary')
-          : member.role === 'manager'
-            ? badge('매니저', 'ok')
-            : badge('멤버', 'muted'),
+        badge(roleLabel(member.role), roleBadgeTone(member.role)),
       ),
       h('span', { class: 'member-meta' }, meta || '등번호 없음'),
     ),
@@ -329,10 +405,14 @@ function memberRow(member, { teamMode, manager, onChanged }) {
 
 async function build(root, ctx) {
   const team = currentTeam();
+  const crew = canEditTeam();
   const header = appHeader({
     title: '팀',
     subtitle: team ? `${team.name} · ${MODE_LABEL[team.mode] || team.mode}` : '팀을 만들거나 참여하세요',
     right: [
+      team && crew
+        ? iconButton('edit', '팀 수정', () => openEditTeam(team, { onDone: () => ctx.render() }))
+        : null,
       iconButton('plus', '팀 만들기', () => openCreateTeam({ onDone: () => ctx.render() })),
       iconButton('refresh', '새로고침', () => ctx.render()),
     ],
@@ -362,7 +442,7 @@ async function build(root, ctx) {
     h(
       'div',
       { class: 'team-banner' },
-      crest(team.name, { size: 56, logoUrl: team.logo_url }),
+      crest(team.name, { size: 56, logoUrl: team.logo_url, color: team.crest_color }),
       h(
         'div',
         { class: 'team-banner-main' },
@@ -372,8 +452,20 @@ async function build(root, ctx) {
           { class: 'team-banner-tags' },
           badge(MODE_LABEL[team.mode] || team.mode),
           badge(`${PLAN_LABEL[team.plan] || team.plan || '무료'} 플랜`),
-          role ? badge(ROLE_LABEL[role]) : null,
+          role ? badge(roleLabel(role), roleBadgeTone(role)) : null,
         ),
+        crew
+          ? h(
+              'button',
+              {
+                class: 'team-banner-edit',
+                type: 'button',
+                onclick: () => openEditTeam(team, { onDone: () => ctx.render() }),
+              },
+              icon('edit', { size: 14 }),
+              '팀 수정',
+            )
+          : null,
       ),
       h('div', { class: 'team-banner-count' }, h('span', null, '팀원'), h('b', null, `${active.length}명`)),
     ),
@@ -430,7 +522,7 @@ async function build(root, ctx) {
       filter === 'ALL' ? '팀원이 없습니다.' : filter === 'NONE' ? '티어가 미지정인 팀원이 없습니다.' : '이 티어인 팀원이 없습니다.';
     listHolder.replaceChildren(
       ...(rows.length
-        ? rows.map((member) =>
+        ? sortMembersByRole(rows).map((member) =>
             memberRow(member, {
               teamMode: team.mode,
               manager,
@@ -451,15 +543,17 @@ async function build(root, ctx) {
   content.appendChild(
     section(
       `팀원 ${active.length}명`,
-      manager ? h('span', { class: 'section-note' }, '팀원을 눌러 티어·포지션 변경') : null,
+      manager ? h('span', { class: 'section-note' }, '팀원을 눌러 직책·티어·포지션 변경') : null,
       chipRow,
       listHolder,
     ),
   );
 
   const my = myMember();
-  const otherOwners = active.filter((member) => member.role === 'owner' && member.user_id !== state.profile.id);
-  const leaveBlocked = my?.role === 'owner' && otherOwners.length === 0;
+  const otherPresidents = active.filter(
+    (member) => normalizeRole(member.role) === 'president' && member.user_id !== state.profile?.id,
+  );
+  const leaveBlocked = normalizeRole(my?.role) === 'president' && otherPresidents.length === 0;
 
   content.appendChild(
     section(
@@ -477,7 +571,7 @@ async function build(root, ctx) {
           tone: 'red',
           title: '팀 나가기',
           sub: leaveBlocked
-            ? '팀장이 한 명뿐이라 바로 나갈 수 없습니다. 다른 사람을 팀장으로 지정해 주세요.'
+            ? '회장이 한 명뿐이라 바로 나갈 수 없습니다. 다른 팀원에게 회장을 넘긴 뒤 나가 주세요.'
             : '기록은 팀에 남고, 이후 일정·투표에서 빠집니다.',
           onClick: leaveBlocked
             ? null
@@ -507,7 +601,7 @@ async function build(root, ctx) {
     h(
       'p',
       { class: 'foot-note' },
-      '티어는 팀 안에서의 실력을 한눈에 보여 주고, 포지션은 라인업 자동 배분에 쓰입니다. 팀장·매니저는 팀원을 눌러 티어와 포지션을 바꾸거나 내보낼 수 있습니다.',
+      '직책은 회장·부회장·주장·코치·서기·선수 순으로 표시됩니다. 운영진은 팀원을 눌러 직책·티어·포지션을 바꾸거나 내보낼 수 있고, 팀 이름·종목·엠블럼은 회장·부회장이 팀 수정에서 고칩니다.',
     ),
   );
 

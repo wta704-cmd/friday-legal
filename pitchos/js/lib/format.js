@@ -1,5 +1,7 @@
 // Pure formatting helpers. No DOM, no network: unit tested in web/tests.
 
+import { TEAM_ROLES } from './roles.js';
+
 const KST = 'Asia/Seoul';
 const WEEKDAY_KO = { Sun: '일', Mon: '월', Tue: '화', Wed: '수', Thu: '목', Fri: '금', Sat: '토' };
 
@@ -130,7 +132,8 @@ export const RSVP_TONE = {
   no_response: 'muted',
 };
 
-export const ROLE_LABEL = { owner: '팀장', manager: '매니저', member: '멤버' };
+// 팀 직책(0018): 회장·부회장·주장·코치·서기·선수. 직책 정의는 lib/roles.js 하나만 고친다.
+export const ROLE_LABEL = Object.fromEntries(TEAM_ROLES.map((role) => [role.value, role.label]));
 export const MATCH_STATUS_LABEL = {
   scheduled: '예정',
   live: '진행 중',

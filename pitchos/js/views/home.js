@@ -277,11 +277,11 @@ function attendanceBlock(rows, onOpen) {
 // Hero card
 // ---------------------------------------------------------------------------
 
-function heroSide(name, logoUrl, label, away = false) {
+function heroSide(name, logoUrl, label, away = false, color = null) {
   return h(
     'div',
     { class: `hero-side${away ? ' is-away' : ''}` },
-    crest(name, { size: 40, logoUrl, tone: logoUrl ? 'crest' : away ? 'ghost' : 'light' }),
+    crest(name, { size: 40, logoUrl, color, tone: logoUrl ? 'crest' : away ? 'ghost' : 'light' }),
     h(
       'div',
       { style: { minWidth: '0' } },
@@ -332,7 +332,7 @@ function heroCard(match, team, { rows = [], onEdit = null } = {}) {
     h(
       'div',
       { class: `hero-matchup${practice ? ' is-practice' : ''}` },
-      heroSide(team.name, team.logo_url, practice ? '자체 연습' : scrimmage ? '우리 팀' : '우리 팀'),
+      heroSide(team.name, team.logo_url, practice ? '자체 연습' : scrimmage ? '우리 팀' : '우리 팀', false, team.crest_color),
       h(
         'div',
         { class: 'hero-clock' },
@@ -429,7 +429,7 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
             ? going.length
               ? `참석·지각 ${going.length}명으로 포지션을 나눠 배치합니다.`
               : '참석·지각으로 투표한 팀원이 있어야 만들 수 있습니다.'
-            : '팀장이 라인업을 짜면 여기에 표시됩니다.',
+            : '운영진이 라인업을 짜면 여기에 표시됩니다.',
         },
       }),
     ];
@@ -1318,7 +1318,7 @@ function matchRow(match, rows, onOpen, { past = false, onEdit = null } = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * 경기 상세의 쿼터 카드. 팀장·매니저는 − / + 로 실제 쿼터 수를 늘리거나 줄여
+ * 경기 상세의 쿼터 카드. 운영진은 − / + 로 실제 쿼터 수를 늘리거나 줄여
  * 저장한다(0017 set_match_quarters). 생성 시트에서는 더 이상 쿼터 수를 묻지 않고,
  * 경기가 끝난 뒤 이곳이나 기록(GPX) 화면에서 맞춘다.
  */
@@ -1406,7 +1406,7 @@ function quarterCard(match, { onChanged = null } = {}) {
       { class: 'quarter-hint' },
       manager
         ? '경기가 끝난 뒤 실제 쿼터 수로 맞춰 두면 라인업·기록이 그대로 따라갑니다.'
-        : '쿼터 수는 팀장·매니저가 경기 후에 맞춥니다.',
+        : '쿼터 수는 운영진이 경기 후에 맞춥니다.',
     ),
   );
 }
@@ -1482,7 +1482,7 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
           { class: 'hint-box' },
           manager
             ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요.'
-            : '팀장이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
+            : '운영진이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
         ),
     myTeam
       ? h(
@@ -1507,7 +1507,7 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
 
 /**
  * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 →
- * 이대로 저장. 저장은 save_scrimmage_teams RPC(팀장·매니저만, 서버가 재검증).
+ * 이대로 저장. 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증).
  */
 function openScrimmageSheet(match, rows, { onSaved } = {}) {
   const all = scrimmagePlayers(match, rows);
@@ -1743,7 +1743,7 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
 
 async function build(root, ctx) {
   const team = currentTeam();
-  // 내 역할(팀장·매니저)은 팀원 목록에서 나오므로, 앱바의 [+ 경기]를 그리기 전에
+  // 내 역할(운영진)은 팀원 목록에서 나오므로, 앱바의 [+ 경기]를 그리기 전에
   // 먼저 불러온다. 첫 화면에서도 권한이 있는 사람에게 버튼이 보이게.
   if (team) await loadMembers(team.id);
 
@@ -1827,7 +1827,7 @@ async function build(root, ctx) {
         title: '다음 경기가 없어요',
         body: canManage()
           ? '경기를 만들면 팀원에게 참석 투표가 열리고, D-day 카드와 라인업이 여기에 바로 뜹니다.'
-          : '팀장이 경기를 만들면 여기에 D-day 카드와 투표가 표시됩니다.',
+          : '운영진이 경기를 만들면 여기에 D-day 카드와 투표가 표시됩니다.',
         actionLabel: canManage() ? '경기 만들기' : null,
         onAction: () => openCreateMatch(ctx),
       }),
@@ -1949,7 +1949,7 @@ async function build(root, ctx) {
                   h(
                     'span',
                     { class: 'list-row-sub' },
-                    canManage() ? '4점 등록으로 구장을 추가하면 히트맵이 정확해집니다.' : '팀장이 구장을 등록하면 여기에 표시됩니다.',
+                    canManage() ? '4점 등록으로 구장을 추가하면 히트맵이 정확해집니다.' : '운영진이 구장을 등록하면 여기에 표시됩니다.',
                   ),
                 ),
               ),
@@ -1963,7 +1963,7 @@ async function build(root, ctx) {
       h(
         'p',
         { class: 'foot-note' },
-        '경기 생성·마감·라인업은 팀장·매니저만 할 수 있습니다. GPS 기록은 폰·워치 앱에서 남기면 이 화면에 그대로 나타납니다.',
+        '경기 생성·마감·라인업은 운영진(회장·부회장·주장·코치·서기)이 할 수 있습니다. GPS 기록은 폰·워치 앱에서 남기면 이 화면에 그대로 나타납니다.',
       ),
     );
   }

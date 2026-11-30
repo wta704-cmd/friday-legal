@@ -51,7 +51,7 @@ export function teamSwitcher(onChange) {
       'aria-label': `현재 팀 ${team.name}, 팀 변경`,
       onclick: () => openTeamSwitcher(onChange),
     },
-    crest(team.name, { size: 30, logoUrl: team.logo_url }),
+    crest(team.name, { size: 30, logoUrl: team.logo_url, color: team.crest_color }),
     h('span', { class: 'team-switcher-name' }, team.name),
     icon('chevronDown', { size: 16, className: 'chev' }),
   );
@@ -82,7 +82,7 @@ export function openTeamSwitcher(onChange) {
                     onChange?.();
                   },
                 },
-                crest(team.name, { size: 38, logoUrl: team.logo_url }),
+                crest(team.name, { size: 38, logoUrl: team.logo_url, color: team.crest_color }),
                 h(
                   'div',
                   { class: 'team-option-main' },

@@ -172,9 +172,20 @@ const MESSAGE_MAP = [
   ['invalid invite code', '초대코드를 확인해 주세요. 6자리 코드입니다.'],
   ['rsvp deadline passed', '투표가 마감되어 바꿀 수 없습니다.'],
   ['deadline not reached', '마감 시각 전에는 투표를 마감할 수 없습니다.'],
-  ['a team must keep at least one active owner', '팀에는 팀장이 한 명 이상 남아야 합니다.'],
-  ['only a team manager', '팀장·매니저만 할 수 있습니다.'],
-  ['only an owner', '팀장만 할 수 있습니다.'],
+  ['a team must keep at least one active president', '팀에는 회장이 한 명 이상 남아야 합니다.'],
+  ['only the president or vice president can edit the team', '팀 수정은 회장·부회장만 할 수 있습니다.'],
+  ['only the president or vice president can change this role', '이 직책은 회장·부회장만 바꿀 수 있습니다.'],
+  ['only the president can change the presidency', '회장 직책은 회장만 바꿀 수 있습니다(회장 위임).'],
+  ['only the president or vice president may remove this member', '회장·부회장만 이 팀원을 내보낼 수 있습니다.'],
+  ['only the president may rotate the invite code', '초대코드는 회장만 새로 만들 수 있습니다.'],
+  ['only a team staff member can change roles', '운영진만 직책을 바꿀 수 있습니다.'],
+  ['only a team staff member', '운영진만 할 수 있습니다.'],
+  ['not a team staff member', '운영진만 할 수 있습니다.'],
+  ['unknown role', '직책 값을 확인해 주세요.'],
+  ['invalid crest colour', '엠블럼 색을 다시 골라 주세요.'],
+  ['a team must keep at least one owner', '팀에는 회장이 한 명 이상 남아야 합니다.'],
+  ['only a team manager', '운영진만 할 수 있습니다.'],
+  ['only an owner', '회장만 할 수 있습니다.'],
   ['not a member of this match', '이 경기의 팀원만 투표할 수 있습니다.'],
   ['team name must be', '팀 이름은 1~30자로 입력해 주세요.'],
   ['unknown rsvp status', '투표 값을 확인해 주세요.'],
@@ -738,7 +749,7 @@ export const teams = {
     });
   },
 
-  /** 로그인한 사람이 자기 포지션만 바꾼다(0014). 티어는 여전히 팀장·매니저만. */
+  /** 로그인한 사람이 자기 포지션만 바꾼다(0014). 티어는 여전히 운영진만. */
   setMyPosition(teamId, { soccer = null, futsal = null } = {}) {
     return request('/rpc/set_my_position', {
       method: 'POST',
@@ -765,7 +776,7 @@ export const teams = {
   },
 
   /**
-   * 팀원 티어 + 축구/풋살 포지션 저장 (0013). 팀장·매니저만 — RPC가 판단한다.
+   * 팀원 티어 + 축구/풋살 포지션 저장 (0013). 운영진만 — RPC가 판단한다.
    * 넓은 position(GK/DF/MF/FW)은 서버가 상세 포지션에서 파생해 함께 갱신한다.
    */
   setProfile(teamId, userId, { tier = null, soccer = null, futsal = null } = {}) {
@@ -778,6 +789,27 @@ export const teams = {
         p_position_soccer: soccer,
         p_position_futsal: futsal,
       },
+    });
+  },
+
+  /** 팀 이름·종목·엠블럼 색 수정(0018). 회장·부회장만 — RPC가 판단한다. */
+  update(teamId, { name, mode, crestColor = null } = {}) {
+    return request('/rpc/update_team', {
+      method: 'POST',
+      body: {
+        p_team: teamId,
+        p_name: name,
+        p_mode: mode || null,
+        p_crest_color: crestColor || null,
+      },
+    });
+  },
+
+  /** 팀원 직책 변경(0018). 운영진이 부르고, 임명 범위는 RPC가 판단한다. */
+  setRole(teamId, userId, role) {
+    return request('/rpc/set_member_role', {
+      method: 'POST',
+      body: { p_team: teamId, p_user: userId, p_role: role },
     });
   },
 
@@ -826,7 +858,7 @@ export const matches = {
   },
 
   /**
-   * 기존 경기 수정. 팀 운영진(owner/manager)만 — `matches_update` RLS가 판단한다
+   * 기존 경기 수정. 팀 운영진(president/vice_president/captain/coach/secretary)만 — `matches_update` RLS가 판단한다
    * (0001_init.sql). 허용된 열만 넘기고 team_id·created_by·status는 보내지 않는다.
    * 패치가 비어 있으면 아무 요청도 나가지 않는다.
    */
@@ -840,7 +872,7 @@ export const matches = {
     });
   },
 
-  /** 경기 후 추가 쿼터(경기 상세·기록 화면). 팀장·매니저만 — RPC가 판단한다. */
+  /** 경기 후 추가 쿼터(경기 상세·기록 화면). 운영진만 — RPC가 판단한다. */
   setQuarters(matchId, quarterCount) {
     return request('/rpc/set_match_quarters', {
       method: 'POST',

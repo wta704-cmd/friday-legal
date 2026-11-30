@@ -4,6 +4,7 @@
 
 import { profiles, teams as teamsApi, matches as matchesApi } from './api.js';
 import { readPrefs, writePrefs } from './ui.js';
+import { isBoard, isPresident, isStaff } from './lib/roles.js';
 
 export const state = {
   profile: null,
@@ -57,9 +58,19 @@ export function myRole() {
   return myMember()?.role || null;
 }
 
+/** 운영진(회장·부회장·주장·코치·서기): 경기·라인업·자체전·티어/포지션. */
 export function canManage() {
-  const role = myRole();
-  return role === 'owner' || role === 'manager';
+  return isStaff(myRole());
+}
+
+/** 임원(회장·부회장): 팀 수정, 직책 임명. */
+export function canEditTeam() {
+  return isBoard(myRole());
+}
+
+/** 회장: 팀 삭제, 회장 위임, 회장 직책 변경. */
+export function isTeamPresident() {
+  return isPresident(myRole());
 }
 
 export async function loadMembers(teamId = state.teamId) {
