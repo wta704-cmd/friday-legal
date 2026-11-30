@@ -3944,3 +3944,414 @@ summary,
 .scrimmage-footer .btn {
   flex: 1;
 }
+
+/* ------------------------------------------------------------------ 쿼터 타이머 (web-0.6.0)
+ * 경기 중 폰에서 "1쿼터 시작/종료"만 누르는 화면이라 손가락 하나로 닿는 크기와
+ * 큰 숫자(tabular)를 우선한다. 목표 시간이 있으면 남은 시간이 줄어드는 막대가 같이 보인다.
+ */
+
+.qt-card {
+  gap: 12px;
+  padding: 16px 16px 14px;
+}
+
+.qt-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qt-head-note {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+/* 휘슬 테스트: 누르면 경기 종료 휘슬을 지금 분다(iOS 오디오 잠금 해제 확인용). */
+.qt-test {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 0;
+  background: #f2f5f9;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.qt-test:active {
+  transform: scale(0.95);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.qt-face {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 0 2px;
+}
+
+.qt-clock {
+  color: var(--ink);
+  font-size: 46px;
+  font-weight: 850;
+  letter-spacing: -0.055em;
+  line-height: 1.02;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-clock-sub {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.qt-bar {
+  width: 100%;
+  height: 6px;
+  margin-top: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.qt-bar-fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #34d27b, var(--brand-strong));
+  transition: width 0.25s linear;
+}
+
+.qt-main {
+  min-height: 62px;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  gap: 8px;
+}
+
+.qt-main.btn-danger {
+  background: linear-gradient(180deg, #f26363, #e34b4b 60%, #d43b3b);
+  box-shadow: 0 8px 20px -10px rgba(211, 59, 59, 0.7);
+}
+
+.qt-target-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+  border-top: 1px solid rgba(16, 24, 40, 0.06);
+}
+
+.qt-target-label {
+  padding-top: 10px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.qt-targets .chip {
+  height: 34px;
+  padding: 0 12px;
+  font-size: 12px;
+}
+
+.qt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px 6px 4px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.qt-row.is-rest {
+  background: #f7f8fa;
+  color: var(--ink-4);
+}
+
+.qt-q {
+  flex: 0 0 auto;
+  min-width: 26px;
+  color: var(--brand-ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-row.is-rest .qt-q {
+  color: var(--ink-4);
+}
+
+.qt-dur {
+  flex: 0 0 auto;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-span {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qt-rest,
+.qt-del {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  height: 30px;
+  border-radius: 9px;
+  border: 0;
+  background: #fff;
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: var(--shadow-1);
+}
+
+.qt-rest {
+  padding: 0 9px;
+}
+
+.qt-rest.is-on {
+  background: #fff4e2;
+  color: #a86a00;
+}
+
+.qt-del {
+  width: 30px;
+}
+
+.qt-del:active,
+.qt-rest:active {
+  transform: scale(0.94);
+}
+
+.qt-foot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qt-foot-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.qt-note {
+  margin: 0;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.qt-clear {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 0;
+  background: #f2f5f9;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.qt-alert {
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #e8f8ef;
+  color: #0b7032;
+  font-size: 12.5px;
+  font-weight: 750;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.qt-alert.is-on {
+  animation: qt-alert-pulse 0.9s ease-in-out 3;
+}
+
+@keyframes qt-alert-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(34, 197, 94, 0);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qt-alert.is-on {
+    animation: none;
+  }
+}
+
+/* ---- 워치 기록 시트: 타이머 시간표 블록 */
+
+.qt-sheet-block {
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.qt-sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--brand-ink);
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.qt-sheet-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.qt-sheet-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 2px;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-sheet-row + .qt-sheet-row {
+  border-top: 1px solid rgba(16, 24, 40, 0.05);
+}
+
+.qt-sheet-q {
+  min-width: 24px;
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.qt-sheet-dur {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.qt-sheet-span {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.qt-sheet-rest {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #fff4e2;
+  color: #a86a00;
+  font-size: 10px;
+  font-weight: 750;
+}
+
+/* ---- GPX 미리보기: 쿼터별 시간표 표 */
+
+.qt-range-table {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--surface);
+  border: 1px solid #e9ecf1;
+}
+
+.qt-range-row {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr 1fr 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  font-size: 12px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.qt-range-row + .qt-range-row {
+  border-top: 1px solid rgba(16, 24, 40, 0.05);
+}
+
+.qt-range-row span:first-child {
+  color: var(--brand-ink);
+  font-weight: 800;
+}
+
+.qt-range-row span:not(:first-child) {
+  color: var(--ink-2);
+  text-align: right;
+}
+
+.qt-range-row.is-head {
+  background: var(--surface-2);
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 750;
+}
+
+.qt-range-row.is-head span,
+.qt-range-row.is-head span:first-child {
+  color: var(--ink-4);
+  text-align: right;
+}
+
+.qt-range-row.is-head span:first-child {
+  text-align: left;
+}
+
+.qt-range-row.is-rest span:first-child {
+  color: #a86a00;
+}
+
+.qt-range-row.is-empty span {
+  color: var(--ink-4);
+}
+
+.hint-box.is-warn {
+  background: #fff4e2;
+  color: #8a5300;
+}

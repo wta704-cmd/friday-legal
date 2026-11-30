@@ -35,3 +35,8 @@
   `refine.css`(iOS 탭 하이라이트·포커스 링·회색 테두리 제거·프레스/fade-up/범프 모션), 셸 캐시 `jokbal-shell-v23`,
   DB는 마이그레이션 0017(`matches.match_type`·`matches.scrimmage_teams`, `create_match` p_match_type,
   `set_match_quarters`, `save_scrimmage_teams`).
+- 2026-11-30 쿼터 타이머 + 경기 종료 휘슬 + GPX 타이머 시간표 분할(web-0.6.0, pitch-os#53):
+  `js/lib/quarterTimer.js`·`js/lib/quarterTimerService.js`·`js/lib/quarterAlarm.js`·`js/quarterTimerStore.js` 추가,
+  `js/views/records.js`(쿼터 타이머 카드·휘슬 테스트·워치 기록 시트의 '타이머 시간표 적용'), `js/lib/gpx.js`
+  (`quarterRanges` 구간 분할), `js/api.js`(`quarter_stats.is_rest`, engine `web-gpx-1.1.0`), `js/app.js`(전역 타이머 감시),
+  `refine.css`(`.qt-*` 카드·표), 셸 캐시 `jokbal-shell-v26`. DB 마이그레이션 없음.

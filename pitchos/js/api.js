@@ -1089,7 +1089,7 @@ export const sessions = {
         point_count: analysis.pointCount,
         record_source: 'watch',
         sync_policy: 'summary_only',
-        engine_version: 'web-gpx-1.0.0',
+        engine_version: 'web-gpx-1.1.0',
       },
     });
     const sessionId = inserted?.[0]?.id;
@@ -1100,7 +1100,7 @@ export const sessions = {
       match_id: matchId || null,
       user_id: uid,
       quarter: quarter.quarter,
-      is_rest: false,
+      is_rest: Boolean(quarter.isRest),
       active_seconds: quarter.activeSeconds,
       distance_m: quarter.distanceM,
       distance_per_min: quarter.distancePerMin,
@@ -1108,7 +1108,7 @@ export const sessions = {
       sprint_count: quarter.sprintCount,
       avg_heart_rate: quarter.avgHeartRate,
       max_heart_rate: quarter.maxHeartRate,
-      engine_version: 'web-gpx-1.0.0',
+      engine_version: 'web-gpx-1.1.0',
     }));
     await request('/quarter_stats', { method: 'POST', prefer: 'return=minimal', body: rows });
 

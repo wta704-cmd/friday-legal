@@ -9,6 +9,7 @@ import { renderTeam } from './views/team.js';
 import { renderBoard } from './views/board.js';
 import { renderRecords } from './views/records.js';
 import { renderMy } from './views/my.js';
+import { getQuarterTimer, destroyQuarterTimer } from './quarterTimerStore.js';
 import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh } from './ui.js';
 
 const TABS = [
@@ -63,6 +64,7 @@ const ctx = {
   render,
   onSignedOut: () => {
     reset();
+    destroyQuarterTimer();
     tabbar.hidden = true;
     window.location.hash = '';
     void boot();
@@ -321,6 +323,8 @@ async function boot() {
     await auth.me();
     state.profile = await loadProfile();
     await loadTeams();
+    // 기록 탭을 열지 않아도 목표 시간에 쿼터가 마감되도록 감시를 시작한다.
+    getQuarterTimer(state.profile.id);
     buildTabbar();
     const config = await ops.config().catch(() => null);
     state.config = config;
@@ -335,6 +339,7 @@ async function boot() {
   } catch (error) {
     if (error instanceof ApiError && (error.isAuthError || error.status === 403)) {
       clearSession();
+      destroyQuarterTimer();
       renderAuth(root, { onSignedIn: onSignedIn });
       finishSplash({ kick: false });
       return;
@@ -362,6 +367,7 @@ async function onSignedIn() {
   try {
     state.profile = await loadProfile();
     await loadTeams();
+    getQuarterTimer(state.profile.id);
     buildTabbar();
     window.location.hash = '#/home';
     await render();
