@@ -16,6 +16,7 @@ import {
 import { MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
 import {
   roleLabel,
+  roleParticle,
   roleOf,
   roleBadgeTone,
   normalizeRole,
@@ -116,7 +117,7 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
         toast(
           handover
             ? `${member.display_name}님에게 회장을 넘겼습니다. 이전 회장은 부회장이 됩니다.`
-            : `${member.display_name}님 직책을 ${roleLabel(role)}(으)로 바꿨습니다.`,
+            : `${member.display_name}님 직책을 '${roleLabel(role)}'${roleParticle(roleLabel(role))} 바꿨습니다.`,
           { kind: 'ok', ms: 3400 },
         );
       }

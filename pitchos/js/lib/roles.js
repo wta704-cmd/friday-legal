@@ -130,6 +130,18 @@ export function roleChoicesFor(callerRole, targetRole, { self = false } = {}) {
   }));
 }
 
+/**
+ * 직책 이름 뒤의 조사(으로/로): 받침이 없거나 ㄹ이면 '로', 그 밖은 '으로'.
+ * '주장(으)로' 같은 기계적인 표기를 피한다.
+ */
+export function roleParticle(label) {
+  const text = String(label || '');
+  const code = text.charCodeAt(text.length - 1);
+  if (Number.isNaN(code) || code < 0xac00 || code > 0xd7a3) return '로';
+  const jong = (code - 0xac00) % 28;
+  return jong === 0 || jong === 8 ? '로' : '으로';
+}
+
 /** 배지 톤: 회장 골드, 부회장·주장·코치·서기 포인트, 선수는 뉴트럴. */
 export function roleBadgeTone(code) {
   const role = roleOf(code);
