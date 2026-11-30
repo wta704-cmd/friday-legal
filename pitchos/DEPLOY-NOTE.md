@@ -14,4 +14,6 @@
   셸 캐시는 `jokbal-shell-v16`(sw.js)이며, 오프라인 셸 목록에도 refine.css가 들어 있습니다.
 - 2026-11-30 팀원 티어·포지션(web-0.5.1): `js/lib/positions.js` 추가, 셸 캐시 `jokbal-shell-v17`,
   DB는 마이그레이션 0013(`tier`/`position_soccer`/`position_futsal`).
+- 2026-11-30 캐릭터 로고·스플래시(web-0.5.2): `icons/` 아이콘 4종 교체 + `favicon-64.png`·
+  `boot-character.png` 추가, 셸 캐시 `jokbal-shell-v18`.
 - 비밀값 없음: Supabase URL과 anon key만 들어 있습니다(둘 다 공개 전제 값, RLS 보호).

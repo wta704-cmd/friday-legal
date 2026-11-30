@@ -68,7 +68,7 @@ function inviteCard(team) {
 // 팀원 설정 시트: 티어(한 줄) + 축구/풋살 포지션(설명 포함).
 function memberSheet(member, { team, onChanged }) {
   const teamMode = normalizeMode(team?.mode);
-  let tier = member.tier ? String(member.tier).toLowerCase() : null;
+  let tier = tierOf(member.tier)?.value || null;
   let sport = teamMode;
   let soccer = member.position_soccer || null;
   let futsal = member.position_futsal || null;

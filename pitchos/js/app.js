@@ -142,8 +142,15 @@ async function boot() {
     h(
       'div',
       { class: 'boot' },
-      h('div', { class: 'boot-logo', role: 'img', 'aria-label': 'JOKBAL.L' }),
-      h('p', null, 'JOKBAL.L'),
+      h('img', {
+        class: 'boot-char',
+        src: './icons/boot-character.png',
+        alt: '',
+        width: 150,
+        height: 220,
+      }),
+      h('p', { class: 'boot-word' }, 'JOKBAL.L'),
+      h('p', { class: 'boot-note' }, '불러오는 중…'),
     ),
   );
 

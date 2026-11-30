@@ -29,32 +29,58 @@
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="./icons/icon-192.png" />
+    <link rel="icon" type="image/png" sizes="64x64" href="./icons/favicon-64.png" />
     <link rel="stylesheet" href="./app.css" />
     <link rel="stylesheet" href="./refine.css" />
     <style>
-      /* First paint before the module loads. */
+      /* First paint before the module loads: 캐릭터 + 워드마크 스플래시. */
       .boot-static {
         display: flex;
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 12px;
+        gap: 6px;
         min-height: 100dvh;
+        padding: 24px;
         background: radial-gradient(120% 70% at 50% 0%, #e6f7ec 0%, #f5f6f8 55%);
         font-family: -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', sans-serif;
       }
-      .boot-static .mark {
-        width: 62px;
-        height: 62px;
-        border-radius: 22px;
-        background: url('./icons/icon-192.png') center / contain no-repeat;
+      .boot-static .char {
+        width: 148px;
+        max-width: 46vw;
+        height: auto;
+        animation: boot-hop 1.7s cubic-bezier(0.4, 0, 0.2, 1) infinite;
       }
-      .boot-static p {
+      .boot-static .word {
+        margin: 6px 0 0;
+        color: #10141a;
+        font-size: 19px;
+        font-weight: 850;
+        letter-spacing: -0.03em;
+      }
+      .boot-static .note {
         margin: 0;
         color: #6b7684;
-        font-size: 12.5px;
+        font-size: 12px;
         font-weight: 600;
-        letter-spacing: 0.02em;
+        letter-spacing: 0.01em;
+      }
+      @keyframes boot-hop {
+        0%,
+        100% {
+          transform: translateY(0) scale(1);
+        }
+        45% {
+          transform: translateY(-9px) scale(1.02);
+        }
+        62% {
+          transform: translateY(0) scale(0.985);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .boot-static .char {
+          animation: none;
+        }
       }
     </style>
   </head>
@@ -72,8 +98,9 @@
     <div class="app-frame">
       <main id="app" class="app">
         <div class="boot-static">
-          <div class="mark"></div>
-          <p>JOKBAL.L</p>
+          <img class="char" src="./icons/boot-character.png" alt="" width="148" height="218" />
+          <p class="word">JOKBAL.L</p>
+          <p class="note">불러오는 중…</p>
         </div>
       </main>
       <nav id="tabbar" class="tabbar" hidden aria-label="주요 탭"></nav>
