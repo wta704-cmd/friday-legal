@@ -54,5 +54,5 @@
   순수 함수 + 테스트 11건), `js/api.js`(`sessions.uploadWatch`가 저장 시 번호 부여·100 m 미만 거부·실패 시
   세션 정리), `js/views/records.js`(GPX 여러 개 한 번에 선택, 파일별 목록과 100 m 미만 제외 안내, 목록의
   쿼터 표시를 '2쿼터'/'1~4쿼터'로), `js/lib/gpx.js`(`MIN_RECORD_DISTANCE_M=100`), `js/lib/format.js`
-  (`formatQuarterSpan`), 셸 캐시 `jokbal-shell-v30`. 단위 테스트 209건. DB 스키마 변경 없음
+  (`formatQuarterSpan`), 셸 캐시 `jokbal-shell-v31`. 단위 테스트 209건. DB 스키마 변경 없음
   (실DB 정리는 2026-11-30 admin2 기록 7건 중 19 m 삭제 + 나머지 6건 1~6쿼터).

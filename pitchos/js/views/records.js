@@ -901,9 +901,7 @@ function openWatchUpload(ctx) {
         ),
       );
 
-    mount(
-      preview,
-      h(
+    return h(
         'div',
         { class: 'stack' },
         h(
@@ -949,7 +947,6 @@ function openWatchUpload(ctx) {
           ),
           switchToggle({ checked: shareWithTeam, label: '팀 공유', onChange: (next) => (shareWithTeam = next) }),
         ),
-      ),
     );
   }
 
