@@ -22,6 +22,10 @@
 import { HEATMAP_COLS, HEATMAP_ROWS, buildHeatmap, mergeGrids } from './heatmap.js';
 
 export const SPRINT_SPEED_MS = 5.5;
+// 100 m도 안 뛴 기록은 경기 기록이 아니다 — 워치를 잘못 켰거나, 쿼터 사이에 잠깐
+// 움직인 경우다. 이런 기록은 저장하지 않고(이미 저장된 것도 지운다) 쿼터 번호도
+// 차지하지 않게 한다.
+export const MIN_RECORD_DISTANCE_M = 100;
 export const MAX_PLAUSIBLE_SPEED_MS = 15;
 export const PAUSE_GAP_SECONDS = 30;
 export const MIN_SPRINT_SECONDS = 1;
@@ -29,6 +33,11 @@ export const MIN_SPRINT_SECONDS = 1;
 export const SMOOTH_SECONDS = 3;
 const MAX_SMOOTH_SEGMENTS = 5;
 export const MAX_QUARTERS = 20;
+
+/** 저장할 만한 거리인지. 100 m 미만·숫자 아님은 저장하지 않는다. */
+export function isRecordTooShort(distanceM, min = MIN_RECORD_DISTANCE_M) {
+  return !(Number(distanceM) >= Number(min));
+}
 
 export class GpxError extends Error {
   constructor(message, code = 'invalid_gpx') {

@@ -166,6 +166,25 @@ export function lateText(status, eta) {
   return eta ? `지각 ${eta}분` : '지각';
 }
 
+/**
+ * 쿼터 행들 → 기록 목록에 쓰는 쿼터 이름.
+ * 한 기록이 1쿼터면 "2쿼터", 1~4쿼터를 담으면 "1~4쿼터", 띄엄띄엄하면 "2·4쿼터".
+ * (예전에는 행 개수만 세어 모든 기록이 "1쿼터"로 보였다.)
+ */
+export function formatQuarterSpan(rows) {
+  const numbers = [...new Set(
+    (rows || [])
+      .map((row) => Number(row?.quarter))
+      .filter((quarter) => Number.isFinite(quarter) && quarter > 0),
+  )].sort((a, b) => a - b);
+  if (!numbers.length) return '';
+  if (numbers.length === 1) return `${numbers[0]}쿼터`;
+  const contiguous = numbers.every((quarter, index) => index === 0 || quarter === numbers[index - 1] + 1);
+  return contiguous
+    ? `${numbers[0]}~${numbers[numbers.length - 1]}쿼터`
+    : `${numbers.join('·')}쿼터`;
+}
+
 /** Sum of quarter rows, for the record list headline. */
 export function sumQuarters(rows) {
   const out = { distance_m: 0, active_seconds: 0, top_speed_kmh: 0, sprint_count: 0, quarters: 0 };

@@ -6,6 +6,8 @@
 import { SUPABASE_URL, SUPABASE_ANON_KEY, SESSION_KEY } from './config.js';
 import { filtersToQuery } from './lib/board.js';
 import { heatmapToStored } from './lib/heatmap.js';
+import { isRecordTooShort } from './lib/gpx.js';
+import { assignmentFor, kstDayRange, planQuarterNumbers, renumberRows } from './lib/quarterNumbering.js';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = null, body = null } = {}) {
@@ -1005,6 +1007,49 @@ const SESSION_COLUMNS =
 const QUARTER_COLUMNS =
   'quarter,is_rest,active_seconds,distance_m,distance_per_min,top_speed_kmh,sprint_count,high_accel_count,high_decel_count,avg_heart_rate,max_heart_rate,grid_cols,grid_rows,flipped,heatmap';
 
+/**
+ * 쿼터 번호를 이어 붙일 묶음: 경기가 있으면 그 경기의 내 기록 전부,
+ * 없으면 같은 날(한국 시각)의 개인 연습 기록 전부.
+ * 쿼터 행이 없는 세션은 번호를 차지하지 않으므로 뺀다.
+ *
+ * @returns {Promise<{sessions: Array<{id:string, startedAt:string, quarterCount:number}>,
+ *                    quarters: Array<{id:string, session_id:string, quarter:number}>}>}
+ */
+async function loadQuarterGroup(userId, matchId, startedAtIso) {
+  const day = kstDayRange(startedAtIso);
+  const sessionRows =
+    (await request(
+      `/player_sessions${qs({
+        user_id: `eq.${userId}`,
+        ...(matchId
+          ? { match_id: `eq.${matchId}` }
+          : { match_id: 'is.null', and: `(started_at.gte.${day.start},started_at.lt.${day.end})` }),
+        select: 'id,started_at',
+        order: 'started_at.asc',
+        limit: 200,
+      })}`,
+    )) || [];
+  if (!sessionRows.length) return { sessions: [], quarters: [] };
+
+  const quarterRows =
+    (await request(
+      `/quarter_stats${qs({
+        session_id: `in.(${sessionRows.map((row) => row.id).join(',')})`,
+        select: 'id,session_id,quarter',
+        order: 'quarter.asc',
+      })}`,
+    )) || [];
+
+  const counts = new Map();
+  for (const row of quarterRows) counts.set(row.session_id, (counts.get(row.session_id) || 0) + 1);
+  return {
+    sessions: sessionRows
+      .filter((row) => counts.has(row.id))
+      .map((row) => ({ id: row.id, startedAt: row.started_at, quarterCount: counts.get(row.id) })),
+    quarters: quarterRows,
+  };
+}
+
 export const sessions = {
   mine(userId) {
     return request(
@@ -1062,6 +1107,11 @@ export const sessions = {
   /**
    * 애플워치·건강 앱에서 내보낸 GPX를 요약해 세션 1행 + 쿼터 N행으로 저장한다.
    * (RLS: player_sessions.user_id / quarter_stats.user_id = auth.uid())
+   *
+   * 쿼터 번호는 같은 묶음(경기가 있으면 그 경기, 없으면 같은 날 개인 연습)의 앞 기록에
+   * 이어 붙인다 — 시간 순서대로 1, 2, 3… (`lib/quarterNumbering.js`).
+   * 100 m 미만 기록은 저장하지 않는다(`isRecordTooShort`).
+   *
    * @param {{matchId?: string|null, analysis: object, deviceModel?: string,
    *          shareWithTeam?: boolean, clientSessionUuid?: string}} input
    */
@@ -1069,12 +1119,18 @@ export const sessions = {
     const uid = currentUser()?.id;
     if (!uid) throw new ApiError('로그인이 필요합니다.', { status: 401 });
     if (!analysis?.quarters?.length) throw new ApiError('분석할 기록이 없습니다.', { status: 400 });
+    if (isRecordTooShort(analysis.distanceM)) {
+      throw new ApiError('100 m 미만 기록은 저장하지 않습니다.', { status: 400, code: 'too_short' });
+    }
 
     const startedAt = new Date(analysis.startedAt).toISOString();
     const endedAt = new Date(analysis.endedAt).toISOString();
     const seconds = Math.max(1, (analysis.endedAt - analysis.startedAt) / 1000);
     // sample_rate_hz는 numeric(3,2) 0.2~10: 워치는 보통 1Hz, 3초 간격 파일이면 0.33Hz.
     const sampleRate = Math.min(10, Math.max(0.2, Math.round((analysis.pointCount / seconds) * 100) / 100));
+
+    // 앞선 기록과 쿼터 번호를 잇기 위해, 세션을 넣기 전에 같은 묶음을 읽어 둔다.
+    const group = await loadQuarterGroup(uid, matchId, startedAt);
 
     const inserted = await request(`/player_sessions${qs({ select: 'id' })}`, {
       method: 'POST',
@@ -1101,31 +1157,63 @@ export const sessions = {
     const sessionId = inserted?.[0]?.id;
     if (!sessionId) throw new ApiError('세션을 저장하지 못했습니다.', { status: 500 });
 
-    const rows = analysis.quarters.map((quarter) => {
-      const heatmap = heatmapToStored(quarter.heatmap);
-      return {
-        session_id: sessionId,
-        match_id: matchId || null,
-        user_id: uid,
-        quarter: quarter.quarter,
-        is_rest: Boolean(quarter.isRest),
-        active_seconds: quarter.activeSeconds,
-        distance_m: quarter.distanceM,
-        distance_per_min: quarter.distancePerMin,
-        top_speed_kmh: quarter.topSpeedKmh,
-        sprint_count: quarter.sprintCount,
-        avg_heart_rate: quarter.avgHeartRate,
-        max_heart_rate: quarter.maxHeartRate,
-        grid_cols: heatmap?.cols || 28,
-        grid_rows: heatmap?.rows || 18,
-        flipped: false,
-        heatmap,
-        engine_version: 'web-gpx-1.2.0',
-      };
-    });
-    await request('/quarter_stats', { method: 'POST', prefer: 'return=minimal', body: rows });
+    try {
+      const plan = planQuarterNumbers([
+        ...group.sessions,
+        { id: sessionId, startedAt, quarterCount: analysis.quarters.length },
+      ]);
+      // 늦게 올린 앞 기록 때문에 이미 저장된 행의 번호가 달라지면 먼저 맞춘다.
+      for (const change of renumberRows(group.quarters, plan.assignments)) {
+        await request(`/quarter_stats${qs({ id: `eq.${change.id}` })}`, {
+          method: 'PATCH',
+          body: { quarter: change.to },
+          prefer: 'return=minimal',
+        });
+      }
+      const mine = assignmentFor(plan.assignments, sessionId);
+      const first = mine ? mine.first : 1;
 
-    return { sessionId, quarterCount: rows.length };
+      const rows = analysis.quarters.map((quarter, index) => {
+        const heatmap = heatmapToStored(quarter.heatmap);
+        return {
+          session_id: sessionId,
+          match_id: matchId || null,
+          user_id: uid,
+          quarter: first + index,
+          is_rest: Boolean(quarter.isRest),
+          active_seconds: quarter.activeSeconds,
+          distance_m: quarter.distanceM,
+          distance_per_min: quarter.distancePerMin,
+          top_speed_kmh: quarter.topSpeedKmh,
+          sprint_count: quarter.sprintCount,
+          avg_heart_rate: quarter.avgHeartRate,
+          max_heart_rate: quarter.maxHeartRate,
+          grid_cols: heatmap?.cols || 28,
+          grid_rows: heatmap?.rows || 18,
+          flipped: false,
+          heatmap,
+          engine_version: 'web-gpx-1.2.0',
+        };
+      });
+      await request('/quarter_stats', { method: 'POST', prefer: 'return=minimal', body: rows });
+
+      return {
+        sessionId,
+        quarterCount: rows.length,
+        firstQuarter: first,
+        lastQuarter: first + rows.length - 1,
+        // 경기 상세에 반영할 쿼터 수: 이 경기(또는 이 날 연습)에서 쓴 마지막 번호.
+        groupQuarterTotal: plan.total,
+        overflow: plan.overflow,
+      };
+    } catch (error) {
+      // 쿼터 행을 남기지 못한 세션은 지운다(고아 세션이 목록에 0쿼터로 남지 않게).
+      await request(`/player_sessions${qs({ id: `eq.${sessionId}` })}`, {
+        method: 'DELETE',
+        prefer: 'return=minimal',
+      }).catch(() => undefined);
+      throw error;
+    }
   },
 };
 

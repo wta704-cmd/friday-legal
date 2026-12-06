@@ -6,7 +6,7 @@
 import { matches as matchesApi, pitches as pitchesApi, sessions as sessionsApi } from '../api.js';
 import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } from '../store.js';
 import * as fmt from '../lib/format.js';
-import { analyzeGpx, GpxError } from '../lib/gpx.js';
+import { analyzeGpx, GpxError, isRecordTooShort, MIN_RECORD_DISTANCE_M } from '../lib/gpx.js';
 import { HEATMAP_COLS, HEATMAP_ROWS, cornersFromPitch, gridFromStored, mergeGrids, renderHeatmap } from '../lib/heatmap.js';
 import {
   TARGET_PRESETS,
@@ -288,7 +288,7 @@ function openSessionSheet(session, quarters, onChange) {
             'div',
             { class: 'kpi-grid' },
             statTile({ label: '이동 거리', value: fmt.formatMeters(totals.distance_m), iconName: 'activity' }),
-            statTile({ label: '쿼터', value: String(totals.quarters), unit: '개', iconName: 'flag', tone: 'green' }),
+            statTile({ label: '쿼터', value: fmt.formatQuarterSpan(quarters) || '-', iconName: 'flag', tone: 'green' }),
             statTile({ label: '최고 속도', value: fmt.formatNumber(totals.top_speed_kmh, 1), unit: 'km/h', iconName: 'clock' }),
             statTile({ label: '스프린트', value: fmt.formatNumber(totals.sprint_count), unit: '회', iconName: 'trophy', tone: 'amber' }),
           ),
@@ -437,8 +437,14 @@ function openWatchUpload(ctx) {
     [...state.matches].sort((a, b) => new Date(b.kickoff_at) - new Date(a.kickoff_at))[0] ||
     null;
   let matchId = first?.id || '';
-  let gpxText = '';
+  // 고른 파일들: {name, text}. 경기 중 워치를 끊었다 켜면 파일이 여러 개 나오므로
+  // 한 번에 여러 장을 고를 수 있다. 저장할 때 시작 시각 순으로 쿼터 번호를 이어 붙인다.
+  let picks = [];
+  // 파일별 분석 결과: {name, analysis, tooShort, error}
+  let entries = [];
+  // 미리보기·저장 버튼이 보는 대표 기록(가장 먼저 시작한, 저장할 수 있는 기록).
   let analysis = null;
+  let tooShort = false;
   let shareWithTeam = false;
   let busy = false;
   let useTimer = timerRows.length > 0;
@@ -469,7 +475,7 @@ function openWatchUpload(ctx) {
     suffix: '쿼터',
     hint: '고른 경기의 쿼터 수가 기본값입니다. 실제 경기 쿼터 수로 맞추면 저장할 때 그 경기에도 반영됩니다.',
     onChange: () => {
-      if (gpxText) parse();
+      if (picks.length) parse();
     },
   });
 
@@ -477,7 +483,7 @@ function openWatchUpload(ctx) {
     matchId = matchField.value;
     const match = state.matches.find((row) => row.id === matchId);
     if (match?.quarter_count) quarterField.set(match.quarter_count, { silent: true });
-    if (gpxText) parse();
+    if (picks.length) parse();
   });
 
   if (state.teamId) {
@@ -485,7 +491,7 @@ function openWatchUpload(ctx) {
       .list(state.teamId)
       .then((rows) => {
         pitches = rows || [];
-        if (gpxText) parse();
+        if (picks.length) parse();
       })
       .catch(() => undefined);
   }
@@ -498,7 +504,11 @@ function openWatchUpload(ctx) {
         onChange: (next) => {
           useTimer = next;
           quarterField.el.hidden = useTimer;
-          if (gpxText) parse();
+          if (picks.length > 1) {
+            picks = picks.slice(0, 1);
+            toast('타이머 시간표는 한 경기의 시작·종료 시각이라 파일 하나에만 적용합니다.', { ms: 3600 });
+          }
+          if (picks.length) parse();
         },
       })
     : null;
@@ -551,10 +561,12 @@ function openWatchUpload(ctx) {
   const fileInput = h('input', {
     type: 'file',
     accept: '.gpx,application/gpx+xml,text/xml,application/xml',
+    multiple: true,
     hidden: true,
     onchange: (event) => {
-      const file = event.target.files?.[0];
-      if (file) void readFile(file);
+      const files = [...(event.target.files || [])];
+      event.target.value = '';
+      if (files.length) void readFiles(files);
     },
   });
   const pickButton = button('GPX 파일 선택', {
@@ -593,22 +605,45 @@ function openWatchUpload(ctx) {
     iconName: 'check',
     disabled: true,
     onClick: async (event) => {
-      if (!analysis || busy) return;
+      const targets = savableEntries();
+      if (!targets.length || busy) return;
       const target = event.currentTarget;
       busy = true;
       target.disabled = true;
       target.textContent = '저장 중…';
+      let saved = 0;
       try {
-        const result = await sessionsApi.uploadWatch({
-          matchId: matchId || null,
-          analysis,
-          shareWithTeam,
-        });
+        let firstQuarter = null;
+        let lastQuarter = null;
+        let groupTotal = 0;
+        let usedTimer = false;
+        for (const entry of targets) {
+          const result = await sessionsApi.uploadWatch({
+            matchId: matchId || null,
+            analysis: entry.analysis,
+            shareWithTeam,
+          });
+          saved += 1;
+          usedTimer = usedTimer || Boolean(entry.analysis.rangeApplied);
+          if (firstQuarter === null) firstQuarter = result.firstQuarter;
+          lastQuarter = result.lastQuarter;
+          groupTotal = Math.max(groupTotal, Number(result.groupQuarterTotal) || 0);
+          if (targets.length > 1) target.textContent = `저장 중… (${saved}/${targets.length})`;
+        }
         // 기록에서 맞춘 쿼터 수가 그 경기의 값과 다르면 경기에도 저장한다(0017).
         // 추가 쿼터(예: 4 → 5)는 여기서 넣는 것이 기본 동선이다.
         const recordMatch = state.matches.find((row) => row.id === matchId) || null;
-        const quarters = analysis.quarters.length;
-        const usedTimer = Boolean(analysis.rangeApplied);
+        // 이 경기(또는 이 날 연습)에서 지금까지 쓴 마지막 쿼터 번호가 경기의 쿼터 수다.
+        const quarters = Math.max(
+          1,
+          groupTotal || targets.reduce((sum, entry) => sum + entry.analysis.quarters.length, 0),
+        );
+        const span =
+          firstQuarter === null
+            ? ''
+            : firstQuarter === lastQuarter
+              ? `${firstQuarter}쿼터`
+              : `${firstQuarter}~${lastQuarter}쿼터`;
         let synced = false;
         if (recordMatch && canManage() && Number(recordMatch.quarter_count) !== quarters) {
           try {
@@ -620,7 +655,9 @@ function openWatchUpload(ctx) {
           }
         }
         toast(
-          `${result.quarterCount}쿼터 기록을 저장했습니다.${synced ? ` 경기도 ${quarters}쿼터로 맞췄습니다.` : ''}`,
+          `${
+            saved > 1 ? `${saved}개 기록을 ${span}로 저장했습니다.` : `${span} 기록을 저장했습니다.`
+          }${synced ? ` 경기도 ${quarters}쿼터로 맞췄습니다.` : ''}`,
           { kind: 'ok', ms: 3600 },
         );
         sheet.close();
@@ -639,7 +676,11 @@ function openWatchUpload(ctx) {
           }
         }
       } catch (error) {
-        toast(error.message, { kind: 'error', ms: 4400 });
+        // 여러 개 중 일부는 이미 저장됐을 수 있다 — 그 사실을 함께 알린다.
+        toast(
+          saved > 0 ? `${saved}건은 저장했지만 나머지는 실패했습니다. ${error.message}` : error.message,
+          { kind: 'error', ms: 4400 },
+        );
         busy = false;
         target.disabled = false;
         target.textContent = '이 기록 저장하기';
@@ -647,47 +688,105 @@ function openWatchUpload(ctx) {
     },
   });
 
-  async function readFile(file) {
-    fileNameEl.textContent = file.name;
-    if (!/\.gpx$/i.test(file.name)) {
-      toast('확장자가 .gpx인 파일을 선택해 주세요.', { kind: 'error', ms: 3600 });
+  async function readFiles(list) {
+    const files = [...(list || [])];
+    if (!files.length) return;
+    // 타이머 시간표는 한 경기의 시작·종료 시각이다 — 여러 파일에 같이 적용하지 않는다.
+    const chosen = useTimer && files.length > 1 ? files.slice(0, 1) : files;
+    if (chosen.length !== files.length) {
+      toast('타이머 시간표를 쓰는 동안은 파일 하나씩 저장합니다.', { ms: 3600 });
     }
-    try {
-      gpxText = await file.text();
-      parse();
-    } catch {
-      gpxText = '';
-      preview.replaceChildren(h('p', { class: 'hint-box' }, '파일을 읽지 못했습니다. 다른 파일로 다시 시도해 주세요.'));
+    const loaded = [];
+    for (const file of chosen) {
+      if (!/\.gpx$/i.test(file.name)) {
+        toast(`${file.name}은 .gpx 파일이 아닙니다.`, { kind: 'error', ms: 3600 });
+        continue;
+      }
+      try {
+        loaded.push({ name: file.name, text: await file.text() });
+      } catch {
+        toast(`${file.name}을 읽지 못했습니다.`, { kind: 'error', ms: 3600 });
+      }
+    }
+    if (!loaded.length) return;
+    picks = loaded;
+    fileNameEl.textContent = picks.length > 1 ? `파일 ${picks.length}개` : picks[0].name;
+    parse();
+
+    const skipped = entries.filter((entry) => entry.analysis && entry.tooShort);
+    if (skipped.length === 1) {
+      toast(`${fmt.formatMeters(skipped[0].analysis.distanceM)} 기록은 100 m 미만이라 저장하지 않습니다.`, { ms: 4000 });
+    } else if (skipped.length > 1) {
+      toast(`100 m 미만 기록 ${skipped.length}개는 저장하지 않습니다.`, { ms: 4000 });
+    }
+    if (entries.some((entry) => entry.error)) {
+      toast('읽지 못한 GPX가 있습니다. 목록에서 확인해 주세요.', { kind: 'error', ms: 4000 });
     }
   }
 
+  /** 지금 고른 설정(쿼터 수·타이머 시간표·구장 4점)으로 한 파일을 분석한다. */
+  function analyzePick(text) {
+    return analyzeGpx(text, {
+      ...(useTimer && timerRows.length ? { quarterRanges: timerRows } : { quarterCount: quarterField.value }),
+      heatmap: { cols: HEATMAP_COLS, rows: HEATMAP_ROWS, corners: cornersForSelectedMatch() },
+    });
+  }
+
   function parse() {
-    try {
-      const options =
-        useTimer && timerRows.length ? { quarterRanges: timerRows } : { quarterCount: quarterField.value };
-      analysis = analyzeGpx(gpxText, {
-        ...options,
-        heatmap: { cols: HEATMAP_COLS, rows: HEATMAP_ROWS, corners: cornersForSelectedMatch() },
-      });
-      drawPreview();
-      drawSteps();
-      saveButton.disabled = !analysis || (analysis.rangeApplied && analysis.pointCount === 0);
-    } catch (error) {
-      analysis = null;
-      drawSteps();
-      saveButton.disabled = true;
+    entries = picks.map((pick) => {
+      try {
+        const result = analyzePick(pick.text);
+        return { name: pick.name, analysis: result, tooShort: isRecordTooShort(result.distanceM), error: null };
+      } catch (error) {
+        return { name: pick.name, analysis: null, tooShort: false, error };
+      }
+    });
+
+    const ready = savableEntries();
+    const anyReady = entries
+      .filter((entry) => entry.analysis)
+      .sort((a, b) => a.analysis.startedAt - b.analysis.startedAt);
+    analysis = ready[0]?.analysis || anyReady[0]?.analysis || null;
+    tooShort = Boolean(analysis) && isRecordTooShort(analysis.distanceM);
+    drawPreview();
+    drawSteps();
+    saveButton.disabled = !ready.length;
+    saveButton.textContent = ready.length > 1 ? `${ready.length}개 기록 저장하기` : '이 기록 저장하기';
+  }
+
+  /** 저장할 수 있는 기록만 시작 시각 순으로(100 m 미만·읽기 실패·기록 없는 시간표는 뺀다). */
+  function savableEntries() {
+    return entries
+      .filter(
+        (entry) =>
+          entry.analysis &&
+          !entry.tooShort &&
+          !(entry.analysis.rangeApplied && entry.analysis.pointCount === 0),
+      )
+      .sort((a, b) => a.analysis.startedAt - b.analysis.startedAt);
+  }
+
+  function drawPreview() {
+    const ready = entries
+      .filter((entry) => entry.analysis)
+      .sort((a, b) => a.analysis.startedAt - b.analysis.startedAt);
+    const failed = entries.filter((entry) => !entry.analysis);
+    if (ready.length > 1) {
+      mount(preview, multiPreview(ready, failed));
+      return;
+    }
+    if (!analysis) {
+      const firstError = failed[0]?.error;
       mount(
         preview,
         h(
           'p',
           { class: 'hint-box' },
-          error instanceof GpxError ? error.message : 'GPX를 분석하지 못했습니다. 파일을 확인해 주세요.',
+          firstError instanceof GpxError ? firstError.message : 'GPX를 분석하지 못했습니다. 파일을 확인해 주세요.',
         ),
       );
+      return;
     }
-  }
-
-  function drawPreview() {
     const from = new Date(analysis.startedAt);
     const to = new Date(analysis.endedAt);
     mount(
@@ -698,6 +797,13 @@ function openWatchUpload(ctx) {
         h('h3', { class: 'card-title' }, '분석 결과'),
         h('span', { class: 'section-note' }, `${analysis.quarters.length}쿼터`),
       ),
+      tooShort
+        ? h(
+            'p',
+            { class: 'hint-box is-warn' },
+            `${fmt.formatMeters(analysis.distanceM)}밖에 안 뛴 기록이라 저장하지 않습니다. ${MIN_RECORD_DISTANCE_M} m 이상 움직인 기록만 쿼터로 남깁니다.`,
+          )
+        : null,
       h(
         'div',
         { class: 'kpi-grid' },
@@ -771,6 +877,82 @@ function openWatchUpload(ctx) {
     );
   }
 
+  /** 여러 파일을 골랐을 때: 파일별 목록 + 합계 + 저장 순서 안내. */
+  function multiPreview(ready, failed) {
+    const savable = ready.filter((entry) => !entry.tooShort);
+    const totalDistance = savable.reduce((sum, entry) => sum + entry.analysis.distanceM, 0);
+    const totalSeconds = savable.reduce((sum, entry) => sum + entry.analysis.activeSeconds, 0);
+    const topSpeed = savable.reduce((top, entry) => Math.max(top, entry.analysis.topSpeedKmh), 0);
+    const row = (title, sub, right, tone) =>
+      h(
+        'div',
+        { class: 'session-row' },
+        h(
+          'div',
+          { class: 'session-main' },
+          h('div', { class: 'session-top' },
+            h('span', { class: 'session-title' }, title),
+            sub ? h('span', { class: 'session-date' }, sub) : null,
+          ),
+          h('div', { class: 'session-stats' },
+            h('span', null, right),
+            tone ? h('span', null, tone) : null,
+          ),
+        ),
+      );
+
+    mount(
+      preview,
+      h(
+        'div',
+        { class: 'stack' },
+        h(
+          'div',
+          { class: 'section-head' },
+          h('h3', { class: 'card-title' }, `고른 기록 ${ready.length + failed.length}개`),
+          h('span', { class: 'section-note' }, `저장 ${savable.length}개`),
+        ),
+        h(
+          'div',
+          { class: 'kpi-grid' },
+          statTile({ label: '저장할 거리', value: fmt.formatMeters(totalDistance), iconName: 'activity' }),
+          statTile({ label: '최고 속도', value: fmt.formatNumber(topSpeed, 1), unit: 'km/h', iconName: 'clock', tone: 'green' }),
+          statTile({ label: '활동 시간', value: fmt.formatDuration(totalSeconds), iconName: 'heart', tone: 'red' }),
+          statTile({ label: '저장할 기록', value: String(savable.length), unit: '개', iconName: 'check' }),
+        ),
+        h(
+          'div',
+          { class: 'list' },
+          ...ready.map((entry) =>
+            row(
+              fmt.formatDateTime(entry.analysis.startedAt),
+              fmt.formatClock(entry.analysis.startedAt),
+              fmt.formatMeters(entry.analysis.distanceM),
+              entry.tooShort ? '저장 안 함 · 100 m 미만' : `${entry.analysis.quarters.length}쿼터`,
+            ),
+          ),
+          ...failed.map((entry) => row(entry.name, null, '읽지 못함', '빼기')),
+        ),
+        h(
+          'p',
+          { class: 'field-hint' },
+          '저장하면 시작 시각 순서대로 쿼터 번호가 이어집니다(1, 2, 3…). 100 m 미만 기록은 건너뜁니다.',
+        ),
+        h(
+          'div',
+          { class: 'share-row' },
+          h(
+            'div',
+            { class: 'share-row-main' },
+            h('span', { class: 'share-title' }, '팀원에게 공유'),
+            h('span', { class: 'share-sub' }, '켜면 같은 경기의 팀원이 집계 지표를 봅니다. 기본은 비공개입니다.'),
+          ),
+          switchToggle({ checked: shareWithTeam, label: '팀 공유', onChange: (next) => (shareWithTeam = next) }),
+        ),
+      ),
+    );
+  }
+
   const fileDrop = h(
     'div',
     {
@@ -778,8 +960,8 @@ function openWatchUpload(ctx) {
       ondragover: (event) => event.preventDefault(),
       ondrop: (event) => {
         event.preventDefault();
-        const file = event.dataTransfer?.files?.[0];
-        if (file) void readFile(file);
+        const files = [...(event.dataTransfer?.files || [])];
+        if (files.length) void readFiles(files);
       },
     },
     icon('share', { size: 22 }),
@@ -804,7 +986,7 @@ function openWatchUpload(ctx) {
             { class: 'field' },
             h('span', { class: 'field-label' }, 'GPX 파일'),
             fileDrop,
-            h('span', { class: 'field-hint' }, '.gpx 파일만 올릴 수 있습니다. 파일은 브라우저에서만 읽고 원본은 서버에 보내지 않습니다.'),
+            h('span', { class: 'field-hint' }, '.gpx 파일을 여러 개 한 번에 고를 수 있습니다(경기 중 워치를 끊었다 켰다면 파일이 여러 개 나옵니다). 파일은 브라우저에서만 읽고 원본은 서버에 보내지 않습니다.'),
           ),
           matchField.el,
           quarterField.el,
@@ -1413,7 +1595,7 @@ async function build(root, ctx) {
                 'div',
                 { class: 'session-stats' },
                 h('span', null, fmt.formatMeters(sum.distance_m)),
-                h('span', null, `${sum.quarters}쿼터`),
+                h('span', null, fmt.formatQuarterSpan(quarters)),
                 sum.top_speed_kmh ? h('span', null, `${fmt.formatNumber(sum.top_speed_kmh, 1)} km/h`) : null,
                 sum.sprint_count ? h('span', null, `스프린트 ${fmt.formatNumber(sum.sprint_count)}`) : null,
               ),

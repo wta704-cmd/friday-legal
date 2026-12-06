@@ -49,3 +49,10 @@
   `js/api.js`(`quarter_stats.heatmap`·`grid_cols`·`grid_rows`·`flipped` 저장, `matches.pitch_id`),
   `js/views/records.js`(기록 탭 '피치 히트맵' 카드·세션 상세·업로드 미리보기), `refine.css`(`.heat-*`),
   셸 캐시 `jokbal-shell-v29`. DB는 0019(형식 고정 — 0001에 이미 있는 `quarter_stats.heatmap jsonb`).
+- 2026-12-06 쿼터 번호 자동 이어 붙이기 + 100 m 미만 기록 제외(web-0.6.4):
+  `js/lib/quarterNumbering.js` 추가(같은 경기·같은 날 기록을 시작 시각 순으로 세워 1, 2, 3… 쿼터를 잇는
+  순수 함수 + 테스트 11건), `js/api.js`(`sessions.uploadWatch`가 저장 시 번호 부여·100 m 미만 거부·실패 시
+  세션 정리), `js/views/records.js`(GPX 여러 개 한 번에 선택, 파일별 목록과 100 m 미만 제외 안내, 목록의
+  쿼터 표시를 '2쿼터'/'1~4쿼터'로), `js/lib/gpx.js`(`MIN_RECORD_DISTANCE_M=100`), `js/lib/format.js`
+  (`formatQuarterSpan`), 셸 캐시 `jokbal-shell-v30`. 단위 테스트 209건. DB 스키마 변경 없음
+  (실DB 정리는 2026-11-30 admin2 기록 7건 중 19 m 삭제 + 나머지 6건 1~6쿼터).
