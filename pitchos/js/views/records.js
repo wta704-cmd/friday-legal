@@ -924,7 +924,7 @@ function openWatchUpload(ctx) {
           ...ready.map((entry) =>
             row(
               fmt.formatDateTime(entry.analysis.startedAt),
-              fmt.formatClock(entry.analysis.startedAt),
+              null,
               fmt.formatMeters(entry.analysis.distanceM),
               entry.tooShort ? '저장 안 함 · 100 m 미만' : `${entry.analysis.quarters.length}쿼터`,
             ),
