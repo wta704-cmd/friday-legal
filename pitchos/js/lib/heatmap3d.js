@@ -260,7 +260,7 @@ export function buildTerrainQuads(field, camera) {
         depth: (a.depth + b.depth + c.depth + d.depth) / 4,
         intensity,
         height,
-        shade: 0.45 + 0.8 * Math.max(0, light) + 0.1 * Math.min(1, height / MAX_HEIGHT),
+        shade: 0.42 + 0.78 * Math.max(0, light) + 0.1 * Math.min(1, height / MAX_HEIGHT),
       });
     }
   }
@@ -343,7 +343,8 @@ export function terrainColor(intensity, shade = 1, alphaScale = 1) {
   }
   const span = Math.max(0.0001, to.at - from.at);
   const mix = clamp((value - from.at) / span, 0, 1);
-  const light = clamp(Number(shade) || 1, 0.45, 1.4);
+  // 너무 밝게 타지 않게 상한을 낮게 잡는다(노랑·주황이 흰색으로 날아가지 않게).
+  const light = clamp(Number(shade) || 1, 0.45, 1.1);
   const rgb = from.rgb.map((channel, index) => Math.round(clamp((channel + (to.rgb[index] - channel) * mix) * light, 0, 255)));
   const t = (value - HEAT_MIN_INTENSITY) / (1 - HEAT_MIN_INTENSITY);
   const alpha = clamp(t, 0, 1) ** 0.58 * 0.96 * clamp(alphaScale, 0, 1.5);
