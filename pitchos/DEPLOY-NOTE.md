@@ -56,3 +56,9 @@
   쿼터 표시를 '2쿼터'/'1~4쿼터'로), `js/lib/gpx.js`(`MIN_RECORD_DISTANCE_M=100`), `js/lib/format.js`
   (`formatQuarterSpan`), 셸 캐시 `jokbal-shell-v31`. 단위 테스트 209건. DB 스키마 변경 없음
   (실DB 정리는 2026-11-30 admin2 기록 7건 중 19 m 삭제 + 나머지 6건 1~6쿼터).
+- 2026-12-09 3D 입체 히트맵 + 2D/3D 토글(web-0.6.5, pitch-os#57):
+  `js/lib/heatmap3d.js` 추가(외부 3D 라이브러리 없이 Canvas 2D 직접 원근 투영 — yaw/tilt 핀홀 카메라,
+  28×18 밀도 → 꼭짓점 높이장, 칸별 법선 조명, 화가 알고리즘 정렬, 잔디·라인 원근 드로잉, 접지 그림자),
+  `js/views/records.js`(히트맵 카드 오른쪽 위 `2D / 3D` 토글 + 3D 초기화 버튼, 드래그 회전·두 번 탭 복귀,
+  선택은 `localStorage` `jokbal.heatmap.view`), `refine.css`(`.heat-view-*`·`.heat-canvas.is-3d`·`.heat-3d-hint`),
+  셸 캐시 `jokbal-shell-v32`, `APP_VERSION` web-0.6.5. DB 스키마 변경 없음. 단위 테스트 238건.

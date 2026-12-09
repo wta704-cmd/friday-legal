@@ -8,6 +8,7 @@ import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } fr
 import * as fmt from '../lib/format.js';
 import { analyzeGpx, GpxError, isRecordTooShort, MIN_RECORD_DISTANCE_M } from '../lib/gpx.js';
 import { HEATMAP_COLS, HEATMAP_ROWS, cornersFromPitch, gridFromStored, mergeGrids, renderHeatmap } from '../lib/heatmap.js';
+import { clampView, defaultView, renderHeatmap3D } from '../lib/heatmap3d.js';
 import {
   TARGET_PRESETS,
   formatClockSeconds,
@@ -70,6 +71,108 @@ function sessionSub(session) {
 
 const NO_HEATMAP_TEXT = '좌표 저장 전에 올린 기록이라 히트맵이 없습니다. GPX를 다시 올리면 표시됩니다.';
 
+// 2D/3D 선택은 기기별 취향이라 localStorage에 남긴다(실패해도 2D로 동작).
+const HEAT_VIEW_KEY = 'jokbal.heatmap.view';
+
+function readHeatView() {
+  try {
+    return window.localStorage.getItem(HEAT_VIEW_KEY) === '3d' ? '3d' : '2d';
+  } catch {
+    return '2d';
+  }
+}
+
+function saveHeatView(mode) {
+  try {
+    window.localStorage.setItem(HEAT_VIEW_KEY, mode === '3d' ? '3d' : '2d');
+  } catch {
+    /* 사파리 프라이빗 모드 등 — 저장 실패는 무시한다. */
+  }
+}
+
+/**
+ * 3D 히트맵의 드래그 회전과 더블탭 초기화. 2D일 때는 캔버스가 스크롤을 막지 않는다.
+ * @param {HTMLCanvasElement} canvas
+ * @param {{mode:string, yaw:number, tilt:number}} view
+ * @param {() => void} draw
+ */
+function wireHeatViewDrag(canvas, view, draw) {
+  let drag = null;
+  let lastTap = 0;
+  let frame = 0;
+
+  const schedule = () => {
+    if (typeof requestAnimationFrame !== 'function') {
+      draw();
+      return;
+    }
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      draw();
+    });
+  };
+
+  const reset = () => {
+    const base = defaultView();
+    view.yaw = base.yaw;
+    view.tilt = base.tilt;
+    draw();
+  };
+
+  canvas.addEventListener('pointerdown', (event) => {
+    if (view.mode !== '3d') return;
+    if (event.button !== undefined && event.button !== 0) return;
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, yaw: view.yaw, tilt: view.tilt, moved: false };
+    try {
+      canvas.setPointerCapture?.(event.pointerId);
+    } catch {
+      /* 캡처가 안 되어도 드래그는 동작한다. */
+    }
+  });
+
+  canvas.addEventListener('pointermove', (event) => {
+    if (view.mode !== '3d' || !drag || event.pointerId !== drag.id) return;
+    const dx = event.clientX - drag.x;
+    const dy = event.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true;
+    if (!drag.moved) return;
+    const next = clampView({ yaw: drag.yaw + dx * 0.42, tilt: drag.tilt - dy * 0.36 });
+    view.yaw = next.yaw;
+    view.tilt = next.tilt;
+    if (event.cancelable) event.preventDefault();
+    schedule();
+  });
+
+  const finish = () => {
+    if (!drag) return;
+    const moved = drag.moved;
+    drag = null;
+    if (view.mode !== '3d' || moved) return;
+    // 두 번 탭하면 기본 각도로. 한 번 탭은 아무것도 하지 않는다.
+    const now = Date.now();
+    if (now - lastTap < 320) {
+      lastTap = 0;
+      reset();
+    } else {
+      lastTap = now;
+    }
+  };
+
+  canvas.addEventListener('pointerup', finish);
+  canvas.addEventListener('pointercancel', () => {
+    drag = null;
+  });
+  canvas.addEventListener('lostpointercapture', () => {
+    drag = null;
+  });
+  canvas.addEventListener('dblclick', () => {
+    if (view.mode === '3d') reset();
+  });
+
+  return reset;
+}
+
 /** 쿼터 행(DB jsonb 또는 분석 결과의 그리드 객체) → 그리드. 없으면 null. */
 function gridOfRow(row) {
   if (!row) return null;
@@ -118,13 +221,81 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
   const canvas = h('canvas', { class: 'heat-canvas', role: 'img', 'aria-label': '피치 히트맵' });
   const caption = h('p', { class: 'heat-caption' });
   const chipRow = h('div', { class: 'chip-row heat-chips' });
+  const view = { mode: readHeatView(), ...defaultView() };
   let drawnWidth = 0;
+  let resetView = () => {};
+
+  const viewButtons = [
+    { mode: '2d', label: '2D' },
+    { mode: '3d', label: '3D' },
+  ].map(({ mode, label }) =>
+    h(
+      'button',
+      {
+        class: 'heat-view-btn',
+        type: 'button',
+        'aria-pressed': 'false',
+        dataset: { mode },
+        onclick: () => setMode(mode),
+      },
+      label,
+    ),
+  );
+
+  const resetBtn = h(
+    'button',
+    {
+      class: 'heat-view-reset',
+      type: 'button',
+      'aria-label': '3D 히트맵 각도 초기화',
+      title: '각도 초기화',
+      hidden: true,
+      onclick: () => resetView(),
+    },
+    icon('refresh', { size: 15 }),
+  );
+
+  const viewToggle = h(
+    'div',
+    { class: 'heat-view-toggle', role: 'group', 'aria-label': '히트맵 보기 방식' },
+    ...viewButtons,
+  );
+  const dragHint = h(
+    'p',
+    { class: 'heat-3d-hint', hidden: true },
+    '드래그해 각도를 돌려보세요 · 두 번 탭하면 처음 시점',
+  );
+
+  function syncMode() {
+    const is3d = view.mode === '3d';
+    for (const button of viewButtons) {
+      const active = button.dataset.mode === view.mode;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', active ? 'true' : 'false');
+    }
+    canvas.classList.toggle('is-3d', is3d);
+    resetBtn.hidden = !is3d;
+    dragHint.hidden = !is3d;
+  }
+
+  function setMode(mode) {
+    if (view.mode === mode) return;
+    view.mode = mode === '3d' ? '3d' : '2d';
+    saveHeatView(view.mode);
+    syncMode();
+    draw();
+  }
 
   function draw() {
     const grid = grids.get(current) || overall;
     const width = Math.round(canvas.parentElement?.clientWidth || canvas.clientWidth || 320);
     drawnWidth = width;
-    renderHeatmap(canvas, grid, { width, label: labels.get(current) || '' });
+    const label = labels.get(current) || '';
+    if (view.mode === '3d') {
+      renderHeatmap3D(canvas, grid, { width, label, view });
+    } else {
+      renderHeatmap(canvas, grid, { width, label });
+    }
     const sourceLabel = grid.source === 'calibrated' ? '구장 4점 보정' : '자동 정렬';
     const units =
       grid.pointCount > 0
@@ -152,12 +323,15 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
     'div',
     { class: 'heat-block' },
     grids.size > 1 ? chipRow : null,
-    h('div', { class: 'heat-canvas-wrap' }, canvas),
+    h('div', { class: 'heat-canvas-wrap' }, canvas, viewToggle, resetBtn),
     heatColorBar(),
     caption,
+    dragHint,
     note ? h('p', { class: 'hint-box' }, note) : null,
   );
 
+  resetView = wireHeatViewDrag(canvas, view, draw);
+  syncMode();
   drawChips();
   draw();
   // 시트가 열린 직후에는 폭이 0일 수 있어 한 프레임 뒤 한 번 더 그린다.
@@ -316,7 +490,7 @@ function openSessionSheet(session, quarters, onChange) {
             null,
             heatmapPanel({
               quarters,
-              note: '많이 머문 자리일수록 빨갛게 진해집니다. 왼쪽 위 숫자는 쿼터입니다.',
+              note: '많이 머문 자리일수록 빨갛게 진해집니다. 3D로 바꾸면 높이로도 비교할 수 있어요.',
             }),
           ),
           h(

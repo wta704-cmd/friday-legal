@@ -4453,3 +4453,93 @@ summary,
 .heat-preview {
   padding: 14px;
 }
+
+/* 2D / 3D 보기 토글 — 캔버스 위에 떠 있는 작은 알약. 사진·지도 앱의 층 선택과 같은 자리다. */
+
+.heat-view-toggle {
+  position: absolute;
+  top: 9px;
+  right: 9px;
+  z-index: 3;
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(5, 24, 14, 0.58);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24);
+}
+
+.heat-view-btn {
+  min-width: 40px;
+  height: 26px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.7);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.18s var(--ease), color 0.18s var(--ease), transform 0.12s var(--ease);
+}
+
+.heat-view-btn.is-active {
+  background: #22c55e;
+  color: #05230f;
+  box-shadow: 0 2px 6px rgba(2, 20, 10, 0.35);
+}
+
+.heat-view-btn:active {
+  transform: scale(0.95);
+}
+
+.heat-view-reset {
+  position: absolute;
+  top: 43px;
+  right: 9px;
+  z-index: 3;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 999px;
+  background: rgba(5, 24, 14, 0.58);
+  color: rgba(255, 255, 255, 0.86);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.heat-view-reset[hidden] {
+  display: none;
+}
+
+.heat-canvas.is-3d {
+  touch-action: none;
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.heat-canvas.is-3d:active {
+  cursor: grabbing;
+}
+
+.heat-3d-hint {
+  margin: -2px 0 0;
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.heat-3d-hint[hidden] {
+  display: none;
+}
