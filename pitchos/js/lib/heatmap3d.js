@@ -260,6 +260,7 @@ export function buildTerrainQuads(field, camera) {
         depth: (a.depth + b.depth + c.depth + d.depth) / 4,
         intensity,
         height,
+        slope: Math.hypot(dhdx, dhdz),
         shade: 0.42 + 0.78 * Math.max(0, light) + 0.1 * Math.min(1, height / MAX_HEIGHT),
       });
     }
@@ -346,8 +347,9 @@ export function terrainColor(intensity, shade = 1, alphaScale = 1) {
   // 너무 밝게 타지 않게 상한을 낮게 잡는다(노랑·주황이 흰색으로 날아가지 않게).
   const light = clamp(Number(shade) || 1, 0.45, 1.1);
   const rgb = from.rgb.map((channel, index) => Math.round(clamp((channel + (to.rgb[index] - channel) * mix) * light, 0, 255)));
-  const t = (value - HEAT_MIN_INTENSITY) / (1 - HEAT_MIN_INTENSITY);
-  const alpha = clamp(t, 0, 1) ** 0.58 * 0.96 * clamp(alphaScale, 0, 1.5);
+  const t = clamp((value - HEAT_MIN_INTENSITY) / (1 - HEAT_MIN_INTENSITY), 0, 1);
+  // 바닥(옅은 곳)도 완전히 투명하지는 않게 해 언덕 덩어리가 단단해 보이게 한다.
+  const alpha = (0.42 + 0.58 * t ** 0.7) * clamp(alphaScale, 0, 1.5);
   return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${clamp(alpha, 0, 1).toFixed(3)})`;
 }
 
@@ -567,10 +569,12 @@ function drawTerrain(ctx, camera, field) {
     // 먼 칸은 공기 원근으로 조금 어둡게.
     const depth = clamp(1 - (quad.depth - 40) / 90, 0.8, 1);
     const shade = quad.shade * depth;
+    // 언덕의 옆면(경사가 큰 면)은 더 불투명하게 — 반투명 면이 겹쳐 탁해 보이지 않게.
+    const alphaScale = clamp(0.72 + 0.28 * Math.min(1, (quad.slope || 0) / 1.2), 0.72, 1);
     ctx.beginPath();
     tracePolygon(ctx, quad.points);
     ctx.closePath();
-    ctx.fillStyle = terrainColor(quad.intensity, shade);
+    ctx.fillStyle = terrainColor(quad.intensity, shade, alphaScale);
     ctx.fill();
   }
   // 3) 높이 등고선 결: 아주 옅게 겹쳐 언덕의 결을 남긴다.
