@@ -62,3 +62,10 @@
   `js/views/records.js`(히트맵 카드 오른쪽 위 `2D / 3D` 토글 + 3D 초기화 버튼, 드래그 회전·두 번 탭 복귀,
   선택은 `localStorage` `jokbal.heatmap.view`), `refine.css`(`.heat-view-*`·`.heat-canvas.is-3d`·`.heat-3d-hint`),
   셸 캐시 `jokbal-shell-v32`, `APP_VERSION` web-0.6.5. DB 스키마 변경 없음. 단위 테스트 238건.
+- 2026-12-11 P0~P2 UI/UX 리디자인(web-0.7.0, pitch-os#61): 주 CTA `#15A34A`·눌림 `#0E8A3D`
+  (`#22C55E`는 데이터 전용), 그라디언트·그린 글로우 제거(평면 1겹 면), 본문 500, 탭 라벨 11.5px,
+  좌우 20px, 단색 바탕 `#F2F4F6`, 모서리 8/12/16/24. 기록 탭 쿼터 비교 칩 1Q~6Q + 전체 쿼터 막대,
+  2D 히트맵 가로 밝은 피치(칩·2D/3D는 필드 밖), 이동 인사이트 한 줄, 2×2 수치,
+  `js/lib/heatcard.js`(공유 카드 1080×1350 PNG) 추가, 경기 상세 그린 요약 카드 + 전술판 기본 노출,
+  마이 중복 버튼 정리·프로젝트 ID 노출 제거, 세션 행 공유 스위치 제거. 셸 캐시 `jokbal-shell-v33`,
+  `shared-spec/design-tokens.json`(pitch-os) v4 동기화.

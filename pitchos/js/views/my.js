@@ -2,7 +2,7 @@
 
 import { auth, account, support, profiles, currentUser } from '../api.js';
 import { state, loadProfile, reset } from '../store.js';
-import { APP_VERSION, SUPABASE_URL, SESSION_KEY } from '../config.js';
+import { APP_VERSION, SESSION_KEY } from '../config.js';
 import * as fmt from '../lib/format.js';
 import {
   h,
@@ -22,7 +22,6 @@ import {
 } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 import { openAvatarSheet } from './avatarSheet.js';
-import { presetMeta, presetOf, hasPhoto } from '../lib/avatar.js';
 
 // ---------------------------------------------------------------------------
 // Q&A (offline, same 15 answers as the native help screen)
@@ -478,18 +477,16 @@ async function build(root, ctx) {
           ),
         ),
       ),
-      button(`프로필 사진 · ${hasPhoto(profile) ? '내 사진' : presetMeta(presetOf(profile)).label}`, {
-        block: true,
-        kind: 'ghost',
-        iconName: 'user',
-        onClick: () => openAvatarSheet({ onSaved: () => ctx.render() }),
-      }),
-      button('프로필 수정', {
-        block: true,
-        kind: 'ghost',
-        iconName: 'edit',
-        onClick: () => openProfileEdit(ctx),
-      }),
+      h(
+        'div',
+        { class: 'profile-actions' },
+        button('프로필 수정', {
+          block: true,
+          kind: 'primary',
+          iconName: 'edit',
+          onClick: () => openProfileEdit(ctx),
+        }),
+      ),
     ),
   );
 
@@ -573,7 +570,7 @@ async function build(root, ctx) {
       list([
         { iconName: 'ball', title: '앱', value: `JOKBAL.L · ${APP_VERSION}` },
         { iconName: 'share', title: '홈 화면에 추가', sub: 'Safari 공유 → 홈 화면에 추가', onClick: openInstallGuide },
-        { iconName: 'shield', title: '서버', sub: 'Supabase', value: SUPABASE_URL.replace('https://', '').split('.')[0] },
+        { iconName: 'shield', title: '서버', value: 'Supabase' },
       ]),
     ),
   );

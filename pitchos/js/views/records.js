@@ -8,6 +8,7 @@ import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } fr
 import * as fmt from '../lib/format.js';
 import { analyzeGpx, GpxError, isRecordTooShort, MIN_RECORD_DISTANCE_M } from '../lib/gpx.js';
 import { HEATMAP_COLS, HEATMAP_ROWS, cornersFromPitch, gridFromStored, mergeGrids, renderHeatmap } from '../lib/heatmap.js';
+import { heatInsightText, renderHeatShareCard, shareCardFileName, shareHeatCard } from '../lib/heatcard.js';
 import { clampView, defaultView, renderHeatmap3D } from '../lib/heatmap3d.js';
 import {
   TARGET_PRESETS,
@@ -52,6 +53,13 @@ function quartersBySession(rows) {
 function matchTitle(matchId) {
   if (!matchId) return '개인 연습';
   return state.matches.find((match) => match.id === matchId)?.title || '경기 기록';
+}
+
+/** KST 기준 날짜 키(YYYY-MM-DD) — 같은 날 올린 세션을 한 묶음으로 본다. */
+function kstDayKey(value) {
+  const parts = fmt.kstParts ? fmt.kstParts(new Date(value)) : null;
+  if (parts) return `${parts.year}-${parts.month}-${parts.day}`;
+  return new Date(value).toISOString().slice(0, 10);
 }
 
 function sessionSub(session) {
@@ -196,31 +204,38 @@ function heatColorBar() {
  * @param {{quarters: Array, emptyText?: string, note?: string}} input
  * quarters의 각 행은 `heatmap`(jsonb) 또는 `grid`를 가진다. 휴식 쿼터는 빼고 그린다.
  */
-function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
+/**
+ * 히트맵 카드: 칩·2D/3D는 피치 **위**(캔버스 밖)에 두고, 필드 위에는 아무 UI도 얹지 않는다.
+ * 필드 아래에 한 줄 인사이트 + 2×2 수치 + 공유 카드 버튼.
+ * @param {{quarters: Array, emptyText?: string, initial?: string, onSelect?: (key:string)=>void, share?: {title:string, subtitle:string}}} input
+ * `el.setSelection(key)`로 바깥(쿼터 비교 칩)에서도 같은 선택을 옮길 수 있다.
+ */
+function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, initial = 'all', onSelect = null, share = null }) {
   const rows = (quarters || [])
-    .filter((row) => row && !row.is_rest)
-    .map((row) => ({ quarter: Number(row.quarter) || 0, grid: gridOfRow(row) }))
-    .filter((row) => row.grid);
+    .filter((row) => row && !row.is_rest && gridOfRow(row))
+    .map((row) => ({ quarter: Number(row.quarter) || 0, grid: gridOfRow(row), row }));
   const overall = mergeGrids(rows.map((row) => row.grid));
 
   if (!overall) {
     return h(
       'div',
       { class: 'heat-empty' },
-      h('span', { class: 'heat-empty-title' }, '히트맵 없음'),
+      h('span', { class: 'heat-empty-title' }, '히트맵이 아직 없어요'),
       h('p', null, emptyText),
     );
   }
 
   const grids = new Map();
   grids.set('all', overall);
-  for (const row of rows) grids.set(String(row.quarter), row.grid);
-  const labels = new Map([[`all`, '전체'], ...rows.map((row) => [String(row.quarter), `${row.quarter}Q`])]);
-  let current = 'all';
+  for (const row of rows) if (!grids.has(String(row.quarter))) grids.set(String(row.quarter), row.grid);
+  const labels = new Map([['all', '전체'], ...rows.map((row) => [String(row.quarter), `${row.quarter}Q`])]);
+  let current = grids.has(initial) ? initial : 'all';
 
   const canvas = h('canvas', { class: 'heat-canvas', role: 'img', 'aria-label': '피치 히트맵' });
   const caption = h('p', { class: 'heat-caption' });
   const chipRow = h('div', { class: 'chip-row heat-chips' });
+  const insightEl = h('p', { class: 'heat-insight' });
+  const statsEl = h('div', { class: 'kpi-grid heat-stats' });
   const view = { mode: readHeatView(), ...defaultView() };
   let drawnWidth = 0;
   let resetView = () => {};
@@ -294,14 +309,39 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
     if (view.mode === '3d') {
       renderHeatmap3D(canvas, grid, { width, label, view });
     } else {
-      renderHeatmap(canvas, grid, { width, label });
+      // 2D의 쿼터 표시는 피치 위 칩이 맡는다 — 필드 위에 글자를 얹지 않는다.
+      renderHeatmap(canvas, grid, { width });
     }
     const sourceLabel = grid.source === 'calibrated' ? '구장 4점 보정' : '자동 정렬';
     const units =
       grid.pointCount > 0
         ? `${fmt.formatNumber(grid.pointCount)}개 좌표`
         : '저장된 좌표 밀도';
-    caption.textContent = `${sourceLabel} · ${units}`;
+    caption.textContent =
+      view.mode === '3d' ? `${sourceLabel} · ${units}` : `${sourceLabel} · ${units} · 왼쪽이 우리 골대`;
+  }
+
+  function statsFor(key) {
+    if (key === 'all') return fmt.sumQuarters(rows.map((row) => row.row));
+    const entry = rows.find((row) => String(row.quarter) === String(key));
+    return fmt.sumQuarters(entry ? [entry.row] : []);
+  }
+
+  function paintStats() {
+    const totals = statsFor(current);
+    mount(
+      statsEl,
+      statTile({ label: '이동 거리', value: fmt.formatMeters(totals.distance_m), iconName: 'activity' }),
+      statTile({ label: '활동 시간', value: fmt.formatDuration(totals.active_seconds), iconName: 'heart', tone: 'red' }),
+      statTile({ label: '최고 속도', value: fmt.formatNumber(totals.top_speed_kmh, 1), unit: 'km/h', iconName: 'clock', tone: 'green' }),
+      statTile({ label: '스프린트', value: fmt.formatNumber(totals.sprint_count), unit: '회', iconName: 'trophy', tone: 'amber' }),
+    );
+  }
+
+  function paintInsight() {
+    const text = heatInsightText(grids.get(current) || overall);
+    insightEl.hidden = !text;
+    insightEl.replaceChildren(icon('sparkles', { size: 15 }), h('span', null, text));
   }
 
   function drawChips() {
@@ -309,38 +349,81 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, note = null }) {
       ...[...grids.keys()].map((key) =>
         chip(labels.get(key) || key, {
           active: key === current,
-          onClick: () => {
-            current = key;
-            drawChips();
-            draw();
-          },
+          onClick: () => select(key),
         }),
       ),
     );
   }
 
+  function select(key) {
+    current = grids.has(key) ? key : 'all';
+    drawChips();
+    draw();
+    paintStats();
+    paintInsight();
+    onSelect?.(current);
+  }
+
+  const shareBtn = share
+    ? button('히트맵 카드로 공유', {
+        kind: 'ghost',
+        block: true,
+        iconName: 'share',
+        onClick: async (event) => {
+          const target = event.currentTarget;
+          target.disabled = true;
+          try {
+            const card = document.createElement('canvas');
+            const totals = statsFor(current);
+            const drawn = renderHeatShareCard(card, {
+              grid: grids.get(current) || overall,
+              title: share.title,
+              subtitle: share.subtitle,
+              label: labels.get(current) || '',
+              insight: heatInsightText(grids.get(current) || overall),
+              stats: [
+                { label: '이동 거리', value: fmt.formatMeters(totals.distance_m) },
+                { label: '활동 시간', value: fmt.formatDuration(totals.active_seconds) },
+                { label: '최고 속도', value: fmt.formatNumber(totals.top_speed_kmh, 1), unit: 'km/h' },
+                { label: '스프린트', value: fmt.formatNumber(totals.sprint_count), unit: '회' },
+              ],
+            });
+            if (!drawn) {
+              toast('공유 카드를 만들 기록이 없습니다.', { kind: 'error' });
+              return;
+            }
+            const filename = shareCardFileName({ title: share.title, date: share.subtitle });
+            const result = await shareHeatCard(card, filename);
+            if (result.downloaded) toast('히트맵 카드를 저장했습니다.', { kind: 'ok' });
+          } catch (error) {
+            toast(error.message, { kind: 'error', ms: 4200 });
+          } finally {
+            target.disabled = false;
+          }
+        },
+      })
+    : null;
+
   const el = h(
     'div',
     { class: 'heat-block' },
-    grids.size > 1 ? chipRow : null,
-    h('div', { class: 'heat-canvas-wrap' }, canvas, viewToggle, resetBtn),
-    heatColorBar(),
+    h('div', { class: 'heat-toolbar' }, chipRow, viewToggle),
+    h('div', { class: 'heat-canvas-wrap' }, canvas, resetBtn),
+    h('div', { class: 'heat-legend' }, heatColorBar()),
     caption,
+    insightEl,
     dragHint,
-    note ? h('p', { class: 'hint-box' }, note) : null,
+    statsEl,
+    shareBtn,
   );
+  el.setSelection = (key) => select(String(key));
 
   resetView = wireHeatViewDrag(canvas, view, draw);
   syncMode();
   drawChips();
   draw();
-  // 시트가 열린 직후에는 폭이 0일 수 있어 한 프레임 뒤 한 번 더 그린다.
-  if (typeof requestAnimationFrame === 'function') {
-    requestAnimationFrame(() => {
-      const width = Math.round(canvas.parentElement?.clientWidth || 0);
-      if (width && Math.abs(width - drawnWidth) >= 2) draw();
-    });
-  }
+  paintStats();
+  paintInsight();
   // 폭이 바뀔 때(회전·창 크기 변경)만 다시 그린다. ResizeObserver는 캔버스의
   // intrinsic 높이 변경까지 알려 와 "undelivered notifications" 경고를 만들기 때문에
   // 창 resize 이벤트를 쓰고, 카드가 화면에서 빠지면 스스로 listener를 뗀다.
@@ -490,7 +573,10 @@ function openSessionSheet(session, quarters, onChange) {
             null,
             heatmapPanel({
               quarters,
-              note: '많이 머문 자리일수록 빨갛게 진해집니다. 3D로 바꾸면 높이로도 비교할 수 있어요.',
+              share: {
+                title: matchTitle(session.match_id),
+                subtitle: fmt.formatDateTime(session.started_at),
+              },
             }),
           ),
           h(
@@ -1000,9 +1086,10 @@ function openWatchUpload(ctx) {
         h('div', { class: 'section-head' }, h('h3', { class: 'card-title' }, '피치 히트맵 미리보기')),
         heatmapPanel({
           quarters: analysis.quarters,
-          note: analysis.heatmap?.source === 'calibrated'
-            ? '이 경기의 구장 4점으로 보정했습니다. 상대 골대가 위입니다.'
-            : '구장 4점이 없어 기록의 주축에 맞춰 자동으로 세웠습니다. 상대 골대가 위입니다.',
+          share: {
+            title: '워치 기록',
+            subtitle: fmt.formatDateTime(from),
+          },
         }),
       ),
       h(
@@ -1385,7 +1472,7 @@ function quarterTimerSection(ctx) {
         h(
           'p',
           { class: 'qt-note' },
-          '경기 중 폰에서 쿼터 시작·종료만 눌러 두세요. 워치 GPX를 올릴 때 이 시간표로 정확히 나눠 저장됩니다. 오른쪽 위 [휘슬 테스트]로 소리를 미리 확인할 수 있습니다.',
+          '경기 중 쿼터 시작·종료만 눌러 두면, 워치 기록을 올릴 때 이 시간표로 나눠 저장해요.',
         ),
       );
       return;
@@ -1640,38 +1727,94 @@ async function build(root, ctx) {
     ),
   );
 
-  // 쿼터별 비교: 최근 세션을 기본으로, 다른 세션은 칩으로 전환.
-  let selectedSession = sessions[0];
+  // 쿼터별 비교: 한 세션이 쿼터 하나인 경우(워치 GPX를 쿼터마다 올림)가 흔하다.
+  // 그래서 칩은 세션 날짜가 아니라 1Q~6Q로 붙이고, 차트에는 최근 경기의 모든
+  // 쿼터를 세운다. 칩을 고르면 그 쿼터의 히트맵·수치·공유 설정이 따라 바뀐다.
+  const focusMatchId = sessions[0].match_id || null;
+  const focusSessions = sessions.filter((session) =>
+    focusMatchId
+      ? session.match_id === focusMatchId
+      : kstDayKey(session.started_at) === kstDayKey(sessions[0].started_at),
+  );
+  const focusRows = [];
+  for (const session of focusSessions) {
+    for (const row of bySession.get(session.id) || []) focusRows.push({ session, row });
+  }
+  focusRows.sort((a, b) => Number(a.row.quarter) - Number(b.row.quarter));
+
+  // 같은 쿼터 번호가 두 번 올라왔으면 가장 최근 세션 것을 쓴다.
+  const quarterEntries = [];
+  const seenQuarters = new Set();
+  for (const entry of focusRows) {
+    const key = String(entry.row.quarter);
+    if (seenQuarters.has(key)) continue;
+    seenQuarters.add(key);
+    quarterEntries.push(entry);
+  }
+
+  const latestEntry = quarterEntries[quarterEntries.length - 1] || null;
+  let selectedQuarter = latestEntry ? String(latestEntry.row.quarter) : 'all';
+
   const sessionChips = h('div', { class: 'chip-row' });
   const chartHolder = h('div', { class: 'stack' });
   const shareHolder = h('div');
   const heatHolder = h('div');
 
-  function drawChart() {
-    const quarters = bySession.get(selectedSession.id) || [];
+  const heat = heatmapPanel({
+    quarters: focusRows.map((entry) => entry.row),
+    initial: selectedQuarter,
+    share: {
+      title: matchTitle(sessions[0].match_id),
+      subtitle: fmt.formatDateTime(sessions[0].started_at),
+    },
+    onSelect: (key) => {
+      selectedQuarter = key;
+      paintChart();
+      paintShare();
+    },
+  });
+  mount(heatHolder, heat);
+
+  function entryFor(key) {
+    return quarterEntries.find((entry) => String(entry.row.quarter) === String(key)) || latestEntry;
+  }
+
+  function paintChart() {
     sessionChips.replaceChildren(
-      ...sessions.slice(0, 6).map((session) =>
-        chip(fmt.formatMonthDay(session.started_at), {
-          active: session.id === selectedSession.id,
+      ...quarterEntries.map((entry) => {
+        const row = entry.row;
+        const key = String(row.quarter);
+        return chip(row.is_rest ? `${row.quarter}Q 휴식` : `${row.quarter}Q`, {
+          active: key === String(selectedQuarter),
           onClick: () => {
-            selectedSession = session;
-            drawChart();
+            selectedQuarter = key;
+            heat.setSelection?.(key);
+            paintChart();
+            paintShare();
           },
-        }),
-      ),
+        });
+      }),
     );
     mount(
       chartHolder,
       barChart(
-        quarters.map((row) => ({
-          label: `${row.quarter}Q`,
-          value: row.is_rest ? 0 : Number(row.distance_m) || 0,
-          display: row.is_rest ? '휴식' : fmt.formatMeters(row.distance_m),
-          rest: row.is_rest,
-        })),
-        { emptyLabel: '이 경기의 쿼터 기록이 없습니다.' },
+        quarterEntries.map((entry) => {
+          const row = entry.row;
+          return {
+            label: `${row.quarter}Q`,
+            value: row.is_rest ? 0 : Number(row.distance_m) || 0,
+            display: row.is_rest ? '휴식' : fmt.formatMeters(row.distance_m),
+            rest: row.is_rest,
+            active: String(row.quarter) === String(selectedQuarter),
+          };
+        }),
+        { emptyLabel: '이 경기의 쿼터 기록이 아직 없습니다.' },
       ),
     );
+  }
+
+  function paintShare() {
+    const session = entryFor(selectedQuarter)?.session || sessions[0];
     mount(
       shareHolder,
       h(
@@ -1681,40 +1824,34 @@ async function build(root, ctx) {
           'div',
           { class: 'share-row-main' },
           h('span', { class: 'share-title' }, '팀원에게 공유'),
-          h('span', { class: 'share-sub' }, '켜면 같은 경기의 팀원이 집계 지표를 볼 수 있습니다. 기본은 비공개입니다.'),
+          h('span', { class: 'share-sub' }, '켜면 같은 경기의 팀원이 집계 지표를 볼 수 있어요. 기본은 비공개예요.'),
         ),
         switchToggle({
-          checked: Boolean(selectedSession.share_with_team),
+          checked: Boolean(session.share_with_team),
           label: '팀 공유',
           onChange: async (next) => {
             try {
-              await sessionsApi.setShare(selectedSession.id, next);
-              selectedSession.share_with_team = next;
+              await sessionsApi.setShare(session.id, next);
+              session.share_with_team = next;
               toast(next ? '팀원에게 공유합니다.' : '공유를 껐습니다.', { kind: 'ok' });
             } catch (error) {
               toast(error.message, { kind: 'error', ms: 4000 });
-              drawChart();
+              paintShare();
             }
           },
         }),
       ),
     );
-    mount(heatHolder, heatmapPanel({ quarters }));
   }
-  drawChart();
+
+  paintChart();
+  paintShare();
 
   content.appendChild(
     section(
       '쿼터별 비교',
-      h('span', { class: 'section-note' }, fmt.formatMonthDay(selectedSession.started_at)),
-      h(
-        'div',
-        { class: 'card' },
-        sessionChips,
-        chartHolder,
-        h('p', { class: 'hint-box' }, '쿼터별 이동 거리입니다. 휴식 쿼터는 빗금으로 표시됩니다.'),
-        shareHolder,
-      ),
+      h('span', { class: 'section-note' }, fmt.formatMonthDay(sessions[0].started_at)),
+      h('div', { class: 'card' }, sessionChips, chartHolder, shareHolder),
     ),
   );
 
@@ -1722,16 +1859,7 @@ async function build(root, ctx) {
     section(
       '피치 히트맵',
       h('span', { class: 'section-note' }, '어디서 뛰었나'),
-      h(
-        'div',
-        { class: 'card' },
-        heatHolder,
-        h(
-          'p',
-          { class: 'hint-box' },
-          '많이 머문 자리일수록 빨갛게 진해집니다. 구장 4점을 보정한 팀은 그 방향으로, 아니면 기록의 주축에 맞춰 자동 정렬합니다.',
-        ),
-      ),
+      h('div', { class: 'card heat-card' }, heatHolder),
     ),
   );
 
@@ -1745,6 +1873,8 @@ async function build(root, ctx) {
         ...sessions.map((session) => {
           const quarters = bySession.get(session.id) || [];
           const sum = fmt.sumQuarters(quarters);
+          const quarterLabel =
+            quarters.length === 1 ? `${quarters[0].is_rest ? `${quarters[0].quarter}Q 휴식` : `${quarters[0].quarter}Q`}` : fmt.formatQuarterSpan(quarters);
           return h(
             'div',
             { class: 'session-row' },
@@ -1758,7 +1888,7 @@ async function build(root, ctx) {
               h(
                 'div',
                 { class: 'session-top' },
-                h('span', { class: 'session-title' }, matchTitle(session.match_id)),
+                h('span', { class: 'session-title' }, matchTitle(session.match_id), h('span', { class: 'session-quarter' }, quarterLabel)),
                 h('span', { class: 'session-date' }, fmt.formatMonthDay(session.started_at)),
               ),
               h('div', { class: 'session-meta' }, sessionSub(session)),
@@ -1766,25 +1896,13 @@ async function build(root, ctx) {
                 'div',
                 { class: 'session-stats' },
                 h('span', null, fmt.formatMeters(sum.distance_m)),
-                h('span', null, fmt.formatQuarterSpan(quarters)),
+                h('span', null, fmt.formatDuration(sum.active_seconds)),
                 sum.top_speed_kmh ? h('span', null, `${fmt.formatNumber(sum.top_speed_kmh, 1)} km/h`) : null,
                 sum.sprint_count ? h('span', null, `스프린트 ${fmt.formatNumber(sum.sprint_count)}`) : null,
               ),
             ),
-            switchToggle({
-              checked: session.share_with_team,
-              label: '팀 공유',
-              onChange: async (next) => {
-                try {
-                  await sessionsApi.setShare(session.id, next);
-                  session.share_with_team = next;
-                  toast(next ? '팀원에게 공유합니다.' : '공유를 껐습니다.', { kind: 'ok' });
-                } catch (error) {
-                  toast(error.message, { kind: 'error', ms: 4000 });
-                  ctx.render();
-                }
-              },
-            }),
+            session.share_with_team ? badge('팀 공유', 'primary') : null,
+            icon('chevron', { size: 16, className: 'chev' }),
           );
         }),
       ),

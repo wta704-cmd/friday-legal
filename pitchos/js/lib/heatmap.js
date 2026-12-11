@@ -474,11 +474,13 @@ export function sampleGrid(grid, row, col) {
   return (top * (1 - fr) + bottom * fr) / 100;
 }
 
+/* 밝은 잔디 위에서도 단계가 읽히도록 초록 → 라임 → 노랑 → 주황 → 빨강.
+ * 파랑은 뺐다(어두운·밝은 잔디 모두에서 저역이 묻혔다). */
 const HEAT_STOPS = [
-  { at: 0.0, rgb: [37, 99, 235] }, // 파랑
-  { at: 0.28, rgb: [34, 197, 94] }, // 초록
-  { at: 0.52, rgb: [250, 204, 21] }, // 노랑
-  { at: 0.74, rgb: [249, 115, 22] }, // 주황
+  { at: 0.0, rgb: [21, 163, 74] }, // 진초록
+  { at: 0.24, rgb: [101, 196, 92] }, // 라임
+  { at: 0.48, rgb: [250, 204, 21] }, // 노랑
+  { at: 0.72, rgb: [249, 115, 22] }, // 주황
   { at: 1.0, rgb: [239, 68, 68] }, // 빨강
 ];
 
@@ -508,7 +510,7 @@ export function heatColor(intensity, alphaScale = 0.92) {
   const span = Math.max(0.0001, to.at - from.at);
   const colorT = Math.min(1, Math.max(0, (value - from.at) / span));
   const rgb = from.rgb.map((channel, index) => Math.round(channel + (to.rgb[index] - channel) * colorT));
-  const alpha = Math.min(1, Math.max(0.06, t ** 1.35)) * alphaScale;
+  const alpha = Math.min(1, Math.max(0.08, t ** 1.15)) * alphaScale;
   return `rgba(${rgb[0]},${rgb[1]},${rgb[2]},${alpha.toFixed(3)})`;
 }
 
@@ -533,22 +535,24 @@ function round1(value) {
 // 캔버스 렌더러 (브라우저 전용 — 테스트는 위의 순수 함수만 쓴다)
 // ---------------------------------------------------------------------------
 
-const PITCH_RATIO = 1.55; // 세로:가로. 풋살(20×40)보다 화면에 담기 좋게 조금 납작하게.
+/** 가로 피치의 높이/너비. 풋살 20×40(m)보다 화면에 담기 좋게 조금 납작하게. */
+const PITCH_HEIGHT_RATIO = 0.56;
 
 /**
- * Canvas에 피치 위 히트맵을 그린다.
- * 짙은 피치 그린 바탕 + 하프라인·센터서클·페널티박스·골대, 그 위에
- * 쌍선형 보간한 밀도를 파랑→초록→노랑→주황→빨강으로 칠한다.
+ * Canvas에 가로 피치 위 히트맵을 그린다.
+ * 그리드는 `cells[row][col]`(row 0 = 상대 골대, col 0 = 왼쪽)이고, 화면에서는
+ * 왼쪽이 우리 골대·오른쪽이 상대 골대다. 밝은 잔디 + 흰 라인, 그 위에
+ * 진초록 → 라임 → 노랑 → 주황 → 빨강으로 밀도를 칠한다.
  * @param {HTMLCanvasElement} canvas
  * @param {object|null} grid buildHeatmap/mergeGrids/gridFromStored 결과
- * @param {{width?:number, height?:number, label?:string, emptyText?:string, dpr?:number}} options
+ * @param {{width?:number, height?:number, label?:string, emptyText?:string, dpr?:number, pitch?:string}} options
  * @returns {boolean} 그릴 데이터가 있었는지
  */
-export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText = '', dpr = null, flip = false } = {}) {
+export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText = '', dpr = null, pitch = 'bright' } = {}) {
   if (!canvas || typeof canvas.getContext !== 'function') return false;
   const ratio = dpr ?? (typeof window !== 'undefined' ? Math.min(3, window.devicePixelRatio || 1) : 1);
   const w = Math.max(80, Math.round(width));
-  const h = Math.round(w * PITCH_RATIO);
+  const h = Math.round(w * PITCH_HEIGHT_RATIO);
   canvas.width = Math.round(w * ratio);
   canvas.height = Math.round(h * ratio);
   canvas.style.width = '100%';
@@ -558,7 +562,7 @@ export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  drawPitch(ctx, w, h);
+  drawPitch(ctx, w, h, pitch);
 
   const smooth = smoothGrid(grid, 2);
   const hasData = Boolean(smooth && smooth.cells.some((row) => row.some((value) => value > 0)));
@@ -566,12 +570,13 @@ export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText
     const image = ctx.createImageData(w, h);
     const data = image.data;
     for (let y = 0; y < h; y += 1) {
-      const rowFloat = (flip ? 1 - (y + 0.5) / h : (y + 0.5) / h) * smooth.rows - 0.5;
+      const colFloat = ((y + 0.5) / h) * smooth.cols - 0.5;
       for (let x = 0; x < w; x += 1) {
-        const colFloat = ((x + 0.5) / w) * smooth.cols - 0.5;
+        // 왼쪽(x=0)이 우리 골대 → 그리드의 마지막 행.
+        const rowFloat = (1 - (x + 0.5) / w) * smooth.rows - 0.5;
         const intensity = sampleGrid(smooth, rowFloat, colFloat);
         if (intensity < HEAT_MIN_INTENSITY) continue;
-        const [r, g, b, a] = rgbaParts(heatColor(intensity, 0.9));
+        const [r, g, b, a] = rgbaParts(heatColor(intensity, 0.88));
         const offset = (y * w + x) * 4;
         data[offset] = r;
         data[offset + 1] = g;
@@ -594,28 +599,28 @@ export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText
       }
     }
     // 피치 라인을 다시 얹어 히트맵 아래로 잠기지 않게 한다(옅게).
-    drawPitchLines(ctx, w, h, 'rgba(255,255,255,0.34)');
+    drawPitchLines(ctx, w, h, 'rgba(255,255,255,0.62)');
   }
 
   if (label) {
     ctx.save();
-    ctx.font = `600 ${Math.round(w * 0.045)}px -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif`;
+    ctx.font = `700 ${Math.round(w * 0.042)}px -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif`;
     ctx.textBaseline = 'top';
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
-    ctx.shadowColor = 'rgba(0,0,0,0.45)';
-    ctx.shadowBlur = 6;
-    ctx.fillText(label, w * 0.045, h * 0.04);
+    ctx.fillStyle = 'rgba(255,255,255,0.96)';
+    ctx.shadowColor = 'rgba(6,40,22,0.35)';
+    ctx.shadowBlur = 5;
+    ctx.fillText(label, w * 0.035, h * 0.09);
     ctx.restore();
   }
 
   if (!hasData && emptyText) {
     ctx.save();
-    ctx.fillStyle = 'rgba(255,255,255,0.72)';
-    ctx.font = `600 ${Math.round(w * 0.05)}px -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif`;
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.font = `600 ${Math.round(w * 0.045)}px -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const lines = wrapText(ctx, emptyText, w * 0.8);
-    const lineHeight = Math.round(w * 0.07);
+    const lineHeight = Math.round(w * 0.062);
     lines.forEach((line, index) => {
       ctx.fillText(line, w / 2, h / 2 + (index - (lines.length - 1) / 2) * lineHeight);
     });
@@ -625,6 +630,12 @@ export function renderHeatmap(canvas, grid, { width = 320, label = '', emptyText
   return hasData;
 }
 
+/* 밝은 잔디(#5AAE70 대)와 어두운 잔디(3D·공유 카드 저대비). */
+const PITCH_THEMES = {
+  bright: { base: '#5cae72', band: 'rgba(255,255,255,0.055)', line: 'rgba(255,255,255,0.85)' },
+  soft: { base: '#4b9c63', band: 'rgba(255,255,255,0.05)', line: 'rgba(255,255,255,0.8)' },
+};
+
 function rgbaParts(color) {
   const match = /rgba?\(([^)]+)\)/.exec(color);
   if (!match) return [0, 0, 0, 0];
@@ -632,59 +643,55 @@ function rgbaParts(color) {
   return [parts[0] || 0, parts[1] || 0, parts[2] || 0, Math.round((parts[3] ?? 1) * 255)];
 }
 
-function drawPitch(ctx, w, h) {
-  const gradient = ctx.createLinearGradient(0, 0, 0, h);
-  gradient.addColorStop(0, '#123f27');
-  gradient.addColorStop(1, '#0d3020');
-  ctx.fillStyle = gradient;
+function drawPitch(ctx, w, h, theme = 'bright') {
+  const palette = PITCH_THEMES[theme] || PITCH_THEMES.bright;
+  ctx.fillStyle = palette.base;
   ctx.fillRect(0, 0, w, h);
-  // 잔디 줄무늬
+  // 잔디 줄무늬(길이 방향)
   const bands = 10;
   for (let index = 0; index < bands; index += 2) {
-    ctx.fillStyle = 'rgba(255,255,255,0.035)';
-    ctx.fillRect(0, (h / bands) * index, w, h / bands);
+    ctx.fillStyle = palette.band;
+    ctx.fillRect((w / bands) * index, 0, w / bands, h);
   }
-  drawPitchLines(ctx, w, h, 'rgba(255,255,255,0.42)');
+  drawPitchLines(ctx, w, h, palette.line);
 }
 
+/** 가로 피치 라인: 외곽·하프라인(세로)·센터서클·페널티박스·골대. 왼쪽이 우리 골대. */
 function drawPitchLines(ctx, w, h, color) {
-  const pad = Math.round(w * 0.03);
+  const pad = Math.round(h * 0.055);
   const left = pad;
   const top = pad;
   const right = w - pad;
   const bottom = h - pad;
-  const lineWidth = Math.max(1, w * 0.006);
+  const lineWidth = Math.max(1, h * 0.011);
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
   ctx.lineJoin = 'round';
 
-  // 외곽선
   ctx.strokeRect(left, top, right - left, bottom - top);
-  // 하프라인 + 센터서클
-  const midY = (top + bottom) / 2;
+  const midX = (left + right) / 2;
   ctx.beginPath();
-  ctx.moveTo(left, midY);
-  ctx.lineTo(right, midY);
+  ctx.moveTo(midX, top);
+  ctx.lineTo(midX, bottom);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(w / 2, midY, (right - left) * 0.13, 0, Math.PI * 2);
+  ctx.arc(midX, h / 2, (bottom - top) * 0.22, 0, Math.PI * 2);
   ctx.stroke();
   ctx.beginPath();
-  ctx.arc(w / 2, midY, lineWidth * 1.4, 0, Math.PI * 2);
+  ctx.arc(midX, h / 2, lineWidth * 1.4, 0, Math.PI * 2);
   ctx.fillStyle = color;
   ctx.fill();
 
-  const boxWidth = (right - left) * 0.52;
-  const boxHeight = (bottom - top) * 0.11;
-  const goalWidth = (right - left) * 0.24;
-  const goalDepth = (bottom - top) * 0.016;
-  // 페널티 박스(위·아래) + 골대
-  for (const anchor of ['top', 'bottom']) {
-    const boxTop = anchor === 'top' ? top : bottom - boxHeight;
-    ctx.strokeRect(w / 2 - boxWidth / 2, boxTop, boxWidth, boxHeight);
-    const goalY = anchor === 'top' ? top - goalDepth : bottom;
-    ctx.strokeRect(w / 2 - goalWidth / 2, goalY, goalWidth, goalDepth);
+  const boxWidth = (right - left) * 0.135;
+  const boxHeight = (bottom - top) * 0.56;
+  const goalHeight = (bottom - top) * 0.26;
+  const goalDepth = (right - left) * 0.016;
+  for (const anchor of ['left', 'right']) {
+    const boxLeft = anchor === 'left' ? left : right - boxWidth;
+    ctx.strokeRect(boxLeft, h / 2 - boxHeight / 2, boxWidth, boxHeight);
+    const goalX = anchor === 'left' ? left - goalDepth : right;
+    ctx.strokeRect(goalX, h / 2 - goalHeight / 2, goalDepth, goalHeight);
   }
   ctx.restore();
 }
@@ -704,4 +711,57 @@ function wrapText(ctx, text, maxWidth) {
   }
   if (line) lines.push(line);
   return lines.length ? lines : [String(text)];
+}
+
+// ---------------------------------------------------------------------------
+// 이동 인사이트 (순수 함수 — 어느 지역에 가장 오래 머물렀는지)
+// ---------------------------------------------------------------------------
+
+const SIDE_LABELS = ['왼쪽', '중앙', '오른쪽'];
+const DEPTH_LABELS = ['우리 진영', '중원', '상대 진영'];
+
+/**
+ * 히트맵 그리드를 3×3 구역으로 접어 가장 뜨거운 구역과 필드 커버리지를 낸다.
+ * @param {object|null} grid
+ * @param {{threshold?:number}} options threshold는 "머물렀다"고 볼 최소 셀 값(0..1)
+ * @returns {{zone:string, label:string, share:number, coverage:number, side:number, depth:number}|null}
+ */
+export function heatmapZoneSummary(grid, { threshold = HEAT_MIN_INTENSITY } = {}) {
+  if (!grid || !Array.isArray(grid.cells) || !grid.cells.length) return null;
+  const smooth = smoothGrid(grid, 1) || grid;
+  const { rows, cols, cells } = smooth;
+  const sums = Array.from({ length: 3 }, () => new Array(3).fill(0));
+  let total = 0;
+  let covered = 0;
+  for (let row = 0; row < rows; row += 1) {
+    // row 0 = 상대 골대 → depth 2(상대 진영).
+    const depth = Math.min(2, Math.floor(((rows - 1 - row + 0.5) / rows) * 3));
+    for (let col = 0; col < cols; col += 1) {
+      const value = (Number(cells[row][col]) || 0) / 100;
+      if (value < threshold) continue;
+      const side = Math.min(2, Math.floor(((col + 0.5) / cols) * 3));
+      sums[depth][side] += value;
+      total += value;
+      covered += 1;
+    }
+  }
+  if (total <= 0) return null;
+  let best = { depth: 0, side: 0, value: -1 };
+  for (let depth = 0; depth < 3; depth += 1) {
+    for (let side = 0; side < 3; side += 1) {
+      if (sums[depth][side] > best.value) best = { depth, side, value: sums[depth][side] };
+    }
+  }
+  const label =
+    best.side === 1
+      ? `${DEPTH_LABELS[best.depth]} 중앙`
+      : `${DEPTH_LABELS[best.depth]} ${SIDE_LABELS[best.side]} 측면`;
+  return {
+    zone: `${best.depth}-${best.side}`,
+    label,
+    side: best.side,
+    depth: best.depth,
+    share: Math.round((best.value / total) * 100),
+    coverage: Math.round((covered / (rows * cols)) * 100),
+  };
 }

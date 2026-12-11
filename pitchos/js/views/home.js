@@ -405,6 +405,20 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
 
     const bench = going.filter((row) => !placed.some((item) => item.user_id === row.user_id));
 
+    /** 참석·지각 인원으로 초안을 만든다(전술판 위 버튼과 아래 버튼이 같이 쓴다). */
+    function runAuto() {
+      draft = draftLineup({
+        quarterCount: match.quarter_count,
+        perSide: PER_SIDE[match.mode] || 5,
+        players: going.map((row) => ({
+          user_id: row.user_id,
+          position: names.get(row.user_id)?.position || null,
+        })),
+      });
+      quarter = 1;
+      draw();
+    }
+
     const parts = [
       showTitle
         ? h(
@@ -424,12 +438,14 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
         nameOf,
         mode: match.mode,
         empty: {
-          title: manager ? '자동 배분으로 시작하세요' : '라인업이 아직 없습니다',
+          // 라인업이 비어도 전술판은 그대로 그린다. 운영진은 피치 위에서 바로 배분한다.
+          title: '라인업이 아직 없어요',
           body: manager
             ? going.length
-              ? `참석·지각 ${going.length}명으로 포지션을 나눠 배치합니다.`
-              : '참석·지각으로 투표한 팀원이 있어야 만들 수 있습니다.'
-            : '운영진이 라인업을 짜면 여기에 표시됩니다.',
+              ? `참석·지각 ${going.length}명으로 포지션을 나눠 배치해요.`
+              : '참석·지각으로 투표한 팀원이 있어야 만들 수 있어요.'
+            : '운영진이 라인업을 짜면 여기에 표시돼요.',
+          action: manager && going.length ? { label: draft ? '다시 배분' : '자동 배분', onClick: runAuto } : null,
         },
       }),
     ];
@@ -453,48 +469,34 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
     }
 
     if (manager) {
-      parts.push(
-        h(
-          'div',
-          { class: 'lineup-actions' },
-          button(draft ? '다시 배분' : '자동 배분', {
-            kind: 'ghost',
-            iconName: 'sparkles',
-            disabled: going.length === 0,
-            onClick: () => {
-              draft = draftLineup({
-                quarterCount: match.quarter_count,
-                perSide: PER_SIDE[match.mode] || 5,
-                players: going.map((row) => ({
-                  user_id: row.user_id,
-                  position: names.get(row.user_id)?.position || null,
-                })),
-              });
-              quarter = 1;
-              draw();
+      // 빈 라인업의 '자동 배분'은 전술판 위 버튼이 맡는다. 여기에는 초안이 있을 때만
+      // 저장(또는 이미 짜인 라인업을 다시 배분) 버튼을 둔다.
+      const actions = [];
+      if (draft) {
+        actions.push(
+          button('다시 배분', { kind: 'ghost', iconName: 'sparkles', onClick: runAuto }),
+          button('라인업 저장', {
+            iconName: 'check',
+            onClick: async (event) => {
+              const target = event.currentTarget;
+              target.disabled = true;
+              try {
+                const savedCount = await matchesApi.saveLineup(match.id, draft);
+                toast(`${savedCount}개 배치를 저장했습니다.`, { kind: 'ok' });
+                draft = null;
+                onSaved?.();
+              } catch (error) {
+                toast(error.message, { kind: 'error', ms: 4200 });
+              } finally {
+                target.disabled = false;
+              }
             },
           }),
-          draft
-            ? button('라인업 저장', {
-                iconName: 'check',
-                onClick: async (event) => {
-                  const target = event.currentTarget;
-                  target.disabled = true;
-                  try {
-                    const savedCount = await matchesApi.saveLineup(match.id, draft);
-                    toast(`${savedCount}개 배치를 저장했습니다.`, { kind: 'ok' });
-                    draft = null;
-                    onSaved?.();
-                  } catch (error) {
-                    toast(error.message, { kind: 'error', ms: 4200 });
-                  } finally {
-                    target.disabled = false;
-                  }
-                },
-              })
-            : null,
-        ),
-      );
+        );
+      } else if (placed.length) {
+        actions.push(button('다시 배분', { kind: 'ghost', iconName: 'sparkles', onClick: runAuto }));
+      }
+      if (actions.length) parts.push(h('div', { class: 'lineup-actions' }, ...actions));
     }
 
     holder.replaceChildren(...parts.filter(Boolean));
@@ -514,6 +516,56 @@ function infoRow(label, value) {
     { class: 'info-row' },
     h('span', { class: 'info-label' }, label),
     h('span', { class: 'info-value' }, value),
+  );
+}
+
+function summaryLine(iconName, text) {
+  return h(
+    'div',
+    { class: 'match-summary-line' },
+    icon(iconName, { size: 16 }),
+    h('span', null, text),
+  );
+}
+
+/**
+ * 경기 상세 맨 위의 요약 카드 — 핏치처럼 1px 그린 테두리 하나로 감싸고,
+ * 팀·D-day·일시·장소·방식을 테이블 없이 아이콘 + 한 줄로 보여 준다.
+ */
+function matchSummaryCard(match) {
+  const d = dday(match.kickoff_at);
+  const practice = match.kind === 'practice';
+  const scrimmage = isScrimmage(match);
+  const team = currentTeam();
+  const matchup = practice
+    ? '자체 연습'
+    : scrimmage
+      ? `${team?.name || '우리 팀'} 자체전`
+      : `${team?.name || '우리 팀'} vs ${opponentName(match)}`;
+  return h(
+    'div',
+    { class: 'match-summary' },
+    h(
+      'div',
+      { class: 'match-summary-top' },
+      h('span', { class: 'match-summary-kind' }, matchTypeLabel(match)),
+      h(
+        'span',
+        { class: `match-summary-dday${d.today ? ' is-today' : ''}${match.status !== 'scheduled' ? ' is-past' : ''}` },
+        match.status !== 'scheduled' ? (match.status === 'canceled' ? '취소' : '지난 경기') : d.text,
+      ),
+    ),
+    h('h3', { class: 'match-summary-title' }, matchup),
+    h(
+      'div',
+      { class: 'match-summary-lines' },
+      summaryLine('calendar', fmt.formatKickoff(match.kickoff_at)),
+      summaryLine('pin', match.pitch_name || '구장 미정'),
+      summaryLine(
+        'flag',
+        `${match.quarter_count}쿼터 × ${match.quarter_minutes}분 · ${match.is_indoor ? '실내' : '야외 GPS'}`,
+      ),
+    ),
   );
 }
 
@@ -538,24 +590,8 @@ async function openMatchSheet(match, ctx) {
           h(
             'div',
             { class: 'stack' },
-            h(
-              'div',
-              { class: 'meta-grid' },
-              h('div', { class: 'meta-cell' }, h('span', { class: 'meta-label' }, '일시'), h('span', { class: 'meta-value' }, fmt.formatKickoff(match.kickoff_at))),
-              h('div', { class: 'meta-cell' }, h('span', { class: 'meta-label' }, '구장'), h('span', { class: 'meta-value' }, match.pitch_name || '구장 미정')),
-              h(
-                'div',
-                { class: 'meta-cell' },
-                h('span', { class: 'meta-label' }, '경기 구분'),
-                h('span', { class: 'meta-value' }, matchTypeLabel(match)),
-                h(
-                  'span',
-                  { class: 'meta-sub' },
-                  match.kind === 'practice' ? `${match.quarter_count}쿼터` : isScrimmage(match) ? '우리 팀끼리' : '상대 팀과',
-                ),
-              ),
-              h('div', { class: 'meta-cell' }, h('span', { class: 'meta-label' }, '방식'), h('span', { class: 'meta-value' }, match.is_indoor ? '실내 · 시간/심박' : '야외 · GPS')),
-            ),
+            matchSummaryCard(match),
+            lineupCard({ match, rows: rsvps, saved: lineups || [], onSaved: draw }),
             card(
               h('h3', { class: 'card-title' }, '내 투표'),
               voteControl(match, rsvps, draw),
@@ -569,54 +605,6 @@ async function openMatchSheet(match, ctx) {
                     void ctx.render();
                   },
                 })
-              : null,
-            manager
-              ? button('경기 수정', {
-                  kind: 'ghost',
-                  block: true,
-                  iconName: 'edit',
-                  onClick: () => {
-                    sheet.close();
-                    openEditMatch(ctx, match);
-                  },
-                })
-              : null,
-            manager && match.status === 'scheduled'
-              ? card(
-                  h('div', { class: 'card-head' },
-                    h('h3', { class: 'card-title' }, '투표 마감'),
-                    matchStatusBadge(match.status, fmt.MATCH_STATUS_LABEL[match.status] || match.status),
-                  ),
-                  button(closed ? '마감하고 미응답자 불참 처리' : '투표 마감', {
-                    kind: closed ? 'primary' : 'ghost',
-                    block: true,
-                    disabled: !closed,
-                    iconName: 'lock',
-                    onClick: async () => {
-                      const ok = await confirmDialog({
-                        title: '투표를 지금 마감할까요?',
-                        message: '마감하면 응답하지 않은 팀원은 불참으로 기록되고, 이후 투표를 바꿀 수 없습니다.',
-                        confirmLabel: '마감',
-                      });
-                      if (!ok) return;
-                      try {
-                        const inserted = await matchesApi.finalize(match.id);
-                        toast(`마감했습니다. 미응답 ${inserted}명을 불참으로 기록했습니다.`, { kind: 'ok', ms: 4000 });
-                        await draw();
-                        void ctx.render();
-                      } catch (error) {
-                        toast(error.message, { kind: 'error', ms: 4200 });
-                      }
-                    },
-                  }),
-                  h(
-                    'p',
-                    { class: 'hint-box' },
-                    closed
-                      ? '마감 시각이 지났습니다. 마감하면 미응답자는 불참이 됩니다.'
-                      : `${fmt.formatDateTime(match.rsvp_deadline_at)} 이후에 마감할 수 있습니다.`,
-                  ),
-                )
               : null,
             section(
               '투표 현황',
@@ -648,15 +636,50 @@ async function openMatchSheet(match, ctx) {
                         badge(fmt.lateText(row.status, row.late_eta_min), fmt.RSVP_TONE[row.status] || 'muted'),
                       ),
                     )
-                  : [h('p', { class: 'muted small pad' }, '아직 투표한 팀원이 없습니다.')]),
+                  : [h('p', { class: 'muted small pad' }, '아직 투표한 팀원이 없어요.')]),
               ),
             ),
-            lineupCard({ match, rows: rsvps, saved: lineups || [], onSaved: draw }),
-            h(
-              'p',
-              { class: 'hint-box' },
-              `투표 마감 ${match.rsvp_deadline_at ? fmt.formatDateTime(match.rsvp_deadline_at) : '없음'} · ${fmt.MODE_LABEL[match.mode] || match.mode} ${match.kind === 'practice' ? '팀 연습' : '경기'}`,
-            ),
+            manager || (manager && match.status === 'scheduled')
+              ? h(
+                  'div',
+                  { class: 'match-admin' },
+                  manager && match.status === 'scheduled'
+                    ? button(closed ? '투표 마감하고 미응답자 불참 처리' : '투표 마감', {
+                        kind: closed ? 'ghost' : 'ghost',
+                        block: true,
+                        disabled: !closed,
+                        iconName: 'lock',
+                        onClick: async () => {
+                          const ok = await confirmDialog({
+                            title: '투표를 지금 마감할까요?',
+                            message: '마감하면 응답하지 않은 팀원은 불참으로 기록되고, 이후 투표를 바꿀 수 없습니다.',
+                            confirmLabel: '마감',
+                          });
+                          if (!ok) return;
+                          try {
+                            const inserted = await matchesApi.finalize(match.id);
+                            toast(`마감했습니다. 미응답 ${inserted}명을 불참으로 기록했습니다.`, { kind: 'ok', ms: 4000 });
+                            await draw();
+                            void ctx.render();
+                          } catch (error) {
+                            toast(error.message, { kind: 'error', ms: 4200 });
+                          }
+                        },
+                      })
+                    : null,
+                  manager
+                    ? button('경기 수정', {
+                        kind: 'ghost',
+                        block: true,
+                        iconName: 'edit',
+                        onClick: () => {
+                          sheet.close();
+                          openEditMatch(ctx, match);
+                        },
+                      })
+                    : null,
+                )
+              : null,
           ),
         );
       }
@@ -1375,6 +1398,12 @@ function quarterCard(match, { onChanged = null } = {}) {
   minus.addEventListener('click', () => commit(count - 1));
   paint();
 
+  const plus = h(
+    'button',
+    { class: 'quarter-step', type: 'button', 'aria-label': '쿼터 늘리기', onclick: () => commit(count + 1) },
+    icon('plus', { size: 18 }),
+  );
+
   return h(
     'div',
     { class: `card quarter-card${manager ? ' is-manager' : ''}` },
@@ -1382,31 +1411,16 @@ function quarterCard(match, { onChanged = null } = {}) {
       'div',
       { class: 'quarter-top' },
       h('div', { class: 'quarter-main' }, h('h3', { class: 'card-title' }, '쿼터'), summary),
-      h('div', { class: 'quarter-figure' }, figure, unit),
+      manager
+        ? h('div', { class: 'quarter-stepper' }, minus, h('div', { class: 'quarter-figure' }, figure, unit), plus)
+        : h('div', { class: 'quarter-figure' }, figure, unit),
     ),
-    manager
-      ? h(
-          'div',
-          { class: 'quarter-controls' },
-          minus,
-          h(
-            'button',
-            {
-              class: 'quarter-add',
-              type: 'button',
-              onclick: () => commit(count + 1),
-            },
-            icon('plus', { size: 17 }),
-            '쿼터 추가',
-          ),
-        )
-      : null,
     h(
       'p',
       { class: 'quarter-hint' },
       manager
-        ? '경기가 끝난 뒤 실제 쿼터 수로 맞춰 두면 라인업·기록이 그대로 따라갑니다.'
-        : '쿼터 수는 운영진이 경기 후에 맞춥니다.',
+        ? '경기가 끝난 뒤 실제 쿼터 수로 맞춰 두면 라인업·기록이 그대로 따라가요.'
+        : '쿼터 수는 운영진이 경기 후에 맞춰요.',
     ),
   );
 }

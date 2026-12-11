@@ -659,8 +659,8 @@ async function build(root, ctx) {
         emptyState({
           iconName: 'board',
           title: view.filters.hideClosed || view.filters.category !== 'all' || view.filters.sport !== 'all' || view.filters.sido !== 'all'
-            ? '조건에 맞는 글이 없습니다'
-            : '아직 글이 없습니다',
+            ? '조건에 맞는 글이 없어요'
+            : '아직 올라온 글이 없어요',
           body: '첫 글을 올려 동네 팀을 찾거나 남는 구장 자리를 양도해 보세요.',
           actionLabel: '글쓰기',
           onAction: () => openCompose({ onDone: () => reload(true) }),

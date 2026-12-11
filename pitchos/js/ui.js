@@ -624,16 +624,17 @@ export function barChart(rows, { emptyLabel = '아직 기록이 없습니다.' }
   // 칼럼이 많으면 막대 위 숫자가 서로 겹친다 → 6개를 넘으면 숫자는 생략하고
   // 축 라벨만 남긴다(자세한 값은 아래 표·상세 화면에서).
   const showValues = list_.length <= 6;
+  const hasSelection = list_.some((row) => row.active === true);
   return h(
     'div',
     { class: 'chart' },
     ...list_.map((row) =>
       h(
         'div',
-        { class: 'chart-col', title: `${row.label} ${row.display ?? ''}`.trim() },
+        { class: `chart-col${row.active ? ' is-active' : ''}`, title: `${row.label} ${row.display ?? ''}`.trim() },
         showValues ? h('span', { class: 'chart-value' }, row.display ?? '') : null,
         h('div', {
-          class: `chart-bar${row.rest ? ' is-rest' : ''}`,
+          class: `chart-bar${row.rest ? ' is-rest' : ''}${hasSelection && !row.active ? ' is-muted' : ''}`,
           style: { height: `${Math.max(4, Math.round(((Number(row.value) || 0) / max) * 84))}px` },
         }),
         h('span', { class: 'chart-label' }, row.label),
@@ -674,11 +675,11 @@ function pitchBackground() {
       }),
     );
   }
-  const line = { fill: 'none', stroke: 'rgba(255,255,255,0.5)', 'stroke-width': 0.7 };
+  const line = { fill: 'none', stroke: 'rgba(255,255,255,0.62)', 'stroke-width': 0.8 };
   svg.appendChild(svgEl('rect', { x: 2, y: 2, width: 96, height: H - 4, rx: 3, ...line }));
   svg.appendChild(svgEl('path', { d: `M2 ${H / 2}h96`, ...line }));
   svg.appendChild(svgEl('circle', { cx: 50, cy: H / 2, r: 11, ...line }));
-  svg.appendChild(svgEl('circle', { cx: 50, cy: H / 2, r: 0.9, fill: 'rgba(255,255,255,0.55)' }));
+  svg.appendChild(svgEl('circle', { cx: 50, cy: H / 2, r: 0.9, fill: 'rgba(255,255,255,0.7)' }));
   // Penalty areas + goals, both ends.
   svg.appendChild(svgEl('rect', { x: 26, y: 2, width: 48, height: 13, ...line }));
   svg.appendChild(svgEl('rect', { x: 38, y: 2, width: 24, height: 5, ...line }));
@@ -695,13 +696,31 @@ export function pitchBoard({ rows, nameOf, mode = 'futsal', empty = null }) {
   const placed = layoutQuarter(rows || [], { mode });
   const wrap = h('div', { class: `pitch-wrap${placed.length > 8 ? ' is-dense' : ''}` }, pitchBackground());
   if (!placed.length) {
+    // 라인업이 비어 있어도 전술판은 그대로 보여 준다 — 안내 문구 대신 피치 위에
+    // 작은 카드 하나와 바로 누를 수 있는 행동(자동 배분)만 얹는다.
     wrap.appendChild(
       h(
         'div',
         { class: 'pitch-empty' },
-        icon('sparkles', { size: 22 }),
-        h('b', null, empty?.title || '라인업이 아직 없습니다'),
-        h('span', null, empty?.body || '참석한 팀원으로 자동 배분해 보세요.'),
+        h(
+          'div',
+          { class: 'pitch-empty-card' },
+          h('b', null, empty?.title || '라인업이 아직 없어요'),
+          h('span', null, empty?.body || '참석한 팀원으로 자동 배분해 보세요.'),
+          empty?.action
+            ? h(
+                'button',
+                {
+                  class: 'btn btn-primary btn-sm pitch-empty-action',
+                  type: 'button',
+                  disabled: empty.action.disabled,
+                  onclick: empty.action.onClick,
+                },
+                icon('sparkles', { size: 15 }),
+                empty.action.label || '자동 배분',
+              )
+            : null,
+        ),
       ),
     );
     return wrap;

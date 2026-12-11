@@ -14,34 +14,37 @@
 /* ------------------------------------------------------------------ tokens v4 */
 
 :root {
+  /* v6(2026-12-11) 모서리 사다리: 8·12·16·24 (칩·알약은 999) */
   --r-xl: 24px;
-  --r-lg: 20px;
-  --r-md: 14px;
-  --r-sm: 10px;
+  --r-lg: 16px;
+  --r-md: 12px;
+  --r-sm: 8px;
 
   --line: #e8ebef;
   --line-strong: #d9dee5;
   --surface-3: #eef1f5;
 
-  --ink: #10141a;
-  --ink-2: #38404c;
+  --ink: #171b21;
+  --ink-2: #343c48;
   --ink-3: #5a6370;
-  --ink-4: #646e7c;
+  --ink-4: #68717e;
 
-  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.03);
-  --shadow-2: 0 2px 6px rgba(16, 24, 40, 0.05), 0 10px 24px -16px rgba(16, 24, 40, 0.24);
-  --shadow-lg: 0 18px 48px -20px rgba(16, 24, 40, 0.28);
-  --shadow-green: 0 6px 16px -6px rgba(22, 163, 74, 0.5);
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);
+  --shadow-2: 0 2px 8px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 8px 24px rgba(16, 24, 40, 0.1);
+  --shadow-green: 0 1px 3px rgba(16, 24, 40, 0.08);
 
-  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --dur: 0.22s;
 
   --tabbar-h: 62px;
-  --page-x: 18px;
+  --page-x: 20px;
 }
 
 body {
-  background: #eef0f4;
+  /* 핏치처럼 단색 바탕. radial-gradient 없음. */
+  background: #f2f4f6;
+  font-weight: 500;
   letter-spacing: -0.012em;
 }
 
@@ -83,9 +86,9 @@ body {
 }
 
 .appbar-title {
-  font-size: 21px;
-  font-weight: 800;
-  letter-spacing: -0.035em;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
   line-height: 1.2;
 }
 
@@ -126,8 +129,8 @@ body {
   bottom: 0;
   z-index: 30;
   margin-top: auto;
-  padding: 7px 10px calc(env(safe-area-inset-bottom) + 7px);
-  background: rgba(252, 253, 254, 0.9);
+  padding: 6px 10px calc(env(safe-area-inset-bottom) + 6px);
+  background: rgba(255, 255, 255, 0.94);
   border-top: 1px solid rgba(16, 24, 40, 0.06);
   backdrop-filter: blur(26px) saturate(180%);
   -webkit-backdrop-filter: blur(26px) saturate(180%);
@@ -135,13 +138,13 @@ body {
 
 .tab-item {
   position: relative;
-  gap: 2px;
+  gap: 3px;
   min-height: 50px;
-  border-radius: 16px;
-  color: #9aa3af;
-  font-size: 10.5px;
-  font-weight: 650;
-  transition: color var(--dur) var(--ease);
+  border-radius: 14px;
+  color: #8b95a1;
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: color var(--dur) var(--ease), background var(--dur) var(--ease);
 }
 
 .tab-item svg {
@@ -150,13 +153,14 @@ body {
   transition: transform 0.24s var(--ease);
 }
 
+/* 선택된 탭만 회색 알약 + 그린 아이콘·라벨 (핏치 탭바) */
 .tab-item.is-active {
+  background: var(--surface-3);
   color: var(--brand-ink);
 }
 
 .tab-item.is-active svg {
   stroke-width: 2;
-  transform: translateY(-1px);
 }
 
 .tab-item.is-active .tab-label {
@@ -164,20 +168,7 @@ body {
 }
 
 .tab-item::after {
-  content: '';
-  position: absolute;
-  top: 2px;
-  left: 50%;
-  width: 34px;
-  height: 3px;
-  border-radius: 999px;
-  background: transparent;
-  transform: translateX(-50%);
-  transition: background var(--dur) var(--ease);
-}
-
-.tab-item.is-active::after {
-  background: var(--brand);
+  content: none;
 }
 
 /* ------------------------------------------------------------------ type & headings */
@@ -193,9 +184,10 @@ body {
 }
 
 .section-title {
-  font-size: 17px;
-  font-weight: 800;
+  font-size: 20px;
+  font-weight: 700;
   letter-spacing: -0.03em;
+  line-height: 1.3;
 }
 
 .section-note {
@@ -221,12 +213,14 @@ body {
 }
 
 .hint-box {
-  padding: 12px 14px;
-  border-radius: 12px;
-  background: var(--surface-2);
+  /* 화면당 1줄 정보 스트립 — 회색 상자 여러 개 대신 회색 글 한 줄 */
+  padding: 0 2px;
+  border-radius: 0;
+  background: transparent;
   color: var(--ink-3);
   font-size: 12.5px;
-  line-height: 1.55;
+  font-weight: 500;
+  line-height: 1.5;
 }
 
 /* ------------------------------------------------------------------ cards */
@@ -235,8 +229,8 @@ body {
   gap: 14px;
   padding: 18px;
   border-radius: var(--r-lg);
-  border: 1px solid #e9ecf1;
-  box-shadow: var(--shadow-2);
+  border: 1px solid transparent;
+  box-shadow: var(--shadow-1);
 }
 
 .card-flush {
@@ -245,9 +239,9 @@ body {
 }
 
 .card-title {
-  font-size: 16px;
-  font-weight: 750;
-  letter-spacing: -0.03em;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
 }
 
 .card-sub {
@@ -274,8 +268,8 @@ body {
 }
 
 .btn-primary {
-  background: linear-gradient(180deg, #26c862 0%, #18b457 100%);
-  box-shadow: var(--shadow-green);
+  background: var(--brand);
+  box-shadow: var(--shadow-1);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -634,14 +628,14 @@ body {
 }
 
 .vote-btn.is-active.vote-ok {
-  background: linear-gradient(180deg, #23c15c, #16a34a);
-  box-shadow: 0 8px 18px -10px rgba(22, 163, 74, 0.9);
+  background: var(--brand);
+  box-shadow: none;
   color: #fff;
 }
 
 .vote-btn.is-active.vote-warn {
-  background: linear-gradient(180deg, #f7b23b, #e79a1c);
-  box-shadow: 0 8px 18px -10px rgba(231, 154, 28, 0.9);
+  background: var(--amber);
+  box-shadow: none;
   color: #3a2600;
 }
 
@@ -651,8 +645,8 @@ body {
 }
 
 .vote-btn.is-active.vote-bad {
-  background: linear-gradient(180deg, #f65c5c, #e03636);
-  box-shadow: 0 8px 18px -10px rgba(224, 54, 54, 0.9);
+  background: var(--red);
+  box-shadow: none;
 }
 
 .vote-note {
@@ -3422,8 +3416,8 @@ summary,
 }
 
 .chip.is-active {
-  background: var(--ink);
-  box-shadow: 0 6px 14px -10px rgba(16, 20, 26, 0.9);
+  background: var(--brand-strong);
+  box-shadow: none;
 }
 
 .btn-ghost {
@@ -3462,12 +3456,12 @@ summary,
 
 .vote-btn.is-active,
 .vote-btn.is-active:active {
-  background: linear-gradient(180deg, #26c862 0%, #18b457 100%);
+  background: var(--brand);
   color: #fff;
 }
 
 .vote-btn.is-active.vote-warn {
-  background: linear-gradient(180deg, #f7b23b, #e79a1c);
+  background: var(--amber);
 }
 
 .vote-btn.is-active.vote-muted {
@@ -3475,7 +3469,7 @@ summary,
 }
 
 .vote-btn.is-active.vote-bad {
-  background: linear-gradient(180deg, #f26b6b, #dc4a4a);
+  background: var(--red);
 }
 
 /* 폼 세그먼트(경기 만들기·수정의 종류/구분/팀 수)만 어두운 선택 칩을 쓴다.
@@ -4542,4 +4536,488 @@ summary,
 
 .heat-3d-hint[hidden] {
   display: none;
+}
+
+/* ==========================================================================
+ * v6 (2026-12-11) — 핏치(Pitch) 대조 리디자인
+ *
+ * 1. P1 토큰: 주 CTA #15A34A(눌림 #0E8A3D), #22C55E는 데이터 색으로만.
+ *    그라디언트·그린 글로우 없음 → 평면 1겹 면 + 1겹 그림자.
+ * 2. 글자: 제목 20/700 · 카드 17/600 · 본문 500 · 탭 라벨 11.5px.
+ * 3. 터치 타깃: 칩·세그먼트 44px.
+ * 4. 경기 상세 요약 카드(그린 1px 테두리) · 전술판 기본 노출.
+ * 5. 히트맵: 밝은 가로 피치, 칩·2D/3D는 피치 밖 위쪽, 한 줄 인사이트,
+ *    2×2 수치, 공유 카드 버튼.
+ * ====================================================================== */
+
+/* ---------------------------------------------------------- 1. 컨트롤 크기 */
+
+.chip-row {
+  gap: 6px;
+}
+
+.chip {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  border: 0;
+  background: #eef1f5;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.chip.is-active {
+  background: var(--brand-strong);
+  color: #fff;
+}
+
+.chip.is-active .chip-count {
+  color: rgba(255, 255, 255, 0.8);
+}
+
+/* 라인업 쿼터 세그먼트 — 전폭, 44px */
+.quarter-tabs {
+  gap: 3px;
+  padding: 4px;
+  border-radius: 12px;
+  background: #eef1f5;
+}
+
+.quarter-tab {
+  height: 40px;
+  min-height: 40px;
+  border-radius: 9px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.quarter-tab.is-active {
+  background: var(--surface);
+  color: var(--brand-ink);
+  box-shadow: var(--shadow-1);
+}
+
+/* ------------------------------------------------------------- 2. 전술판 */
+
+/* 잔디는 평면 한 색. 그라디언트·화이트 글로우 없음. */
+.pitch-wrap {
+  background: #238b53;
+  border-radius: 16px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+}
+
+.pitch-empty {
+  background: rgba(8, 38, 22, 0.26);
+  backdrop-filter: blur(1px);
+  -webkit-backdrop-filter: blur(1px);
+}
+
+.pitch-empty-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  max-width: 250px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.pitch-empty-card b {
+  color: #fff;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.pitch-empty-card span {
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.pitch-empty-action {
+  margin-top: 8px;
+  background: #fff;
+  color: var(--brand-ink);
+  box-shadow: none;
+}
+
+/* --------------------------------------------------------- 3. 경기 상세 */
+
+.match-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px 18px;
+  border: 1px solid var(--brand);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.match-summary-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.match-summary-kind {
+  color: var(--brand-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.match-summary-dday {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  margin-left: auto;
+  padding: 0 9px;
+  border-radius: 7px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.match-summary-dday.is-today {
+  background: var(--brand);
+  color: #fff;
+}
+
+.match-summary-title {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+}
+
+.match-summary-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-top: 2px;
+}
+
+.match-summary-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.match-summary-line svg {
+  flex: 0 0 auto;
+  color: var(--ink-4);
+}
+
+.match-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+/* --------------------------------------------------------- 4. 히트맵 카드 */
+
+.heat-card {
+  gap: 12px;
+}
+
+.heat-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 0;
+}
+
+/* 2D/3D는 위 줄 오른쪽, 쿼터 칩은 그 아래 전폭 한 줄 — 필드 위에는 아무것도 없다. */
+.heat-toolbar .heat-view-toggle {
+  order: 1;
+  margin-left: auto;
+}
+
+.heat-chips {
+  order: 2;
+  flex: 1 0 100%;
+  min-width: 0;
+  padding: 0;
+}
+
+.heat-canvas-wrap {
+  border-radius: 14px;
+  background: #5cae72;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.heat-canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* 2D / 3D: 캔버스 위가 아니라 카드 안쪽 위에 붙은 세그먼트 */
+.heat-view-toggle {
+  position: static;
+  flex: 0 0 auto;
+  gap: 2px;
+  padding: 3px;
+  border: 0;
+  border-radius: 999px;
+  background: #eef1f5;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  box-shadow: none;
+}
+
+.heat-view-btn {
+  min-width: 42px;
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.heat-view-btn.is-active {
+  background: var(--surface);
+  color: var(--brand-ink);
+  box-shadow: var(--shadow-1);
+}
+
+.heat-view-reset {
+  top: 8px;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  background: rgba(255, 255, 255, 0.86);
+  color: var(--ink-2);
+  box-shadow: var(--shadow-1);
+}
+
+.heat-legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.heat-legend .heat-scale {
+  flex: 1;
+  min-width: 0;
+}
+
+/* 히트맵 칩은 카드 폭 안에 '전체 + 쿼터'가 한 번에 보이도록 조금 좁게 */
+.heat-chips {
+  gap: 6px;
+}
+
+.heat-chips .chip {
+  padding: 0 9px;
+  font-size: 13px;
+}
+
+.heat-card .heat-caption {
+  margin: -4px 0 0;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--ink-4);
+  line-height: 1.4;
+}
+
+/* 쿼터 타이머 시간 칩도 44px 유지 (.qt-targets .chip의 32px을 덮는다) */
+.qt-targets .chip {
+  height: 44px;
+  min-height: 44px;
+  padding: 0 11px;
+  font-size: 13px;
+}
+
+.heat-scale-bar {
+  background: linear-gradient(90deg, #15a34a 0%, #65c45c 26%, #facc15 52%, #f97316 74%, #ef4444 100%);
+  opacity: 1;
+}
+
+.heat-scale-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-4);
+}
+
+/* 한 줄 인사이트 — 화면당 하나뿐인 정보 스트립 */
+.heat-insight {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 11px 13px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
+.heat-insight svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--brand-ink);
+}
+
+.heat-insight[hidden] {
+  display: none;
+}
+
+.heat-stats {
+  gap: 8px;
+}
+
+.heat-stats .kpi {
+  padding: 12px 13px 11px;
+  border: 0;
+  background: var(--surface-2);
+  box-shadow: none;
+}
+
+.heat-stats .kpi-value {
+  font-size: 22px;
+}
+
+.heat-3d-hint {
+  margin: 0;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ink-4);
+}
+
+/* ------------------------------------------------------------ 5. 세션 행 */
+
+.session-row {
+  gap: 12px;
+  padding: 14px 16px;
+  border-top: 0;
+  box-shadow: inset 0 -1px 0 rgba(16, 24, 40, 0.05);
+  background: var(--surface);
+}
+
+.session-row:first-child {
+  box-shadow: none;
+}
+
+.session-quarter {
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 700;
+  vertical-align: middle;
+}
+
+.session-row .chev {
+  flex: 0 0 auto;
+  color: var(--ink-4);
+}
+
+.session-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+/* --------------------------------------------------------- 6. 프로필 카드 */
+
+.profile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+
+/* --------------------------------------------------- 7. 파랑 정리 (P1-7) */
+
+/* 부회장은 브랜드 민트로 — 파랑은 포지션 DF 전용으로 남긴다. */
+.badge-vice {
+  color: var(--brand-ink);
+  background: var(--brand-soft);
+}
+
+.team-banner-tags .badge-vice {
+  color: var(--brand-deep);
+  background: rgba(232, 248, 239, 0.92);
+}
+
+/* 자체전은 중립 회색 — 매칭(그린)과 구분하면서 브랜드 밖 파랑을 뺀다. */
+.type-chip.is-scrimmage {
+  background: #eef1f5;
+  color: var(--ink-3);
+}
+
+.quarter-step.is-add {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+/* 회장 배지는 평면 골드(그라디언트 없음) */
+.badge-president,
+.team-banner-tags .badge-president {
+  background: #f8d98a;
+  box-shadow: none;
+  color: #4a3500;
+}
+
+/* 휘슬 테스트는 카드 안 유일한 텍스트 버튼(알약 아님) — 1Q 대기 배지와 위계를 나눈다 */
+.qt-test {
+  height: 32px;
+  padding: 0 6px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.qt-test:active {
+  background: var(--surface-3);
+}
+
+/* 쿼터 카드: − [6쿼터] + 를 한 줄 스테퍼로 (전폭 '+ 쿼터 추가' 버튼과 위계 붕괴 제거) */
+.quarter-stepper {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quarter-stepper .quarter-step {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+}
+
+.quarter-stepper .quarter-value {
+  font-size: 26px;
+}
+
+/* 마감된 투표: 내가 고른 항목만 또렷하게, 나머지는 흐리게 */
+.vote-btn:disabled {
+  opacity: 0.45;
+}
+
+.vote-btn.is-active:disabled {
+  opacity: 1;
 }

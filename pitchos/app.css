@@ -18,17 +18,20 @@
  * 화면 코드는 의미 토큰만 쓰고, 원시값은 이 블록 밖으로 나오지 않는다. */
 
 :root {
-  /* pitch green — 500이 주 CTA, 600/700은 작은 글자·아이콘용 잉크 */
-  --brand: #22c55e;
-  --brand-strong: #16a34a;
-  --brand-deep: #0b7032;
-  --brand-ink: #0e8a3d;
+  /* pitch green — 500이 주 CTA, 600/700은 눌린 상태·작은 글자용 잉크.
+   * #22C55E는 CTA가 아니라 데이터(포지션 MF·차트) 색으로만 쓴다: 흰 글자 대비
+   * 2.28:1이라 버튼 바탕으로는 읽히지 않는다. #15A34A + 흰 글자는 3.30:1. */
+  --brand: #15a34a;
+  --brand-strong: #0e8a3d;
+  --brand-deep: #06401d;
+  --brand-ink: #0b7a3c;
   --brand-soft: #e8f8ef;
   --brand-line: #cdefd9;
+  --brand-data: #22c55e;
   --neon: #76fd0f;
 
   /* 시맨틱 상태 */
-  --green: #16a34a;
+  --green: #15a34a;
   --green-soft: #e8f8ef;
   --amber: #f5a623;
   --amber-soft: #fff6e6;
@@ -42,7 +45,7 @@
   --pos-df: #3b82f6;
   --pos-df-soft: #e7f0ff;
   --pos-df-ink: #1d4ed8;
-  --pos-mf: #22c55e;
+  --pos-mf: #22c55e; /* 데이터 전용 — CTA로 쓰지 않는다 */
   --pos-mf-soft: #ddf7e7;
   --pos-mf-ink: #0b7a3c;
   --pos-fw: #ef4444;
@@ -55,8 +58,8 @@
   --ink-3: #6b7684;
   --ink-4: #98a1ad;
 
-  /* 면: 오프화이트 바탕 위 흰 카드 */
-  --bg: #f5f6f8;
+  /* 면: 단색 오프화이트 바탕 위 흰 카드 (radial-gradient 없음) */
+  --bg: #f2f4f6;
   --surface: #ffffff;
   --surface-2: #f8f9fb;
   --surface-3: #eef0f3;
@@ -67,16 +70,17 @@
   --turf-deep: #101518;
   --turf: #1b2521;
 
-  --r-xl: 22px;
+  /* 모서리 사다리: 8 · 12 · 16 · 20 · 24 (칩·알약은 999) */
+  --r-xl: 24px;
   --r-lg: 16px;
   --r-md: 12px;
-  --r-sm: 9px;
+  --r-sm: 8px;
 
-  /* 그림자: 단일 레이어·저채도 */
-  --shadow-1: 0 1px 3px rgba(23, 23, 25, 0.06);
-  --shadow-2: 0 4px 12px rgba(23, 23, 25, 0.07);
-  --shadow-lg: 0 10px 28px rgba(23, 23, 25, 0.1);
-  --shadow-green: 0 4px 12px rgba(22, 163, 74, 0.28);
+  /* 그림자: 단일 레이어·저채도. 그린 그림자는 쓰지 않는다. */
+  --shadow-1: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);
+  --shadow-2: 0 2px 8px rgba(16, 24, 40, 0.06);
+  --shadow-lg: 0 8px 24px rgba(16, 24, 40, 0.1);
+  --shadow-green: 0 1px 3px rgba(16, 24, 40, 0.08);
 
   --font: 'Pretendard Variable', Pretendard, -apple-system, BlinkMacSystemFont, system-ui,
     'Apple SD Gothic Neo', 'Malgun Gothic', 'Segoe UI', Roboto, sans-serif;
@@ -104,6 +108,7 @@ body {
   color: var(--ink);
   font-family: var(--font);
   font-size: 15px;
+  font-weight: 500;
   line-height: 1.5;
   letter-spacing: -0.01em;
   -webkit-font-smoothing: antialiased;
@@ -367,11 +372,11 @@ p {
   align-items: center;
   justify-content: center;
   gap: 3px;
-  min-height: 46px;
+  min-height: 48px;
   padding: 4px 0 2px;
   border-radius: 14px;
   color: var(--ink-4);
-  font-size: 10.5px;
+  font-size: 11.5px;
   font-weight: 600;
   letter-spacing: -0.01em;
   transition: color 0.15s ease;
@@ -533,9 +538,10 @@ p {
 }
 
 .btn-primary {
+  /* 평면 채움 1겹 — 그라디언트·그린 글로우 없음 */
   color: #fff;
-  background: linear-gradient(180deg, #2ac765 0%, var(--brand) 55%, #1cb254 100%);
-  box-shadow: var(--shadow-green);
+  background: var(--brand);
+  box-shadow: var(--shadow-1);
 }
 
 .btn-primary:active:not(:disabled) {
@@ -700,8 +706,9 @@ p {
   align-items: center;
   gap: 5px;
   flex: 0 0 auto;
-  height: 34px;
-  padding: 0 13px;
+  /* iOS 최소 터치 44px — 쿼터·세션 칩을 손가락으로 정확히 고를 수 있게 */
+  height: 44px;
+  padding: 0 15px;
   border: 1px solid var(--line);
   border-radius: 999px;
   background: var(--surface);
@@ -713,8 +720,8 @@ p {
 }
 
 .chip.is-active {
-  background: var(--ink);
-  border-color: var(--ink);
+  background: var(--brand-strong);
+  border-color: var(--brand-strong);
   color: #fff;
 }
 
@@ -917,37 +924,16 @@ button.list-row:active {
 .hero {
   position: relative;
   overflow: hidden;
-  padding: 15px 18px 16px;
+  padding: 16px 18px;
   border-radius: var(--r-xl);
   color: #fff;
-  background:
-    radial-gradient(105% 120% at 92% -30%, rgba(34, 197, 94, 0.34) 0%, rgba(34, 197, 94, 0) 62%),
-    linear-gradient(160deg, #12181b 0%, #17231d 58%, #0e1512 100%);
-  box-shadow: var(--shadow-lg);
+  /* 단색 차콜 1겹 — 방사형 그린 글로우 없음 */
+  background: #171a1c;
+  box-shadow: var(--shadow-1);
   isolation: isolate;
 }
 
-/* 잔디 결: 경기장 위에 앉은 카드라는 질감만 남기고, 그린은 위쪽 모서리 한 줄에만. */
-.hero::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: linear-gradient(90deg, var(--brand) 0%, var(--neon) 38%, rgba(118, 253, 15, 0) 78%);
-  z-index: -1;
-}
-
-.hero::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    115deg,
-    rgba(255, 255, 255, 0.028) 0 22px,
-    transparent 22px 44px
-  );
-  z-index: -1;
-}
+/* 네온 라인·잔디 결 장식은 없앴다(장식 그린 금지 원칙). */
 
 .hero-top {
   display: flex;
@@ -1466,28 +1452,8 @@ button.list-row:active {
   padding: 20px 18px;
   border-radius: var(--r-xl);
   color: #fff;
-  background:
-    radial-gradient(100% 120% at 88% -40%, rgba(34, 197, 94, 0.3) 0%, rgba(34, 197, 94, 0) 60%),
-    linear-gradient(158deg, #12181b 0%, #17231d 58%, #0e1512 100%);
-  box-shadow: var(--shadow-lg);
-}
-
-.team-banner::before {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: linear-gradient(90deg, var(--brand) 0%, var(--neon) 38%, rgba(118, 253, 15, 0) 78%);
-}
-
-.team-banner::after {
-  content: '';
-  position: absolute;
-  inset: -60% -20% auto auto;
-  width: 210px;
-  height: 210px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.2), transparent 65%);
+  background: #171a1c;
+  box-shadow: var(--shadow-1);
 }
 
 .team-banner .crest {
@@ -1825,9 +1791,23 @@ div.member-row[role='button']:active {
   width: 100%;
   max-width: 34px;
   min-height: 4px;
-  border-radius: 7px 7px 3px 3px;
-  background: linear-gradient(180deg, #4ade80 0%, var(--brand-strong) 100%);
+  border-radius: 6px 6px 2px 2px;
+  background: var(--brand);
   transition: height 0.4s cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+/* 비교 차트: 선택한 쿼터만 진하게, 나머지는 옅게 */
+.chart-bar.is-muted {
+  background: #cfe4d8;
+}
+
+.chart-col.is-active .chart-value {
+  color: var(--brand-ink);
+}
+
+.chart-col.is-active .chart-label {
+  color: var(--ink);
+  font-weight: 800;
 }
 
 .chart-bar.is-rest {
@@ -3183,7 +3163,7 @@ select.input {
   width: 64px;
   height: 64px;
   border-radius: 24px;
-  background: linear-gradient(150deg, #18211d 0%, #0e1512 100%);
+  background: #171a1c;
   color: #fff;
   font-size: 26px;
   font-weight: 800;
@@ -3656,29 +3636,8 @@ body {
   padding: 20px 18px 18px;
   border-radius: var(--r-xl);
   color: #fff;
-  background:
-    radial-gradient(105% 130% at 94% -34%, rgba(34, 197, 94, 0.36) 0%, rgba(34, 197, 94, 0) 62%),
-    linear-gradient(160deg, #12181b 0%, #17231d 58%, #0e1512 100%);
-  box-shadow: var(--shadow-lg);
-}
-
-.auth-hero::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: repeating-linear-gradient(
-    115deg,
-    rgba(255, 255, 255, 0.028) 0 22px,
-    transparent 22px 44px
-  );
-}
-
-.auth-hero::after {
-  content: '';
-  position: absolute;
-  inset: 0 0 auto;
-  height: 2px;
-  background: linear-gradient(90deg, var(--brand) 0%, var(--neon) 38%, rgba(118, 253, 15, 0) 78%);
+  background: #171a1c;
+  box-shadow: var(--shadow-1);
 }
 
 .auth-hero > * {
