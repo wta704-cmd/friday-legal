@@ -1772,3 +1772,17 @@ html[data-theme='dark'] .heat-3d-hint {
 .hero-v3 .hero-photo img {
   filter: saturate(1.02) brightness(0.95);
 }
+
+/* 1탭 초대 링크: 라벨은 한 줄, 긴 링크만 말줄임 */
+.v3-invite .linkrow {
+  white-space: nowrap;
+}
+
+.v3-invite .linkrow > span:first-child {
+  flex: 0 0 auto;
+}
+
+.v3-invite .linkrow .u {
+  flex: 1 1 auto;
+  min-width: 0;
+}
