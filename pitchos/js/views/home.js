@@ -172,6 +172,13 @@ function opponentName(match) {
   return title || '상대 팀';
 }
 
+const VOTE_CHOICES = [
+  { status: 'going', label: '참석', tone: 'ok', iconName: 'check' },
+  { status: 'late', label: '지각', tone: 'warn', iconName: 'clock' },
+  { status: 'maybe', label: '미정', tone: 'muted', iconName: 'help' },
+  { status: 'declined', label: '불참', tone: 'bad', iconName: 'x' },
+];
+
 function askLateMinutes(match, current, onChange) {
   const options = [5, 10, 15, 20, 30, 45, 60];
   const sheet = openSheet({
