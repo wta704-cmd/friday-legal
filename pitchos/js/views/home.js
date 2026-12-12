@@ -40,7 +40,7 @@ import {
   pitchBoard,
   avatarStack,
 } from '../ui.js';
-import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
+import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam } from './teamForms.js';
 import { openVenueBrowser, venueCard, venuePicker, courtVisual } from './venues.js';
 import { openWatchUpload } from './records.js';
@@ -1945,6 +1945,7 @@ async function build(root, ctx) {
       title: '경기·투표',
       brand: true,
       subtitle: team ? `${team.name} · ${fmt.MODE_LABEL[team.mode] || team.mode}` : '팀을 먼저 만들어 주세요',
+      onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
       right: [
         canManage() ? iconButton('plus', '경기 만들기', () => openCreateMatch(ctx)) : null,
         iconButton('refresh', '새로고침', () => {
@@ -1967,8 +1968,6 @@ async function build(root, ctx) {
     );
     return screen;
   }
-
-  content.appendChild(teamSwitcher(() => ctx.render()));
 
   await loadMatches(team.id);
   const now = Date.now();

@@ -1040,6 +1040,104 @@ export const board = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 인원 모집 (0021 recruit_posts · recruit_applications)
+// ---------------------------------------------------------------------------
+//
+// 0021이 아직 적용되지 않은 서버에서는 `/recruit_feed`가 PGRST205로 실패한다.
+// 화면은 이 오류를 "아직 준비 안 됨"으로 다루고 나머지 탭은 그대로 쓴다.
+
+const RECRUIT_COLUMNS =
+  'id,author_id,author_name,author_avatar,author_preset,sport,region_sido,region_sigungu,match_date,start_time,venue_name,venue_address,title,note,need_count,positions,level,fee,contact_info,status,deadline,joined_count,joined_by_me,created_at,updated_at';
+
+export const recruit = {
+  /** 모집 글 목록. 상태·포지션 필터는 화면에서 건다(마감·정원은 계산 값). */
+  list({ limit = 80 } = {}) {
+    return request(
+      `/recruit_feed${qs({
+        select: RECRUIT_COLUMNS,
+        order: 'match_date.asc,start_time.asc',
+        limit,
+      })}`,
+    );
+  },
+
+  async create(payload) {
+    const rows = await request('/recruit_posts', {
+      method: 'POST',
+      body: payload,
+      prefer: 'return=representation',
+    });
+    return Array.isArray(rows) ? rows[0] || null : rows || null;
+  },
+
+  update(id, patch) {
+    return request(`/recruit_posts?id=eq.${id}`, {
+      method: 'PATCH',
+      body: patch,
+      prefer: 'return=minimal',
+    });
+  },
+
+  remove(id) {
+    return request(`/recruit_posts?id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+  },
+
+  /** 신청자 명단(신청한 사람 이름·포지션·한마디). */
+  applicants(postId) {
+    return request(
+      `/recruit_applicant_feed${qs({
+        select: 'post_id,user_id,display_name,avatar_path,avatar_preset,position,message,status,created_at',
+        post_id: `eq.${postId}`,
+        status: 'eq.joined',
+        order: 'created_at.asc',
+      })}`,
+    );
+  },
+
+  /** 참여 신청 — 정원·마감을 서버(RPC)가 다시 확인한다. */
+  apply(postId, { position = 'ANY', message = '' } = {}) {
+    return request('/rpc/recruit_apply', {
+      method: 'POST',
+      body: { p_post: postId, p_position: position, p_message: message },
+    });
+  },
+
+  /** 신청 취소. */
+  cancel(postId) {
+    return request('/rpc/recruit_cancel', { method: 'POST', body: { p_post: postId } });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 자유 게시판 댓글 (0021 board_comments)
+// ---------------------------------------------------------------------------
+
+export const boardComments = {
+  list(postId) {
+    return request(
+      `/board_comment_feed${qs({
+        select: 'id,post_id,author_id,author_name,author_avatar,author_preset,body,created_at',
+        post_id: `eq.${postId}`,
+        order: 'created_at.asc',
+      })}`,
+    );
+  },
+
+  async add(postId, body) {
+    const rows = await request('/board_comments', {
+      method: 'POST',
+      body: { post_id: postId, body },
+      prefer: 'return=representation',
+    });
+    return Array.isArray(rows) ? rows[0] || null : rows || null;
+  },
+
+  remove(id) {
+    return request(`/board_comments?id=eq.${id}`, { method: 'DELETE', prefer: 'return=minimal' });
+  },
+};
+
 export const pitches = {
   list(teamId) {
     const base =

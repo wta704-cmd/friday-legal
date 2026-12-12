@@ -7,6 +7,7 @@ import { renderAuth } from './views/auth.js';
 import { renderHome } from './views/home.js';
 import { renderTeam } from './views/team.js';
 import { renderRecords } from './views/records.js';
+import { renderBoard } from './views/board.js';
 import { renderMy } from './views/my.js';
 import { getQuarterTimer, destroyQuarterTimer } from './quarterTimerStore.js';
 import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh } from './ui.js';
@@ -16,11 +17,12 @@ import { initTheme } from './lib/theme.js';
 const RENDERERS = {
   home: renderHome,
   records: renderRecords,
+  board: renderBoard,
   team: renderTeam,
   my: renderMy,
 };
 
-// 하단 4탭 — 경기 · 기록 · 팀 · 마이. 게시판은 팀 탭의 '매칭·양도' 구역으로 들어갔다.
+// 하단 5탭 — 경기 · 기록 · 게시판 · 팀 · 마이. 게시판은 인원 모집·매칭·양도·자유.
 const TAB_VIEWS = TABS.map((tab) => ({ ...tab, render: RENDERERS[tab.id] }));
 
 // 테마는 첫 페인트 전(index.html 인라인)에 한 번 칠해지고, 여기서 시스템 변경을

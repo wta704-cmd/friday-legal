@@ -76,3 +76,4 @@
   `js/views/{home,records,team,my,board,teamForms}.js` 갱신. 셸 캐시 `jokbal-shell-v36`.
   0020 마이그레이션이 아직 적용되지 않은 서버에서도 경기 생성은 9인자로 자동 폴백하고
   venue_id 열·카탈로그 조회는 조용히 생략합니다.
+- 2026-12-12 web-0.9.0 5탭 + 게시판 분리(인원 모집·매칭·양도·자유) + v9 UI (pitch-os#76): 하단 탭을 경기·기록·게시판·팀·마이 5개로. `js/views/{board,recruit,freeboard,boardkit}.js`와 `js/lib/recruit.js`, `v9.css` 추가. 게시판은 인원 모집(카드·필터·신청·상세·글쓰기)·매칭·양도·자유(댓글) 세 구역. 팀 탭은 팀원/구장 두 구역으로, 앱바 부제(팀명)를 눌러 팀을 바꿉니다(팀 필 한 줄 제거). 인원 모집·자유·댓글은 Supabase 0021이 필요하고, 없으면 모집 구역만 'supabase db push' 안내 카드로 남습니다. 셸 캐시 `jokbal-shell-v37`.

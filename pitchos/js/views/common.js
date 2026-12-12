@@ -10,7 +10,7 @@ import { openCreateTeam, openJoinTeam } from './teamForms.js';
  * brand: true를 주면 제목 자리에 JOKBAL.L 워드마크가 들어간다(홈처럼 브랜드가
  * 곧 화면 이름인 곳). 나머지 화면은 읽기 쉬운 제목을 그대로 쓴다.
  */
-export function appHeader({ title, subtitle = null, right = [], brand = false }) {
+export function appHeader({ title, subtitle = null, right = [], brand = false, onSubtitleTap = null }) {
   return h(
     'header',
     { class: 'appbar' },
@@ -20,7 +20,16 @@ export function appHeader({ title, subtitle = null, right = [], brand = false })
       brand
         ? h('div', { class: 'appbar-brand' }, wordmark({ className: 'appbar-wordmark' }))
         : h('h1', { class: 'appbar-title' }, title),
-      subtitle ? h('p', { class: 'appbar-sub' }, subtitle) : null,
+      subtitle
+        ? onSubtitleTap
+          ? h(
+              'button',
+              { class: 'appbar-sub is-switch', type: 'button', 'aria-label': `${subtitle} · 팀 변경`, onclick: onSubtitleTap },
+              h('span', null, subtitle),
+              icon('chevronDown', { size: 12 }),
+            )
+          : h('p', { class: 'appbar-sub' }, subtitle)
+        : null,
     ),
     h('div', { class: 'appbar-actions' }, ...right.filter(Boolean)),
   );

@@ -40,10 +40,9 @@ import {
   normalizeMode,
 } from '../lib/positions.js';
 import { h, crest, personAvatar, badge, button, icon, openSheet, confirmDialog, toast, section, list, spinner, mount } from '../ui.js';
-import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
+import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
-import { boardBody } from './board.js';
 
 async function copyInvite(team) {
   const code = String(team.invite_code || '');
@@ -530,6 +529,7 @@ async function build(root, ctx) {
   const header = appHeader({
     title: '팀',
     subtitle: team ? `${team.name} · ${MODE_LABEL[team.mode] || team.mode}` : '팀을 만들거나 참여하세요',
+    onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
     right: [
       team && crew
         ? iconButton('edit', '팀 수정', () => openEditTeam(team, { onDone: () => ctx.render() }))
@@ -553,15 +553,13 @@ async function build(root, ctx) {
     return screen;
   }
 
-  content.appendChild(teamSwitcher(() => ctx.render()));
   await loadMembers(team.id);
   const manager = canManage();
   const active = state.members.filter((member) => member.status === 'active');
 
-  // v3 팀 탭: 팀원 / 매칭·양도 / 구장 세그먼트. 예전 #/board는 매칭·양도로 열린다.
+  // 팀 탭: 팀원 / 구장. 매칭·양도는 web-0.9.0에서 게시판 탭으로 나갔다.
   const SEGMENTS = [
     { id: 'members', label: '팀원' },
-    { id: 'board', label: '매칭·양도' },
     { id: 'venues', label: '구장' },
   ];
   let activeSeg = SEGMENTS.some((seg) => seg.id === ctx.route?.seg) ? ctx.route.seg : 'members';
@@ -667,9 +665,6 @@ async function build(root, ctx) {
       ),
     ),
   );
-
-  // ------------------------------------------------------------------ 매칭·양도
-  const boardZone = h('div', { class: 'stack' }, boardBody(ctx, { onDone: () => ctx.render() }));
 
   // ------------------------------------------------------------------ 구장
   const venueZone = h('div', { class: 'stack' });
@@ -863,7 +858,6 @@ async function build(root, ctx) {
       node?.setAttribute('aria-selected', seg.id === activeSeg ? 'true' : 'false');
     }
     if (activeSeg === 'members') mount(body, memberZone, manage);
-    else if (activeSeg === 'board') mount(body, boardZone);
     else {
       mount(body, venueZone);
       void drawVenues();

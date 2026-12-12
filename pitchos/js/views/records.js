@@ -37,7 +37,7 @@ import {
   mount,
   confirmDialog,
 } from '../ui.js';
-import { appHeader, teamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
+import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 
 const SAMPLE_GPX = new URL('../../samples/apple-watch-futsal-sample.gpx', import.meta.url);
 
@@ -1636,6 +1636,7 @@ async function build(root, ctx) {
   const header = appHeader({
     title: '기록',
     subtitle: team ? `${team.name} · 내 퍼포먼스` : '내 기록',
+    onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
     right: [
       iconButton('share', '워치 기록 올리기', () => openWatchUpload(ctx)),
       iconButton('refresh', '새로고침', () => ctx.render()),
@@ -1645,7 +1646,6 @@ async function build(root, ctx) {
   const screen = h('div', { class: 'screen' }, header, content);
 
   if (state.teams.length) {
-    content.appendChild(teamSwitcher(() => ctx.render()));
     await Promise.all([loadMembers(), loadMatches()]);
   }
 

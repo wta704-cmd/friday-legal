@@ -28,6 +28,10 @@ import {
 } from '../lib/board.js';
 import { h, button, icon, chip, personAvatar, openSheet, confirmDialog, toast, emptyState, spinner } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
+import { authorOf, field, segRow, copyText, timeAgo } from './boardkit.js';
+import { recruitBody, openRecruitCompose } from './recruit.js';
+import { freeBody, openFreeCompose } from './freeboard.js';
+import { routeHash } from '../lib/tabs.js';
 
 // 탭을 오가도 고른 필터가 유지되게 모듈에 둔다.
 const view = { filters: { ...EMPTY_FILTERS }, posts: [], loaded: false };
@@ -42,82 +46,6 @@ if (typeof window !== 'undefined') {
 // ---------------------------------------------------------------------------
 // 작은 조각
 // ---------------------------------------------------------------------------
-
-/** 게시판 행(author_name·author_avatar·author_preset)을 아바타가 읽는 모양으로. */
-function authorOf(post) {
-  return {
-    display_name: post.author_name || '익명',
-    avatar_path: post.author_avatar || null,
-    avatar_preset: post.author_preset || null,
-  };
-}
-
-function field(label, control, hint = null) {
-  return h(
-    'label',
-    { class: 'field' },
-    h('span', { class: 'field-label' }, label),
-    control,
-    hint ? h('span', { class: 'field-hint' }, hint) : null,
-  );
-}
-
-function segRow(options, value, onChange) {
-  const row = h('div', { class: 'vote-seg', style: { gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` } });
-  function draw() {
-    row.replaceChildren(
-      ...options.map((option) =>
-        h(
-          'button',
-          {
-            class: `vote-btn${value === option.value ? ' is-active vote-ok' : ''}`,
-            type: 'button',
-            'aria-pressed': value === option.value ? 'true' : 'false',
-            onclick: () => {
-              value = option.value;
-              draw();
-              onChange?.(value);
-            },
-          },
-          h('span', null, option.label),
-          option.hint ? h('span', { class: 'sport-format' }, option.hint) : null,
-        ),
-      ),
-    );
-  }
-  draw();
-  return row;
-}
-
-async function copyText(text, label) {
-  try {
-    if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-    else {
-      const area = h('textarea', { class: 'offscreen' }, text);
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand('copy');
-      area.remove();
-    }
-    toast(`${label}을(를) 복사했습니다.`, { kind: 'ok' });
-  } catch {
-    toast(text, { ms: 4000 });
-  }
-}
-
-function timeAgo(value) {
-  const then = new Date(value).getTime();
-  if (!Number.isFinite(then)) return '';
-  const diff = Date.now() - then;
-  if (diff < 60_000) return '방금';
-  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)}분 전`;
-  if (diff < 86_400_000) return `${Math.floor(diff / 3_600_000)}시간 전`;
-  if (diff < 7 * 86_400_000) return `${Math.floor(diff / 86_400_000)}일 전`;
-  const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit' }).format(
-    new Date(then),
-  );
-  return p.replace('-', '.');
-}
 
 // ---------------------------------------------------------------------------
 // 카드 · 목록
@@ -548,8 +476,8 @@ export function openCompose({ onDone } = {}) {
 // ---------------------------------------------------------------------------
 
 function filterBar(onChange) {
-  const categoryChips = h('div', { class: 'chip-row' });
-  const sportChips = h('div', { class: 'chip-row' });
+  const categoryChips = h('div', { class: 'v9-chips' });
+  const sportChips = h('div', { class: 'v9-chips' });
 
   function drawCategories() {
     categoryChips.replaceChildren(
@@ -557,6 +485,10 @@ function filterBar(onChange) {
       ...CATEGORIES.map((item) =>
         chip(item.label, { active: view.filters.category === item.value, onClick: () => set({ category: item.value }) }),
       ),
+      chip('마감 제외', {
+        active: view.filters.hideClosed,
+        onClick: () => set({ hideClosed: !view.filters.hideClosed }),
+      }),
     );
   }
   function drawSports() {
@@ -578,7 +510,7 @@ function filterBar(onChange) {
   const regionSelect = h(
     'select',
     {
-      class: 'input board-region-select',
+      class: 'v9-region-select',
       'aria-label': '지역',
       onchange: () => set({ sido: regionSelect.value }),
     },
@@ -587,45 +519,33 @@ function filterBar(onChange) {
   );
   function drawRegion() {
     regionSelect.value = view.filters.sido;
-    closedChip.classList.toggle('is-active', view.filters.hideClosed);
   }
-
-  const closedChip = chip('마감 제외', {
-    active: view.filters.hideClosed,
-    onClick: () => set({ hideClosed: !view.filters.hideClosed }),
-  });
 
   drawCategories();
   drawSports();
   drawRegion();
 
+  categoryChips.classList.add('is-scroll');
   return h(
     'div',
-    { class: 'board-filters' },
+    { class: 'v9-filters' },
     categoryChips,
-    h('div', { class: 'board-filter-row' }, sportChips, closedChip),
-    regionSelect,
+    h('div', { class: 'v9-filter-row' }, sportChips, regionSelect),
   );
 }
 
 /**
- * 매칭·양도 게시판 본문 — 팀 탭의 '매칭·양도' 구역과 (옛 링크용) 게시판 화면이 함께 쓴다.
+ * 매칭·양도 구역 본문 — 게시판 탭의 둘째 구역과 (옛 링크·테스트용) 단독 화면이 함께 쓴다.
  * 필터·목록·글쓰기를 스스로 관리하고, 새로고침은 `body.reload()`로 부른다.
  */
 export function boardBody(ctx, { onDone = null } = {}) {
-  const listBox = h('div', { class: 'board-list' });
-  const writeButton = h(
-    'button',
-    { class: 'btn btn-soft btn-sm', type: 'button', onclick: () => openCompose({ onDone: () => reload(true) }) },
-    icon('plus', { size: 15 }),
-    '글쓰기',
-  );
+  const listBox = h('div', { class: 'v9-list board-list' });
+  const countText = h('span', null, '');
   const content = h(
     'div',
-    { class: 'board-body' },
-    h('div', { class: 'v3-sec' }, h('h3', null, '동네 매칭·구장 양도'), h('span', null, '우리 동네 팀과 자리')),
+    { class: 'v9-body' },
     filterBar(() => reload(true)),
-    h('div', { class: 'row', style: { gap: '8px' } }, writeButton),
+    h('div', { class: 'v9-list-meta' }, countText),
     listBox,
   );
 
@@ -661,7 +581,10 @@ export function boardBody(ctx, { onDone = null } = {}) {
   }
 
   function draw() {
-    const visible = sortPosts(filterPosts(view.posts, view.filters));
+    // 자유 글은 자유 구역에서만 보인다(날짜·구장이 없는 글이라 매칭·양도 카드에 어울리지 않는다).
+    const marketPosts = view.posts.filter((post) => post.category !== 'free');
+    const visible = sortPosts(filterPosts(marketPosts, view.filters));
+    countText.textContent = visible.length ? `${visible.length}개 글` : '';
     if (!visible.length) {
       listBox.replaceChildren(
         emptyState({
@@ -692,19 +615,70 @@ export function boardBody(ctx, { onDone = null } = {}) {
   return content;
 }
 
+// ---------------------------------------------------------------------------
+// 화면 — 게시판 탭 (인원 모집 · 매칭·양도 · 자유)
+// ---------------------------------------------------------------------------
+
+export const BOARD_SEGMENTS = [
+  { id: 'recruit', label: '인원 모집' },
+  { id: 'market', label: '매칭·양도' },
+  { id: 'free', label: '자유' },
+];
+
+const WRITE_LABEL = { recruit: '모집', market: '글쓰기', free: '자유 글' };
+
+function bodyFor(seg, ctx) {
+  if (seg === 'recruit') return recruitBody(ctx);
+  if (seg === 'free') return freeBody(ctx);
+  return boardBody(ctx);
+}
+
+function writeFor(seg, screen) {
+  const done = () => screen.reload(true);
+  if (seg === 'recruit') openRecruitCompose({ onDone: done });
+  else if (seg === 'free') openFreeCompose({ onDone: done });
+  else openCompose({ onDone: done });
+}
+
 async function build(root, ctx) {
+  const active = BOARD_SEGMENTS.some((seg) => seg.id === ctx.route?.seg) ? ctx.route.seg : 'recruit';
+  const body = bodyFor(active, ctx);
+
+  const segBar = h('div', { class: 'v9-seg', role: 'tablist', 'aria-label': '게시판 구역' });
+  segBar.replaceChildren(
+    ...BOARD_SEGMENTS.map((seg) =>
+      h(
+        'button',
+        {
+          class: `v9-seg-btn${seg.id === active ? ' is-active' : ''}`,
+          type: 'button',
+          role: 'tab',
+          'aria-selected': seg.id === active ? 'true' : 'false',
+          onclick: () => {
+            if (seg.id === active) return;
+            window.location.hash = routeHash('board', seg.id);
+          },
+        },
+        seg.label,
+      ),
+    ),
+  );
+
+  const writeButton = h(
+    'button',
+    { class: 'v9-write', type: 'button', onclick: () => writeFor(active, screen) },
+    icon('plus', { size: 16 }),
+    h('span', null, WRITE_LABEL[active]),
+  );
+
   const header = appHeader({
-    title: '매칭·양도',
-    subtitle: '동네 풋살·축구 매칭과 구장 양도',
-    right: [
-      iconButton('plus', '글쓰기', () => openCompose({ onDone: () => screen.reload(true) })),
-      iconButton('refresh', '새로고침', () => screen.reload(true)),
-    ],
+    title: '게시판',
+    subtitle: '인원 모집 · 매칭·양도 · 자유',
+    right: [writeButton, iconButton('refresh', '새로고침', () => screen.reload(true))],
   });
-  const body = boardBody(ctx);
-  const content = h('div', { class: 'content' }, body);
+  const content = h('div', { class: 'content' }, segBar, body);
   const screen = h('div', { class: 'screen' }, header, content);
-  screen.reload = (force) => body.reload(force);
+  screen.reload = (force) => body.reload?.(force);
   return screen;
 }
 
@@ -712,4 +686,3 @@ export async function renderBoard(root, ctx) {
   const screen = await renderScreen(root, ctx, () => build(root, ctx));
   await screen?.reload?.(false);
 }
-
