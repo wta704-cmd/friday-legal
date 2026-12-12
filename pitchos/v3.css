@@ -1731,3 +1731,44 @@ html[data-theme='dark'] .hero-v3 .venue-visual.is-soccer {
   font-weight: 700;
   line-height: 0;
 }
+
+/* 히트맵 카드 부품 중 다크에서 대비가 어긋나던 곳 */
+html[data-theme='dark'] .heat-view-toggle,
+html[data-theme='dark'] .heat-view-btn.is-active {
+  background: var(--v3-seg-bg);
+  color: var(--ink);
+}
+
+html[data-theme='dark'] .heat-view-btn.is-active {
+  background: var(--v3-seg-on);
+  color: var(--brand-ink);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme='dark'] .heat-insight {
+  background: rgba(34, 197, 94, 0.12);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .heat-insight svg {
+  color: #4ade80;
+}
+
+html[data-theme='dark'] .heat-view-reset {
+  background: rgba(20, 26, 34, 0.86);
+  color: var(--ink-2);
+}
+
+html[data-theme='dark'] .heat-caption,
+html[data-theme='dark'] .heat-3d-hint {
+  color: var(--ink-4);
+}
+
+/* 히어로 기본 코트 그림: 밤 경기장처럼 한 단계 가라앉힌다 */
+.hero-v3 .hero-photo .venue-visual {
+  filter: brightness(0.78) saturate(0.95);
+}
+
+.hero-v3 .hero-photo img {
+  filter: saturate(1.02) brightness(0.95);
+}
