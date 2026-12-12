@@ -1124,10 +1124,10 @@ export const boardComments = {
     );
   },
 
-  async add(postId, body) {
+  async add(postId, body, { authorId = null } = {}) {
     const rows = await request('/board_comments', {
       method: 'POST',
-      body: { post_id: postId, body },
+      body: { post_id: postId, body, ...(authorId ? { author_id: authorId } : {}) },
       prefer: 'return=representation',
     });
     return Array.isArray(rows) ? rows[0] || null : rows || null;

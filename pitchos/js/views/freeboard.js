@@ -24,7 +24,6 @@ function isSchemaMissing(error) {
 
 export function openFreeCompose({ onDone } = {}) {
   const draft = { title: '', body: '' };
-  let customSigungu = '';
   const titleInput = h('input', { class: 'input', maxlength: 120, placeholder: '예: 이번 주말 같이 뛸 팀 찾습니다' });
   const bodyInput = h('textarea', {
     class: 'input textarea',
@@ -139,7 +138,7 @@ export function openFreeDetail(post, { onChanged } = {}) {
     if (!body) return;
     send.disabled = true;
     try {
-      await boardComments.add(post.id, body);
+      await boardComments.add(post.id, body, { authorId: state.profile?.id });
       input.value = '';
       await loadComments();
     } catch (error) {

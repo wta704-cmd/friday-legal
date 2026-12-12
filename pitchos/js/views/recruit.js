@@ -42,6 +42,13 @@ if (typeof window !== 'undefined') {
 
 const SETUP_COMMAND = 'supabase db push';
 
+/** 0021이 아직 없는 서버인가(PGRST205 · 테이블 없음). */
+export function isRecruitSchemaMissing(error) {
+  return /PGRST205|recruit_feed|recruit_posts|relation .* does not exist|could not find the table/i.test(
+    `${error?.code || ''} ${error?.message || ''} ${error?.body?.message || ''}`,
+  );
+}
+
 // ---------------------------------------------------------------------------
 // 카드
 // ---------------------------------------------------------------------------
@@ -264,7 +271,10 @@ export function openRecruitDetail(post, { onChanged } = {}) {
       await refreshSheet();
       await onChanged?.();
     } catch (error) {
-      toast(error.message, { kind: 'error', ms: 4200 });
+      toast(
+        isRecruitSchemaMissing(error) ? '신청은 서버 준비(0021) 후에 쓸 수 있어요.' : error.message,
+        { kind: 'error', ms: 4200 },
+      );
     } finally {
       applying = false;
     }
@@ -580,7 +590,12 @@ export function openRecruitCompose({ onDone } = {}) {
         sheet?.close();
         await onDone?.();
       } catch (error) {
-        toast(error.message, { kind: 'error', ms: 4200 });
+        toast(
+          isRecruitSchemaMissing(error)
+            ? '모집 글은 서버 준비(0021 마이그레이션) 후 등록할 수 있어요.'
+            : error.message,
+          { kind: 'error', ms: 4600 },
+        );
       } finally {
         saveButton.disabled = false;
       }
@@ -699,9 +714,7 @@ export function recruitBody(ctx, { onChanged = null } = {}) {
       view.loaded = false;
       // 0021이 아직 적용되지 않은 서버 — 치명 오류가 아니라 '준비 중'이다.
       view.missingAt = Date.now();
-      view.missing = /PGRST205|recruit_feed|relation .* does not exist|could not find the table/i.test(
-        `${error?.code || ''} ${error?.message || ''} ${error?.body?.message || ''}`,
-      );
+      view.missing = isRecruitSchemaMissing(error);
       view.error = error;
       draw();
     }
