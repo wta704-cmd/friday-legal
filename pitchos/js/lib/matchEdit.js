@@ -77,7 +77,7 @@ function clamp(value, { min, max }, fallback) {
  * @param {object} match   지금 DB에 있는 경기 행
  * @param {object} form    편집 시트의 입력값
  *   { title, kind, mode, kickoff(ISO), opponent, pitchName, indoor,
- *     quarterCount, quarterMinutes, deadline(ISO|null) }
+ *     quarterCount, quarterMinutes, deadline(ISO|null), venueId(uuid|null) }
  * @param {{now?:number, followKickoff?:boolean}} options
  *   followKickoff=true면 경기 일시가 바뀔 때 마감을 create_match 규칙으로 다시 계산한다
  *   (사용자가 마감을 직접 고치지 않은 경우 UI가 이 값을 준다).
@@ -161,6 +161,10 @@ export function buildMatchPatch(match, form, { now = Date.now(), followKickoff =
     patch.scrimmage_teams = null;
   }
   set('pitch_name', pitchName, nullable(source.pitch_name));
+  // 구장 연결(0020). null이면 연결을 끊는 것이므로 '바뀐 것'으로 본다.
+  // 같은 구장을 다시 고른 경우에는 patch에서 빠져 수정 요청이 나가지 않는다.
+  const venueId = form.venueId === undefined ? source.venue_id ?? null : nullable(form.venueId);
+  set('venue_id', venueId, source.venue_id ?? null);
   if (kickoff !== null) {
     const iso = new Date(kickoff).toISOString();
     const current = epoch(source.kickoff_at);

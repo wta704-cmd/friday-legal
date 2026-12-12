@@ -257,7 +257,7 @@ export function openEditTeam(team, { onDone } = {}) {
   return sheet;
 }
 
-export function openJoinTeam({ onDone } = {}) {
+export function openJoinTeam({ onDone, initialCode = null } = {}) {
   const code = input({
     label: '초대코드 6자리',
     placeholder: 'ABC123',
@@ -284,33 +284,35 @@ export function openJoinTeam({ onDone } = {}) {
     errorLine.hidden = !message;
   }
 
+  async function lookup() {
+    const value = code.value.trim().toUpperCase();
+    if (value.length !== 6) {
+      showError('초대코드는 6자리입니다.');
+      return;
+    }
+    showError('');
+    lookupButton.disabled = true;
+    try {
+      const team = await teamsApi.preview(value);
+      if (!team) {
+        showError('초대코드에 맞는 팀을 찾지 못했습니다.');
+        return;
+      }
+      state.team = team;
+      state.picked = null;
+      drawTeam();
+    } catch (error) {
+      showError(error.message);
+    } finally {
+      lookupButton.disabled = false;
+    }
+  }
+
   const lookupButton = button('팀 확인', {
     block: true,
     size: 'lg',
     iconName: 'search',
-    onClick: async () => {
-      const value = code.value.trim().toUpperCase();
-      if (value.length !== 6) {
-        showError('초대코드는 6자리입니다.');
-        return;
-      }
-      showError('');
-      lookupButton.disabled = true;
-      try {
-        const team = await teamsApi.preview(value);
-        if (!team) {
-          showError('초대코드에 맞는 팀을 찾지 못했습니다.');
-          return;
-        }
-        state.team = team;
-        state.picked = null;
-        drawTeam();
-      } catch (error) {
-        showError(error.message);
-      } finally {
-        lookupButton.disabled = false;
-      }
-    },
+    onClick: () => lookup(),
   });
 
   codeSection.append(
@@ -320,6 +322,12 @@ export function openJoinTeam({ onDone } = {}) {
     lookupButton,
     h('p', { class: 'hint-box' }, '확인을 누르면 팀 이름과 종목을 먼저 보여 드립니다. 포지션은 그다음에 고를 수 있어요.'),
   );
+
+  // 1탭 초대 링크(#/join/CODE)로 들어오면 코드를 채우고 바로 팀을 확인한다.
+  if (initialCode) {
+    code.input.value = String(initialCode).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6);
+    window.setTimeout(() => void lookup(), 60);
+  }
 
   function drawTeam() {
     const team = state.team;

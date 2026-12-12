@@ -5035,3 +5035,629 @@ summary,
   padding: 0 15px;
   font-size: 13.5px;
 }
+
+
+/* ------------------------------------------------------------------ 9. 구장 카탈로그 (0020)
+ *
+ * 경기 만들기·수정의 구장 입력, 경기 상세의 구장 카드, 구장 고르기 시트.
+ * 토큰: 주 CTA #15A34A, 보조 텍스트 --ink-4(4.8:1), 카드 라운드 16, 터치 44px 이상.
+ * 사진이 없을 때의 기본 그림(.venue-visual)은 우리가 그린 코트 일러스트다 —
+ * 실제 구장 사진이 아니라는 문구(.venue-photo-note)를 항상 함께 보여 준다.
+ */
+
+.venue-picker,
+.venue-picker-empty,
+.venue-picker-card {
+  width: 100%;
+}
+
+.venue-picker-empty {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 64px;
+  padding: 10px 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: #fff;
+}
+
+.venue-picker-empty-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.venue-picker-empty-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.venue-picker-empty-sub {
+  font-size: 12.5px;
+  color: var(--ink-4);
+}
+
+.venue-picker-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 62px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: #fff;
+  box-shadow: var(--shadow-1);
+}
+
+.venue-picker-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: #e8f8ef;
+  color: #0e8a3d;
+  flex: 0 0 auto;
+}
+
+.venue-picker-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.venue-picker-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.venue-picker-sub {
+  font-size: 12.5px;
+  color: var(--ink-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- 고르기 시트 ------------------------------------------------------- */
+
+.venue-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+}
+
+.venue-tab {
+  min-height: 42px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ink-3);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background var(--dur) var(--ease), color var(--dur) var(--ease);
+}
+
+.venue-tab.is-active {
+  background: #fff;
+  color: #0e8a3d;
+  box-shadow: var(--shadow-1);
+}
+
+.venue-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.venue-candidates {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: var(--r-md);
+  background: #fff;
+  overflow: hidden;
+}
+
+.venue-candidate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 60px;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.venue-candidate:last-child {
+  border-bottom: 0;
+}
+
+.venue-candidate:active {
+  background: #f6f8fa;
+}
+
+.venue-candidate:disabled {
+  opacity: 0.55;
+}
+
+.venue-candidate-icon {
+  color: #0e8a3d;
+  flex: 0 0 auto;
+}
+
+.venue-candidate-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.venue-candidate-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.venue-candidate-sub {
+  font-size: 12.5px;
+  color: var(--ink-4);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.venue-candidate-tag {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: #eef1f5;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.venue-search {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.venue-search-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.venue-search-row .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.venue-results {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.venue-warn {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: #fff7e6;
+  color: #7a4d00;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.venue-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--r-md);
+  background: #fff;
+  text-align: center;
+}
+
+.venue-empty-title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.venue-empty-body {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--ink-4);
+}
+
+.venue-manual {
+  display: flex;
+  flex-direction: column;
+}
+
+.venue-locate {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.venue-locate .field-hint {
+  flex: 1 1 160px;
+  margin: 0;
+}
+
+.venue-current {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--r-sm);
+  background: #e8f8ef;
+}
+
+.venue-current-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0e8a3d;
+}
+
+.venue-current-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* --- 경기 상세의 구장 카드 -------------------------------------------- */
+
+.venue-card-holder {
+  display: block;
+}
+
+.venue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.venue-card.is-bare {
+  gap: 8px;
+}
+
+.venue-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.venue-card-head .card-title {
+  margin: 0;
+}
+
+.venue-chips {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.venue-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: var(--r-md);
+  background: #eef1f5;
+}
+
+.venue-photo.is-default {
+  position: relative;
+  padding: 0;
+  overflow: hidden;
+}
+
+.venue-photo.is-default .venue-visual {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+}
+
+.venue-photo-note {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(12, 20, 14, 0.55);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* 기본 코트 그림 — 우리가 그린 것(라이선스 generated와 같은 성격). */
+.venue-visual {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.045) 0 28px, rgba(0, 0, 0, 0.04) 28px 56px),
+    linear-gradient(180deg, #2f9457, #257a47);
+}
+
+.venue-visual.is-soccer {
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 40px, rgba(0, 0, 0, 0.045) 40px 80px),
+    linear-gradient(180deg, #2c8a50, #216b3f);
+}
+
+.venue-visual.is-indoor::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(23, 27, 33, 0.28), rgba(23, 27, 33, 0.12));
+}
+
+.venue-visual-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 2px;
+  background: rgba(255, 255, 255, 0.7);
+}
+
+.venue-visual-circle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 26%;
+  aspect-ratio: 1;
+  transform: translate(-50%, -50%);
+  border: 2px solid rgba(255, 255, 255, 0.7);
+  border-radius: 50%;
+}
+
+.venue-visual-box {
+  position: absolute;
+  top: 50%;
+  width: 14%;
+  height: 46%;
+  transform: translateY(-50%);
+  border: 2px solid rgba(255, 255, 255, 0.7);
+}
+
+.venue-visual-box.left {
+  left: 0;
+  border-left: 0;
+}
+
+.venue-visual-box.right {
+  right: 0;
+  border-right: 0;
+}
+
+.venue-address-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: #f6f8fa;
+  color: var(--ink-2);
+}
+
+.venue-address {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.venue-access {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--r-sm);
+  background: #eef7f1;
+  color: #14532d;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.venue-directions {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.venue-direction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-sm);
+  background: #fff;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.venue-direction:active {
+  background: #f1f4f7;
+}
+
+.venue-bare-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.venue-bare-name {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+/* --- 현장 팁 · 사진 ---------------------------------------------------- */
+
+.venue-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+
+.venue-notes-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.venue-notes-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.venue-notes-count {
+  font-size: 11.5px;
+  color: var(--ink-4);
+}
+
+.venue-note-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.venue-note {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  background: #f6f8fa;
+}
+
+.venue-note-body {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-2);
+  word-break: break-word;
+}
+
+.venue-note-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--ink-4);
+}
+
+.venue-note-remove {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-4);
+  cursor: pointer;
+}
+
+.venue-note-add {
+  display: flex;
+  gap: 8px;
+}
+
+.venue-note-add .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.venue-photos {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.venue-thumb {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: var(--r-sm);
+  background: #eef1f5;
+}
+
+.venue-thumb.is-primary {
+  outline: 2px solid #15a34a;
+  outline-offset: -2px;
+}
+
+.venue-photo-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.venue-consent {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--ink-4);
+}
+
+.venue-consent input {
+  margin-top: 2px;
+  width: 18px;
+  height: 18px;
+  accent-color: #15a34a;
+  flex: 0 0 auto;
+}
+
+.venue-browse-card {
+  display: block;
+}

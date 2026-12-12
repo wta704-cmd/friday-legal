@@ -8,6 +8,7 @@ import { filtersToQuery } from './lib/board.js';
 import { heatmapToStored } from './lib/heatmap.js';
 import { isRecordTooShort } from './lib/gpx.js';
 import { assignmentFor, kstDayRange, planQuarterNumbers, renumberRows } from './lib/quarterNumbering.js';
+import { createMatchBody, isMissingFunction, isMissingRelation, isMissingColumn, isVenueSchemaMissing } from './lib/schemaFallback.js';
 
 export class ApiError extends Error {
   constructor(message, { status = 0, code = null, body = null } = {}) {
@@ -828,36 +829,87 @@ export const teams = {
   },
 };
 
-const MATCH_COLUMNS =
+// 0020 전 서버에는 matches.venue_id가 없다. select에 그 열이 들어가면 목록 자체가
+// 400(column does not exist)으로 실패하므로, 한 번 실패하면 이 탭에서는 venue_id를
+// 빼고 읽는다 — 구장 연결만 빠질 뿐 경기 목록·투표·기록은 그대로 동작해야 한다.
+const MATCH_COLUMNS_BASE =
   'id,team_id,title,kind,match_type,kickoff_at,quarter_count,quarter_minutes,mode,is_indoor,status,rsvp_deadline_at,opponent_name,pitch_name,pitch_id,scrimmage_teams';
+const MATCH_COLUMNS = `${MATCH_COLUMNS_BASE},venue_id`;
+
+// 0020이 아직 없다는 사실은 이 기기에 30분 기억한다 — 다음 방문에서 곧바로 실패하는
+// 요청(400)을 다시 보내지 않도록. 카탈로그 읽기가 성공하면 바로 지운다.
+const VENUE_SCHEMA_KEY = 'jokbal.schema.venue';
+const VENUE_SCHEMA_TTL = 30 * 60_000;
+
+function venueSchemaRecentlyMissing() {
+  try {
+    const at = Number(globalThis.localStorage?.getItem(VENUE_SCHEMA_KEY));
+    return Number.isFinite(at) && at > 0 && Date.now() - at < VENUE_SCHEMA_TTL;
+  } catch {
+    return false;
+  }
+}
+
+function noteVenueSchemaMissing() {
+  try {
+    globalThis.localStorage?.setItem(VENUE_SCHEMA_KEY, String(Date.now()));
+  } catch {
+    /* 저장 실패는 무시 */
+  }
+}
+
+function clearVenueSchemaFlag() {
+  try {
+    globalThis.localStorage?.removeItem(VENUE_SCHEMA_KEY);
+  } catch {
+    /* 무시 */
+  }
+}
+
+let matchVenueColumn = !venueSchemaRecentlyMissing();
+let pitchVenueColumn = matchVenueColumn;
+
+// 0020(구장 카탈로그)이 적용되지 않은 서버에서 10인자 create_match를 한 번 두드려
+// 보고, 실패하면 이 값을 내려 9인자로만 보낸다(탭을 닫기 전까지 유지).
+let createMatchVenueArg = true;
 
 export const matches = {
   list(teamId) {
-    return request(
-      `/matches${qs({
-        team_id: `eq.${teamId}`,
-        select: MATCH_COLUMNS,
-        order: 'kickoff_at.desc',
-        limit: 60,
-      })}`,
-    );
+    const load = (columns) =>
+      request(
+        `/matches${qs({
+          team_id: `eq.${teamId}`,
+          select: columns,
+          order: 'kickoff_at.desc',
+          limit: 60,
+        })}`,
+      );
+    if (!matchVenueColumn) return load(MATCH_COLUMNS_BASE);
+    return load(MATCH_COLUMNS).catch((error) => {
+      if (!isMissingColumn(error, 'venue_id')) throw error;
+      matchVenueColumn = false;
+      noteVenueSchemaMissing();
+      return load(MATCH_COLUMNS_BASE);
+    });
   },
 
-  create(payload) {
-    return request('/rpc/create_match', {
-      method: 'POST',
-      body: {
-        p_team: payload.teamId,
-        p_kind: payload.kind,
-        p_kickoff: payload.kickoff,
-        p_pitch_name: payload.pitchName || null,
-        p_indoor: Boolean(payload.indoor),
-        p_quarter_count: payload.quarterCount,
-        p_quarter_minutes: payload.quarterMinutes,
-        p_opponent: payload.opponent || null,
-        p_match_type: payload.matchType || 'match',
-      },
-    });
+  /**
+   * 경기 만들기. 0020이 적용된 서버에는 p_venue까지 10인자로 보내고, 마이그레이션이
+   * 아직 안 올라간 서버(PGRST202: 10인자 signature 없음)에서는 p_venue를 빼고 예전
+   * 9인자 호출로 다시 보낸다 — 구장 카탈로그 준비 전에도 경기 생성은 절대 막히지 않는다.
+   * 한 번 실패하면 이 탭에서는 계속 9인자로 보낸다(같은 실패를 반복하지 않도록).
+   */
+  async create(payload) {
+    const send = (withVenue) =>
+      request('/rpc/create_match', { method: 'POST', body: createMatchBody(payload, { withVenue }) });
+    if (!createMatchVenueArg) return send(false);
+    try {
+      return await send(true);
+    } catch (error) {
+      if (!isMissingFunction(error, 'create_match')) throw error;
+      createMatchVenueArg = false;
+      return send(false);
+    }
   },
 
   /**
@@ -872,6 +924,17 @@ export const matches = {
       method: 'PATCH',
       body: patch,
       prefer: 'return=representation',
+    }).catch((error) => {
+      // 0020 전 서버에는 matches.venue_id가 없다. 구장 연결만 안 되는 것이므로
+      // 나머지 수정(시간·인원 등)과 구분되는 메시지를 준다.
+      if ('venue_id' in patch && isMissingColumn(error, 'venue_id')) {
+        throw new ApiError('구장 연결은 서버 준비(0020) 후에 쓸 수 있습니다. 경기의 다른 내용은 저장되었습니다.', {
+          status: 409,
+          code: 'venue_catalog_unavailable',
+          body: error.body,
+        });
+      }
+      throw error;
     });
   },
 
@@ -979,15 +1042,25 @@ export const board = {
 
 export const pitches = {
   list(teamId) {
-    return request(
-      `/pitches${qs({
-        team_id: `eq.${teamId}`,
-        select:
-          'id,name,mode,width_m,height_m,corner_near_left_lat,corner_near_left_lon,corner_near_right_lat,corner_near_right_lon,corner_far_right_lat,corner_far_right_lon,corner_far_left_lat,corner_far_left_lon,is_indoor,created_at',
-        order: 'created_at.desc',
-        limit: 50,
-      })}`,
-    );
+    const base =
+      'id,name,mode,width_m,height_m,corner_near_left_lat,corner_near_left_lon,corner_near_right_lat,corner_near_right_lon,corner_far_right_lat,corner_far_right_lon,corner_far_left_lat,corner_far_left_lon,is_indoor,created_at';
+    const load = (columns) =>
+      request(
+        `/pitches${qs({
+          team_id: `eq.${teamId}`,
+          select: columns,
+          order: 'created_at.desc',
+          limit: 50,
+        })}`,
+      );
+    if (!pitchVenueColumn) return load(base);
+    return load(`${base},venue_id`).catch((error) => {
+      if (!isMissingColumn(error, 'venue_id')) throw error;
+      pitchVenueColumn = false;
+      noteVenueSchemaMissing();
+      return load(base);
+
+    });
   },
 
   create(row) {
@@ -996,6 +1069,229 @@ export const pitches = {
       body: row,
       prefer: 'return=representation',
     });
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 구장 카탈로그 (0020 venues · venue_photos · venue_notes · venue_cards)
+// ---------------------------------------------------------------------------
+//
+// 검색은 카탈로그(이미 저장된 구장)만 읽는다. 카카오 검색은 `lookup`이 서버에서 대신
+// 호출하고 아무것도 저장하지 않는다 — 사용자가 고른 뒤 `findOrCreate`로만 저장된다.
+//
+// 사진 업로드 경로: venue-photos/{내 id}/{venue id}-{시각}.jpg (본인 폴더만 쓰기)
+
+const VENUE_COLUMNS =
+  'id,name,mode,is_indoor,surface,address_road,address_jibun,lat,lng,phone,access_note,source,place_id,place_url,primary_photo,note_count,created_at';
+
+// 0020(구장 카탈로그)이 아직 없는 서버: 읽기는 빈 결과로 조용히 넘기고(화면은
+// "직접 입력"으로 계속 동작), 사용자가 고른 것을 저장해야 하는 순간에는 이유를
+// 알려 주는 오류를 던진다.
+function venueReadFallback(fallback) {
+  return (error) => {
+    if (isVenueSchemaMissing(error)) return fallback;
+    throw error;
+  };
+}
+
+function venueUnavailable() {
+  return new ApiError(
+    '전국 구장 카탈로그가 아직 서버에 준비되지 않았습니다. 팀 구장이나 직접 입력으로 계속할 수 있습니다.',
+    { status: 409, code: 'venue_catalog_unavailable' },
+  );
+}
+
+export const venues = {
+  /**
+   * 카탈로그 검색. 서버에는 가장 긴 토큰 하나로 ilike를 걸고(회수율), 토큰 전부 일치는
+   * 화면에서 `lib/venueSearch.filterCatalog`가 판정한다.
+   */
+  search(query, { limit = 40 } = {}) {
+    const tokens = String(query ?? '')
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    const token = (tokens[0] || '').replace(/[%,()*]/g, '').slice(0, 30);
+    if (token.length < 1) return Promise.resolve([]);
+    const pattern = `*${token}*`;
+    return request(
+      `/venue_cards${qs({
+        select: VENUE_COLUMNS,
+        or: `(name.ilike.${pattern},address_road.ilike.${pattern})`,
+        order: 'name.asc',
+        limit,
+      })}`,
+    ).catch(venueReadFallback([]));
+  },
+
+  /** id 목록으로 카드 읽기(경기 상세·팀 최근 구장). 최대 50개. */
+  cards(ids) {
+    const list = (ids || []).filter(Boolean).slice(0, 50);
+    if (!list.length) return Promise.resolve([]);
+    return request(
+      `/venue_cards${qs({
+        select: VENUE_COLUMNS,
+        id: `in.(${list.join(',')})`,
+        limit: list.length,
+      })}`,
+    ).catch(venueReadFallback([]));
+  },
+
+  async get(id) {
+    if (!id) return null;
+    try {
+      const rows = await request(`/venue_cards${qs({ select: VENUE_COLUMNS, id: `eq.${id}`, limit: 1 })}`);
+      clearVenueSchemaFlag();
+      return Array.isArray(rows) ? rows[0] || null : null;
+    } catch (error) {
+      if (isVenueSchemaMissing(error)) return null;
+      throw error;
+    }
+  },
+
+  /** 카카오 로컬 키워드 검색(Edge Function). 응답은 저장하지 않는다. */
+  async lookup(query, { x = null, y = null } = {}) {
+    const body = { query: String(query ?? '').trim().slice(0, 50) };
+    if (Number.isFinite(Number(x)) && Number.isFinite(Number(y))) {
+      body.x = String(x);
+      body.y = String(y);
+    }
+    try {
+      const data = await request('/venue-lookup', { method: 'POST', body, base: 'functions' });
+      return Array.isArray(data?.candidates) ? data.candidates : [];
+    } catch (error) {
+      if (error?.status === 404 || error?.status === 501) {
+        throw new ApiError('전국 구장 검색 서버(venue-lookup)가 아직 배포되지 않았습니다. 직접 입력으로 구장을 넣을 수 있습니다.', {
+          status: 404,
+          code: 'venue_lookup_unavailable',
+          body: error.body,
+        });
+      }
+      throw error;
+    }
+  },
+
+  /** 사용자가 고른 구장을 카탈로그에 한 번만 만든다(0020). 이름+좌표 100m로 중복 판정. */
+  async findOrCreate(payload) {
+    try {
+      return await request('/rpc/find_or_create_venue', { method: 'POST', body: payload });
+    } catch (error) {
+      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      throw error;
+    }
+  },
+
+  notes(venueId) {
+    return request(
+      `/venue_notes${qs({
+        venue_id: `eq.${venueId}`,
+        select: 'id,venue_id,body,created_by,created_at',
+        order: 'created_at.desc',
+        limit: 30,
+      })}`,
+    ).catch(venueReadFallback([]));
+  },
+
+  async addNote(venueId, body) {
+    const uid = currentUser()?.id;
+    if (!uid) throw new ApiError('로그인이 필요합니다.', { status: 401 });
+    try {
+      return await request('/venue_notes', {
+        method: 'POST',
+        body: { venue_id: venueId, body: String(body ?? '').trim().slice(0, 300), created_by: uid },
+        prefer: 'return=representation',
+      });
+    } catch (error) {
+      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      throw error;
+    }
+  },
+
+  async removeNote(noteId) {
+    try {
+      return await request(`/venue_notes?id=eq.${noteId}`, { method: 'DELETE', prefer: 'return=minimal' });
+    } catch (error) {
+      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      throw error;
+    }
+  },
+
+  photos(venueId) {
+    return request(
+      `/venue_photos${qs({
+        venue_id: `eq.${venueId}`,
+        select: 'id,venue_id,storage_path,license,credit,is_primary,uploaded_by,created_at',
+        order: 'is_primary.desc,created_at.desc',
+        limit: 12,
+      })}`,
+    ).catch(venueReadFallback([]));
+  },
+
+  /** 사진 한 장을 venue-photos/{내 id}/ 에 올리고 venue_photos 행을 만든다. */
+  async uploadPhoto(venueId, blob, { width = null, height = null, license = 'self', credit = null } = {}) {
+    const uid = currentUser()?.id;
+    if (!uid) throw new ApiError('로그인이 필요합니다.', { status: 401, code: 'session_expired' });
+    if (!(blob instanceof Blob) || !blob.size) {
+      throw new ApiError('사진을 읽지 못했습니다. 다른 사진으로 다시 시도해 주세요.', { status: 400 });
+    }
+    const path = `${uid}/venue-${venueId}-${Date.now()}.jpg`;
+    const token = await authorize();
+    const { ok, status, data } = await send(
+      `${SUPABASE_URL}/storage/v1/object/venue-photos/${encodeURI(path)}`,
+      {
+        method: 'POST',
+        body: blob,
+        token,
+        headers: { 'Content-Type': 'image/jpeg', 'cache-control': 'max-age=31536000' },
+      },
+    );
+    if (!ok) {
+      if (status === 404) {
+        throw new ApiError('구장 사진 저장소가 아직 준비되지 않았습니다.', { status: 404, code: 'venue_catalog_unavailable' });
+      }
+      throw toError(status, data);
+    }
+
+    let rows;
+    try {
+      rows = await request('/venue_photos', {
+        method: 'POST',
+        body: { venue_id: venueId, storage_path: path, width, height, license, credit, uploaded_by: uid },
+        prefer: 'return=representation',
+      });
+    } catch (error) {
+      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      throw error;
+    }
+    return Array.isArray(rows) ? rows[0] || null : null;
+  },
+
+  /** 대표 사진 바꾸기: 내 사진만(RLS). 기존 대표는 부분 유니크 인덱스 때문에 먼저 내린다. */
+  async setPrimaryPhoto(venueId, photoId, rows = []) {
+    const previous = (rows || []).filter((row) => row.is_primary && row.id !== photoId);
+    for (const row of previous) {
+      await request(`/venue_photos?id=eq.${row.id}`, {
+        method: 'PATCH',
+        body: { is_primary: false },
+        prefer: 'return=minimal',
+      });
+    }
+    return request(`/venue_photos?id=eq.${photoId}`, {
+      method: 'PATCH',
+      body: { is_primary: true },
+      prefer: 'return=minimal',
+    });
+  },
+
+  removePhoto(photoId) {
+    return request(`/venue_photos?id=eq.${photoId}`, { method: 'DELETE', prefer: 'return=minimal' });
+  },
+
+  /** 공개 버킷 URL. 사진 경로를 그대로 img src로 쓴다. */
+  photoUrl(storagePath) {
+    if (!storagePath) return null;
+    return `${SUPABASE_URL}/storage/v1/object/public/venue-photos/${encodeURI(storagePath)}`;
   },
 };
 

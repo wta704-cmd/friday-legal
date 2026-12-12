@@ -10,6 +10,7 @@ import { analyzeGpx, GpxError, isRecordTooShort, MIN_RECORD_DISTANCE_M } from '.
 import { HEATMAP_COLS, HEATMAP_ROWS, cornersFromPitch, gridFromStored, mergeGrids, renderHeatmap } from '../lib/heatmap.js';
 import { heatInsightText, renderHeatShareCard, shareCardFileName, shareHeatCard } from '../lib/heatcard.js';
 import { clampView, defaultView, renderHeatmap3D } from '../lib/heatmap3d.js';
+import { HEAT_VIEW_KEY, normalizeHeatView } from '../lib/heatPref.js';
 import {
   TARGET_PRESETS,
   formatClockSeconds,
@@ -79,14 +80,12 @@ function sessionSub(session) {
 
 const NO_HEATMAP_TEXT = '좌표 저장 전에 올린 기록이라 히트맵이 없습니다. GPX를 다시 올리면 표시됩니다.';
 
-// 2D/3D 선택은 기기별 취향이라 localStorage에 남긴다(실패해도 2D로 동작).
-const HEAT_VIEW_KEY = 'jokbal.heatmap.view';
-
+// 2D/3D 선택은 기기별 취향이라 localStorage에 남긴다. v3부터 기본은 3D다.
 function readHeatView() {
   try {
-    return window.localStorage.getItem(HEAT_VIEW_KEY) === '3d' ? '3d' : '2d';
+    return normalizeHeatView(window.localStorage.getItem(HEAT_VIEW_KEY));
   } catch {
-    return '2d';
+    return '3d';
   }
 }
 
@@ -685,7 +684,7 @@ function matchOptions() {
   ];
 }
 
-function openWatchUpload(ctx) {
+export function openWatchUpload(ctx) {
   // 쿼터 타이머가 남긴 시간표가 있으면 그 구간으로 나누는 것이 기본이다.
   const timerService = getQuarterTimer(state.profile?.id || 'guest');
   const timerRows = timerService.ranges;
@@ -1651,9 +1650,11 @@ async function build(root, ctx) {
   }
 
   // 쿼터 타이머는 팀이 없어도, 기록이 하나도 없어도 쓸 수 있다(개인 연습).
-  content.appendChild(quarterTimerSection(ctx));
+  // v3에서는 세그먼트 아래 '대시보드' 안에 들어간다(세그먼트가 화면 맨 위).
+  const timerCard = quarterTimerSection(ctx);
 
   if (!state.teams.length) {
+    content.appendChild(timerCard);
     content.appendChild(
       button('+ 워치 기록 올리기', {
         block: true,
@@ -1681,6 +1682,7 @@ async function build(root, ctx) {
   const bySession = quartersBySession(quarterRows);
 
   if (!sessions.length) {
+    content.appendChild(timerCard);
     content.appendChild(
       emptyState({
         iconName: 'chart',
@@ -1694,15 +1696,6 @@ async function build(root, ctx) {
     return screen;
   }
 
-  content.appendChild(
-    button('+ 워치 기록 올리기', {
-      block: true,
-      kind: 'soft',
-      iconName: 'share',
-      onClick: () => openWatchUpload(ctx),
-    }),
-  );
-
   const totals = sessions.reduce(
     (acc, session) => {
       const sum = fmt.sumQuarters(bySession.get(session.id));
@@ -1714,17 +1707,6 @@ async function build(root, ctx) {
       return acc;
     },
     { distance: 0, quarters: 0, sprints: 0, seconds: 0, top: 0 },
-  );
-
-  content.appendChild(
-    h(
-      'div',
-      { class: 'kpi-grid' },
-      statTile({ label: '총 거리', value: fmt.formatMeters(totals.distance), iconName: 'activity' }),
-      statTile({ label: '최고 속도', value: fmt.formatNumber(totals.top, 1), unit: 'km/h', iconName: 'clock', tone: 'green' }),
-      statTile({ label: '스프린트', value: fmt.formatNumber(totals.sprints), unit: '회', iconName: 'trophy', tone: 'amber' }),
-      statTile({ label: '활동 시간', value: fmt.formatDuration(totals.seconds), iconName: 'heart', tone: 'red' }),
-    ),
   );
 
   // 쿼터별 비교: 한 세션이 쿼터 하나인 경우(워치 GPX를 쿼터마다 올림)가 흔하다.
@@ -1847,21 +1829,168 @@ async function build(root, ctx) {
   paintChart();
   paintShare();
 
-  content.appendChild(
+  // -------------------------------------------------------------------------
+  // v3 기록 탭 — 대시보드 / 쿼터별 / 히트맵
+  // -------------------------------------------------------------------------
+  // 대시보드는 "이번 달 요약 → 3D 히트맵(기본) → 쿼터 한 줄" 순서다. 쿼터별은
+  // 1Q~6Q 칩과 막대 비교(세션 단위 분할 수정이 그대로 살아 있다), 히트맵은 전체
+  // 화면 카드. 히트맵 캔버스는 하나만 만들어 두고 지금 보이는 구역으로 옮긴다.
+  const segViews = [
+    { id: 'dashboard', label: '대시보드' },
+    { id: 'quarters', label: '쿼터별' },
+    { id: 'heatmap', label: '히트맵' },
+  ];
+  let activeSeg = segViews.some((view) => view.id === ctx.route?.seg) ? ctx.route.seg : 'dashboard';
+  const segBar = h('div', { class: 'v3-seg', role: 'tablist', 'aria-label': '기록 보기' });
+  const segBody = h('div', { class: 'stack v3-seg-body' });
+  const heatSlotDash = h('div', { class: 'heat-slot' });
+  const heatSlotHeat = h('div', { class: 'heat-slot' });
+
+  function quarterStrip() {
+    const peak = quarterEntries.reduce(
+      (best, entry) => (Number(entry.row.distance_m) > Number(best?.row?.distance_m || 0) ? entry : best),
+      null,
+    );
+    const max = Math.max(1, ...quarterEntries.map((entry) => Number(entry.row.distance_m) || 0));
+    return h(
+      'div',
+      { class: 'card v3-qstrip' },
+      h(
+        'div',
+        { class: 'qtop' },
+        h('b', null, '쿼터별 거리'),
+        peak ? h('span', null, `최고 ${peak.row.quarter}Q · ${fmt.formatMeters(peak.row.distance_m)}`) : null,
+      ),
+      h(
+        'div',
+        { class: 'qbars' },
+        ...quarterEntries.map((entry) => {
+          const row = entry.row;
+          const km = row.is_rest ? 0 : Number(row.distance_m) || 0;
+          return h(
+            'div',
+            { class: `qbar${String(row.quarter) === String(selectedQuarter) ? ' on' : ''}` },
+            h('i', { style: { height: `${Math.max(4, Math.round((km / max) * 44))}px` } }),
+            h('span', null, row.is_rest ? `${row.quarter}Q 휴식` : `${row.quarter}Q`),
+          );
+        }),
+      ),
+    );
+  }
+
+  const dashView = h(
+    'div',
+    { class: 'stack' },
+    h(
+      'div',
+      { class: 'card v3-sum' },
+      h(
+        'div',
+        { class: 'sum-top' },
+        h('b', null, `${fmt.formatMonthDay(sessions[0].started_at)} 기준`),
+        h('span', null, `${sessions.length}건 · ${quarterEntries.length}쿼터`),
+      ),
+      h(
+        'div',
+        { class: 'sumgrid' },
+        h('div', { class: 'sumcell' }, h('b', null, fmt.formatMeters(totals.distance)), h('span', null, '총 거리')),
+        h('div', { class: 'sumcell' }, h('b', null, fmt.formatNumber(totals.top, 1)), h('span', null, '최고 속도 km/h')),
+        h('div', { class: 'sumcell' }, h('b', null, fmt.formatNumber(totals.sprints)), h('span', null, '스프린트 회')),
+        h('div', { class: 'sumcell' }, h('b', null, fmt.formatDuration(totals.seconds)), h('span', null, '활동 시간')),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card heat-card v3-heat-card' },
+      h(
+        'div',
+        { class: 'v3-card-head' },
+        h('div', { class: 't' }, '3D 입체 히트맵', h('s', null, '3D')),
+        h('div', { class: 'sub' }, matchTitle(sessions[0].match_id)),
+      ),
+      heatSlotDash,
+      h(
+        'div',
+        { class: 'v3-heat-actions' },
+        button('워치 기록 올리기', { kind: 'soft', size: 'sm', iconName: 'share', onClick: () => openWatchUpload(ctx) }),
+      ),
+    ),
+    quarterStrip(),
+    timerCard,
+  );
+
+  const quartersView = h(
+    'div',
+    { class: 'stack' },
     section(
       '쿼터별 비교',
       h('span', { class: 'section-note' }, fmt.formatMonthDay(sessions[0].started_at)),
       h('div', { class: 'card' }, sessionChips, chartHolder, shareHolder),
     ),
-  );
-
-  content.appendChild(
-    section(
-      '피치 히트맵',
-      h('span', { class: 'section-note' }, '어디서 뛰었나'),
-      h('div', { class: 'card heat-card' }, heatHolder),
+    h(
+      'p',
+      { class: 'foot-note' },
+      '워치 GPX를 쿼터마다 올리면 1Q부터 차례로 붙습니다. 칩을 고르면 그 쿼터의 히트맵·수치로 바뀝니다.',
     ),
   );
+
+  const heatView = h(
+    'div',
+    { class: 'stack' },
+    h(
+      'div',
+      { class: 'card heat-card v3-heat-card' },
+      h(
+        'div',
+        { class: 'v3-card-head' },
+        h('div', { class: 't' }, '입체 히트맵'),
+        h('div', { class: 'sub' }, '드래그해 각도를 돌려보세요'),
+      ),
+      heatSlotHeat,
+    ),
+    h('p', { class: 'foot-note' }, '2D/3D 토글, 1Q~6Q 칩, 히트맵 카드 공유는 카드 안에서 그대로 쓸 수 있습니다.'),
+  );
+
+  function paintSeg() {
+    for (const item of segViews) {
+      const node = segBar.querySelector(`[data-seg="${item.id}"]`);
+      node?.classList.toggle('is-active', item.id === activeSeg);
+      node?.setAttribute('aria-selected', item.id === activeSeg ? 'true' : 'false');
+    }
+    const target = activeSeg === 'heatmap' ? heatSlotHeat : heatSlotDash;
+    target.appendChild(heatHolder);
+    mount(segBody, activeSeg === 'quarters' ? quartersView : activeSeg === 'heatmap' ? heatView : dashView);
+    if (history.replaceState) {
+      const hash = activeSeg === 'dashboard' ? '#/records' : `#/records?seg=${activeSeg}`;
+      if (window.location.hash !== hash) history.replaceState(null, '', hash);
+    }
+  }
+
+  mount(
+    segBar,
+    ...segViews.map((item) =>
+      h(
+        'button',
+        {
+          class: 'is-active',
+          type: 'button',
+          role: 'tab',
+          dataset: { seg: item.id },
+          onclick: () => {
+            activeSeg = item.id;
+            paintSeg();
+            // 숨겨져 있던 카드로 캔버스가 옮겨진 직후 폭을 다시 잰다.
+            window.setTimeout(() => window.dispatchEvent(new Event('resize')), 30);
+          },
+        },
+        item.label,
+      ),
+    ),
+  );
+
+  content.appendChild(segBar);
+  content.appendChild(segBody);
+  paintSeg();
 
   content.appendChild(
     section(

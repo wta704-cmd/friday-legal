@@ -69,3 +69,10 @@
   `js/lib/heatcard.js`(공유 카드 1080×1350 PNG) 추가, 경기 상세 그린 요약 카드 + 전술판 기본 노출,
   마이 중복 버튼 정리·프로젝트 ID 노출 제거, 세션 행 공유 스위치 제거. 셸 캐시 `jokbal-shell-v33`,
   `shared-spec/design-tokens.json`(pitch-os) v4 동기화.
+- 2026-12-12 4탭 v3 · 라이트/다크 + 전국 구장 연동(web-0.8.0, pitch-os#70·#71):
+  하단 탭을 경기·기록·팀·마이 4개로 정리(게시판은 팀 탭 '매칭·양도' 구역), `v3.css` 추가
+  (라이트/다크/시스템 토큰 + 4탭 레이아웃), `js/lib/{theme,tabs,heatPref,schemaFallback,attendance}.js`
+  추가, `js/lib/{venueLinks,venueSearch}.js`·`js/views/venues.js`(0020 구장 카탈로그) 포함,
+  `js/views/{home,records,team,my,board,teamForms}.js` 갱신. 셸 캐시 `jokbal-shell-v36`.
+  0020 마이그레이션이 아직 적용되지 않은 서버에서도 경기 생성은 9인자로 자동 폴백하고
+  venue_id 열·카탈로그 조회는 조용히 생략합니다.

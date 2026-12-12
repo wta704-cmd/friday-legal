@@ -9,13 +9,14 @@
 // visit instead of waiting for a background refresh that the browser's HTTP
 // cache (GitHub Pages sends max-age=600) may answer with the old copy.
 
-const CACHE = 'jokbal-shell-v33';
+const CACHE = 'jokbal-shell-v36';
 
 const SHELL = [
   './',
   './index.html',
   './app.css',
   './refine.css',
+  './v3.css',
   './manifest.webmanifest',
   './js/app.js',
   './js/api.js',
@@ -32,6 +33,11 @@ const SHELL = [
   './js/lib/heatmap.js',
   './js/lib/heatcard.js',
   './js/lib/heatmap3d.js',
+  './js/lib/heatPref.js',
+  './js/lib/theme.js',
+  './js/lib/tabs.js',
+  './js/lib/schemaFallback.js',
+  './js/lib/attendance.js',
   './js/lib/lineup.js',
   './js/lib/matchEdit.js',
   './js/lib/pitch.js',
@@ -44,6 +50,8 @@ const SHELL = [
   './js/lib/roles.js',
   './js/lib/scrimmage.js',
   './js/lib/quarters.js',
+  './js/lib/venueLinks.js',
+  './js/lib/venueSearch.js',
   './js/views/auth.js',
   './js/views/avatarSheet.js',
   './js/views/board.js',
@@ -53,6 +61,7 @@ const SHELL = [
   './js/views/records.js',
   './js/views/team.js',
   './js/views/teamForms.js',
+  './js/views/venues.js',
   './legal/terms.html',
   './legal/privacy.html',
   './legal/location.html',
@@ -71,6 +80,8 @@ const SHELL = [
   './icons/avatar-cleats.webp',
   './icons/logo-hero.png',
   './icons/favicon-64.png',
+  './icons/favicon-32.png',
+  './icons/favicon-16.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/apple-touch-icon.png',

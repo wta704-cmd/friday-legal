@@ -4,6 +4,7 @@ import { auth, account, support, profiles, currentUser } from '../api.js';
 import { state, loadProfile, reset } from '../store.js';
 import { APP_VERSION, SESSION_KEY } from '../config.js';
 import * as fmt from '../lib/format.js';
+import { THEME_DESC, THEME_LABEL } from '../lib/theme.js';
 import {
   h,
   badge,
@@ -488,6 +489,38 @@ async function build(root, ctx) {
         }),
       ),
     ),
+  );
+
+  // v3: 화면 테마(라이트 · 다크 · 시스템) — 고른 값은 이 기기에 남는다.
+  const themeCtl = ctx.theme;
+  const themePick = h('div', { class: 'theme-pick', role: 'radiogroup', 'aria-label': '화면 테마' });
+  function drawTheme() {
+    const current = themeCtl?.pref || 'system';
+    themePick.replaceChildren(
+      ...['light', 'dark', 'system'].map((id) =>
+        h(
+          'button',
+          {
+            class: id === current ? 'is-active' : '',
+            type: 'button',
+            role: 'radio',
+            'aria-checked': id === current ? 'true' : 'false',
+            onclick: () => {
+              themeCtl?.set(id);
+              drawTheme();
+              toast(`${THEME_LABEL[id]} 테마로 바꿨습니다.`, { kind: 'ok' });
+            },
+          },
+          h('span', { class: `swatch ${id}` }),
+          h('span', null, THEME_LABEL[id]),
+        ),
+      ),
+    );
+  }
+  drawTheme();
+
+  content.appendChild(
+    section('화면', h('span', { class: 'section-note' }, THEME_DESC[themeCtl?.pref || 'system']), themePick),
   );
 
   content.appendChild(

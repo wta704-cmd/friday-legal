@@ -6,19 +6,26 @@ import { state, reset, loadProfile, loadTeams } from './store.js';
 import { renderAuth } from './views/auth.js';
 import { renderHome } from './views/home.js';
 import { renderTeam } from './views/team.js';
-import { renderBoard } from './views/board.js';
 import { renderRecords } from './views/records.js';
 import { renderMy } from './views/my.js';
 import { getQuarterTimer, destroyQuarterTimer } from './quarterTimerStore.js';
 import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh } from './ui.js';
+import { TABS, parseRoute, routeHash } from './lib/tabs.js';
+import { initTheme } from './lib/theme.js';
 
-const TABS = [
-  { id: 'home', label: '경기', icon: 'ball', render: renderHome },
-  { id: 'team', label: '팀', icon: 'team', render: renderTeam },
-  { id: 'board', label: '게시판', icon: 'board', render: renderBoard },
-  { id: 'records', label: '기록', icon: 'chart', render: renderRecords },
-  { id: 'my', label: '마이', icon: 'user', render: renderMy },
-];
+const RENDERERS = {
+  home: renderHome,
+  records: renderRecords,
+  team: renderTeam,
+  my: renderMy,
+};
+
+// 하단 4탭 — 경기 · 기록 · 팀 · 마이. 게시판은 팀 탭의 '매칭·양도' 구역으로 들어갔다.
+const TAB_VIEWS = TABS.map((tab) => ({ ...tab, render: RENDERERS[tab.id] }));
+
+// 테마는 첫 페인트 전(index.html 인라인)에 한 번 칠해지고, 여기서 시스템 변경을
+// 따라가며 사용자가 고른 값을 저장한다. '마이' 탭이 이 컨트롤러로 바꾼다.
+const theme = initTheme();
 
 const root = document.getElementById('app');
 const tabbar = document.getElementById('tabbar');
@@ -27,24 +34,29 @@ let booted = false;
 let rendering = false;
 let lastTabId = null;
 
+function currentRoute() {
+  return parseRoute(window.location.hash);
+}
+
 function currentTabId() {
-  const hash = window.location.hash.replace(/^#\/?/, '').split('?')[0];
-  return TABS.some((tab) => tab.id === hash) ? hash : 'home';
+  return currentRoute().tab;
 }
 
 function buildTabbar() {
   mount(
     tabbar,
-    ...TABS.map((tab) =>
+    ...TAB_VIEWS.map((tab) =>
       h(
         'button',
         {
           class: 'tab-item',
           type: 'button',
           dataset: { tab: tab.id },
+          'aria-label': tab.label,
           onclick: () => {
-            if (currentTabId() === tab.id) render();
-            else window.location.hash = `#/${tab.id}`;
+            const route = currentRoute();
+            if (route.tab === tab.id && !route.seg) render();
+            else window.location.hash = routeHash(tab.id);
           },
         },
         icon(tab.icon, { size: 23, strokeWidth: 1.7 }),
@@ -62,6 +74,10 @@ function markTab(id) {
 
 const ctx = {
   render,
+  // 화면은 현재 해시의 { tab, seg }를 본다(팀 탭의 팀원/매칭·양도/구장, 기록 탭의
+  // 대시보드/쿼터별/히트맵은 이 seg로 바로 열린다).
+  route: { tab: 'home', seg: null },
+  theme,
   onSignedOut: () => {
     reset();
     destroyQuarterTimer();
@@ -89,7 +105,9 @@ async function render() {
   if (rendering) return;
   rendering = true;
   try {
-    const tab = TABS.find((item) => item.id === currentTabId()) || TABS[0];
+    const route = currentRoute();
+    ctx.route = route;
+    const tab = TAB_VIEWS.find((item) => item.id === route.tab) || TAB_VIEWS[0];
     markTab(tab.id);
     tabbar.hidden = false;
     const enteredTab = lastTabId !== tab.id;
@@ -397,6 +415,7 @@ async function resume() {
   if (!booted || resuming || !getSession()) return;
   resuming = true;
   try {
+    theme.refresh();
     await ensureFreshSession();
     await render();
   } catch (error) {

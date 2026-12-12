@@ -608,18 +608,26 @@ function filterBar(onChange) {
   );
 }
 
-async function build(root, ctx) {
-  const header = appHeader({
-    title: '게시판',
-    subtitle: '동네 풋살·축구 매칭과 구장 양도',
-    right: [
-      iconButton('plus', '글쓰기', () => openCompose({ onDone: () => reload(true) })),
-      iconButton('refresh', '새로고침', () => reload(true)),
-    ],
-  });
+/**
+ * 매칭·양도 게시판 본문 — 팀 탭의 '매칭·양도' 구역과 (옛 링크용) 게시판 화면이 함께 쓴다.
+ * 필터·목록·글쓰기를 스스로 관리하고, 새로고침은 `body.reload()`로 부른다.
+ */
+export function boardBody(ctx, { onDone = null } = {}) {
   const listBox = h('div', { class: 'board-list' });
-  const content = h('div', { class: 'content' }, filterBar(() => reload(true)), listBox);
-  const screen = h('div', { class: 'screen' }, header, content);
+  const writeButton = h(
+    'button',
+    { class: 'btn btn-soft btn-sm', type: 'button', onclick: () => openCompose({ onDone: () => reload(true) }) },
+    icon('plus', { size: 15 }),
+    '글쓰기',
+  );
+  const content = h(
+    'div',
+    { class: 'board-body' },
+    h('div', { class: 'v3-sec' }, h('h3', null, '동네 매칭·구장 양도'), h('span', null, '우리 동네 팀과 자리')),
+    filterBar(() => reload(true)),
+    h('div', { class: 'row', style: { gap: '8px' } }, writeButton),
+    listBox,
+  );
 
   let loading = false;
 
@@ -677,12 +685,31 @@ async function build(root, ctx) {
     );
   }
 
-  // 탭을 다시 열 때는 불러 둔 목록을 먼저 보여 주고, 새로고침 버튼이 강제로 다시 읽는다.
-  screen.load = () => reload(false);
+  content.reload = (force = false) => reload(force);
+  content.draw = draw;
+  // 구역을 처음 열 때 조용히 읽어 둔다(이미 읽었으면 캐시로 바로 그린다).
+  void reload(false);
+  return content;
+}
+
+async function build(root, ctx) {
+  const header = appHeader({
+    title: '매칭·양도',
+    subtitle: '동네 풋살·축구 매칭과 구장 양도',
+    right: [
+      iconButton('plus', '글쓰기', () => openCompose({ onDone: () => screen.reload(true) })),
+      iconButton('refresh', '새로고침', () => screen.reload(true)),
+    ],
+  });
+  const body = boardBody(ctx);
+  const content = h('div', { class: 'content' }, body);
+  const screen = h('div', { class: 'screen' }, header, content);
+  screen.reload = (force) => body.reload(force);
   return screen;
 }
 
 export async function renderBoard(root, ctx) {
   const screen = await renderScreen(root, ctx, () => build(root, ctx));
-  await screen?.load?.();
+  await screen?.reload?.(false);
 }
+
