@@ -1938,6 +1938,16 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
   const saved = hydrateTeams(match.scrimmage_teams, players);
   const myId = state.profile?.id;
   const myTeam = saved?.teams.find((team) => team.members.some((member) => member.user_id === myId));
+  // 자체전 팀도 '누가 어느 조끼를 입는가'라서 라인업과 같은 규칙으로 잠근다
+  // (0022가 서버에 올라가기 전에도, 일반 팀원은 경기 10분 전까지 팀 편성을 못 본다).
+  const reveal = lineupReveal({
+    kickoffAt: match.kickoff_at,
+    canManage: manager,
+    revealMode: match.lineup_reveal_mode,
+    revealedAt: match.lineup_revealed_at,
+  });
+  const hidden = !manager && reveal.locked;
+  const revealText = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : '경기 시작 10분 전';
 
   return card(
     h(
@@ -1946,20 +1956,28 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
       h('h3', { class: 'card-title' }, '자체전 팀'),
       h('span', { class: 'card-sub' }, `${players.length}명 참석`),
     ),
-    saved
+    hidden
       ? h(
-          'div',
-          { class: 'scrimmage-teams' },
-          ...saved.teams.map((team) => teamSummaryRow(team, { mine: team === myTeam })),
-        )
-      : h(
           'p',
           { class: 'hint-box' },
-          manager
-            ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요.'
-            : '운영진이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
-        ),
-    myTeam
+          h('b', null, `팀 편성은 ${revealText}에 공개됩니다`),
+          h('br'),
+          '그때 내 조끼 색과 팀을 볼 수 있어요.',
+        )
+      : saved
+        ? h(
+            'div',
+            { class: 'scrimmage-teams' },
+            ...saved.teams.map((team) => teamSummaryRow(team, { mine: team === myTeam })),
+          )
+        : h(
+            'p',
+            { class: 'hint-box' },
+            manager
+              ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요.'
+              : '운영진이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
+          ),
+    hidden ? null : myTeam
       ? h(
           'div',
           { class: 'my-team-banner' },
