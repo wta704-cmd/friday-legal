@@ -5,6 +5,7 @@ import { state, loadProfile, reset } from '../store.js';
 import { APP_VERSION, SESSION_KEY } from '../config.js';
 import * as fmt from '../lib/format.js';
 import { THEME_DESC, THEME_LABEL } from '../lib/theme.js';
+import { openWatchUpload } from './records.js';
 import {
   h,
   badge,
@@ -521,6 +522,29 @@ async function build(root, ctx) {
 
   content.appendChild(
     section('화면', h('span', { class: 'section-note' }, THEME_DESC[themeCtl?.pref || 'system']), themePick),
+  );
+
+  content.appendChild(
+    section(
+      '기록',
+      null,
+      list([
+        {
+          iconName: 'share',
+          title: '워치 기록 올리기',
+          sub: '애플워치 건강 내보내기(.gpx)를 올려 쿼터별 기록으로 나눕니다.',
+          onClick: () => openWatchUpload(ctx),
+        },
+        {
+          iconName: 'chart',
+          title: '내 기록 · 히트맵',
+          sub: '거리·최고 속도·쿼터별 히트맵',
+          onClick: () => {
+            window.location.hash = '#/records';
+          },
+        },
+      ]),
+    ),
   );
 
   content.appendChild(
