@@ -499,7 +499,7 @@ function positionRank(value) {
 function lockedLineupCard({ match, rows, showTitle = true, reveal, onReveal }) {
   const going = attending(rows);
   const holder = h('div', { class: 'card lineup is-locked' });
-  const clock = h('b', { class: 'lu-timer-value' }, countdownText(reveal.remainingMs));
+  const clock = h('b', { class: 'lu-timer-value', role: 'timer' }, countdownText(reveal.remainingMs));
   const revealText = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : '경기 시작 10분 전';
 
   holder.append(
@@ -556,8 +556,10 @@ function lockedLineupCard({ match, rows, showTitle = true, reveal, onReveal }) {
 }
 
 /** 운영진 배너: "팀원에게는 10분 전(HH:MM) 공개" + (0022) 지금 공개 토글. */
-function lineupRevealBanner({ match, reveal, mode, onChanged }) {
+function lineupRevealBanner({ match, reveal, onChanged }) {
   if (!canManage()) return null;
+  // 시작했거나 끝난 경기에는 공개 시점을 안내할 이유가 없다.
+  if (match.status !== 'scheduled' || (reveal.kickoffMs && Date.now() >= reveal.kickoffMs)) return null;
   const open = reveal.manual;
   const at = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : null;
   return h(
@@ -814,7 +816,6 @@ function lineupCard({ match, rows, saved, onSaved, onReveal, showTitle = true })
       lineupRevealBanner({
         match,
         reveal: revealState(),
-        mode: revealMode,
         onChanged: (next) => {
           revealMode = next;
           revealedAt = next === 'now' ? new Date().toISOString() : null;

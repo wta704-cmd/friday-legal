@@ -68,10 +68,13 @@ export function lineupReveal({
 /** 남은 시간 → "19분 51초" / "2시간 41분 03초". 시계 시각과 헷갈리지 않게 한국어로 쓴다. */
 export function countdownText(ms) {
   const total = Math.max(0, Math.ceil((Number(ms) || 0) / 1000));
-  const hours = Math.floor(total / 3600);
+  const days = Math.floor(total / 86_400);
+  const hours = Math.floor((total % 86_400) / 3600);
   const minutes = Math.floor((total % 3600) / 60);
   const seconds = total % 60;
   const pad = (value) => String(value).padStart(2, '0');
+  // 이틀 뒤 경기까지 초를 세는 건 소음이라, 하루가 넘으면 분 단위로 낮춘다.
+  if (days > 0) return `${days}일 ${hours}시간 ${minutes}분`;
   if (hours > 0) return `${hours}시간 ${minutes}분 ${pad(seconds)}초`;
   if (minutes > 0) return `${minutes}분 ${pad(seconds)}초`;
   return `${seconds}초`;
