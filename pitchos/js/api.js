@@ -835,6 +835,9 @@ export const teams = {
 const MATCH_COLUMNS_BASE =
   'id,team_id,title,kind,match_type,kickoff_at,quarter_count,quarter_minutes,mode,is_indoor,status,rsvp_deadline_at,opponent_name,pitch_name,pitch_id,scrimmage_teams';
 const MATCH_COLUMNS = `${MATCH_COLUMNS_BASE},venue_id`;
+// 0022(라인업 10분 전 공개)가 더하는 두 열. 없으면 서버가 판정하지 않고 화면만
+// 잠그면 되므로, 이 열이 없는 서버에서는 빼고 다시 읽는다(경기 목록은 계속 보인다).
+const LINEUP_REVEAL_COLUMNS = ',lineup_reveal_mode,lineup_revealed_at';
 
 // 0020이 아직 없다는 사실은 이 기기에 30분 기억한다 — 다음 방문에서 곧바로 실패하는
 // 요청(400)을 다시 보내지 않도록. 카탈로그 읽기가 성공하면 바로 지운다.
@@ -869,27 +872,69 @@ function clearVenueSchemaFlag() {
 let matchVenueColumn = !venueSchemaRecentlyMissing();
 let pitchVenueColumn = matchVenueColumn;
 
+// 0022 미적용도 같은 방식으로 30분 기억한다(첫 방문의 400 한 번만).
+const LINEUP_REVEAL_SCHEMA_KEY = 'jokbal.schema.lineupReveal';
+
+function lineupRevealSchemaRecentlyMissing() {
+  try {
+    const at = Number(globalThis.localStorage?.getItem(LINEUP_REVEAL_SCHEMA_KEY));
+    return Number.isFinite(at) && at > 0 && Date.now() - at < VENUE_SCHEMA_TTL;
+  } catch {
+    return false;
+  }
+}
+
+function noteLineupRevealSchemaMissing() {
+  try {
+    globalThis.localStorage?.setItem(LINEUP_REVEAL_SCHEMA_KEY, String(Date.now()));
+  } catch {
+    /* 저장 실패는 무시 */
+  }
+}
+
+function clearLineupRevealSchemaFlag() {
+  try {
+    globalThis.localStorage?.removeItem(LINEUP_REVEAL_SCHEMA_KEY);
+  } catch {
+    /* 무시 */
+  }
+}
+
+let matchLineupRevealColumn = !lineupRevealSchemaRecentlyMissing();
+
 // 0020(구장 카탈로그)이 적용되지 않은 서버에서 10인자 create_match를 한 번 두드려
 // 보고, 실패하면 이 값을 내려 9인자로만 보낸다(탭을 닫기 전까지 유지).
 let createMatchVenueArg = true;
 
 export const matches = {
   list(teamId) {
-    const load = (columns) =>
+    const columns = () =>
+      `${MATCH_COLUMNS_BASE}${matchVenueColumn ? ',venue_id' : ''}${matchLineupRevealColumn ? LINEUP_REVEAL_COLUMNS : ''}`;
+    const load = () =>
       request(
         `/matches${qs({
           team_id: `eq.${teamId}`,
-          select: columns,
+          select: columns(),
           order: 'kickoff_at.desc',
           limit: 60,
         })}`,
-      );
-    if (!matchVenueColumn) return load(MATCH_COLUMNS_BASE);
-    return load(MATCH_COLUMNS).catch((error) => {
-      if (!isMissingColumn(error, 'venue_id')) throw error;
-      matchVenueColumn = false;
-      noteVenueSchemaMissing();
-      return load(MATCH_COLUMNS_BASE);
+      ).then((data) => {
+        // 0022가 올라간 뒤에는 첫 성공에서 기억을 지워 바로 새 열을 쓴다.
+        if (matchLineupRevealColumn) clearLineupRevealSchemaFlag();
+        return data;
+      });
+    return load().catch((error) => {
+      if (matchVenueColumn && isMissingColumn(error, 'venue_id')) {
+        matchVenueColumn = false;
+        noteVenueSchemaMissing();
+        return load();
+      }
+      if (matchLineupRevealColumn && isMissingColumn(error, 'lineup_reveal')) {
+        matchLineupRevealColumn = false;
+        noteLineupRevealSchemaMissing();
+        return load();
+      }
+      throw error;
     });
   },
 
@@ -997,6 +1042,26 @@ export const matches = {
           is_starter: Boolean(row.is_starter),
         })),
       },
+    });
+  },
+
+  /**
+   * 라인업 즉시 공개 / 자동 공개 되돌리기(0022). 운영진만 — 서버(reveal_lineup)가 판단한다.
+   * 0022가 아직 없는 서버(PGRST202)에서는 이유를 알려 주는 오류로 바꿔, 화면이
+   * "경기 10분 전 자동 공개"로 계속 동작하게 둔다.
+   */
+  revealLineup(matchId, mode = 'now') {
+    return request('/rpc/reveal_lineup', {
+      method: 'POST',
+      body: { p_match: matchId, p_mode: mode === 'auto' ? 'auto' : 'now' },
+    }).catch((error) => {
+      if (isMissingFunction(error, 'reveal_lineup')) {
+        throw new ApiError(
+          '지금 공개는 서버 준비(0022) 후에 쓸 수 있습니다. 그 전에도 팀원에게는 경기 10분 전에 자동으로 공개됩니다.',
+          { status: 409, code: 'lineup_reveal_unavailable', body: error.body },
+        );
+      }
+      throw error;
     });
   },
 };

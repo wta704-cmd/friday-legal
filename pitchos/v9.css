@@ -1394,3 +1394,636 @@ html[data-theme='dark'] .card {
 .v9-choice .v9-choice-btn:active {
   transform: scale(0.98);
 }
+
+/* ==========================================================================
+ * 라인업 — 플랩풋볼식 조끼(쿼터) 팀 + "경기 시작 10분 전 공개"
+ *
+ * 경기 탭·경기 상세의 라인업 카드. 쿼터를 조끼 색으로 읽고(1Q 초록 → 2Q 파랑 …),
+ * 이름표는 작게·이름은 또렷하게, 포지션은 FW/MF/DF/GK 색 알약으로 한 줄에.
+ * 공개 전(일반 팀원)에는 명단 대신 잠금 카드 하나만 둔다 — 카드 안에 공개
+ * 시각과 1초 카운트다운이 있고, 0이 되면 화면이 실제 라인업으로 바뀐다.
+ * 운영진에게는 같은 카드 위에 "팀원에게는 10분 전(HH:MM) 공개" 배너를 둔다.
+ * ========================================================================== */
+
+.lineup.is-locked {
+  gap: 12px;
+}
+
+/* ---------------------------------------------------------------- 잠금 카드 */
+
+.lu-lock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+  padding: 22px 16px 20px;
+  border-radius: 16px;
+  border: 1px dashed var(--line-strong);
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(34, 197, 94, 0.08), transparent 70%),
+    var(--field);
+  text-align: center;
+}
+
+.lu-lock-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.lu-lock-icon {
+  display: inline-flex;
+  color: var(--brand-ink);
+}
+
+.lu-lock-title {
+  margin: 4px 0 0;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.35;
+}
+
+.lu-lock-sub {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.lu-lock-sub b {
+  color: var(--ink);
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.lu-timer {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.lu-timer-label,
+.lu-timer-unit {
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.lu-timer-value {
+  color: var(--ink);
+  font-size: 17.5px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.lu-lock-meta {
+  margin-top: 2px;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* ------------------------------------------------------- 운영진 공개 배너 */
+
+.lu-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 9px 8px 11px;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.lu-banner > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+
+.lu-banner-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.lu-banner-text b {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+.lu-banner.is-open {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.lu-banner.is-open > svg {
+  color: var(--brand-ink);
+}
+
+.lu-banner.is-open .lu-banner-text b {
+  color: var(--brand-ink);
+}
+
+.lu-banner-btn {
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.lu-banner.is-open .lu-banner-btn {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--brand-line);
+  color: var(--brand-ink);
+}
+
+.lu-banner-btn:disabled {
+  opacity: 0.55;
+}
+
+/* ------------------------------------------------------------ 쿼터 조끼 칩 */
+
+.lu-quarters {
+  display: flex;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.lu-quarters::-webkit-scrollbar {
+  display: none;
+}
+
+.lu-q {
+  flex: 1 1 0;
+  min-width: 62px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 11px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.lu-q-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--bib);
+  opacity: 0.45;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.lu-q b {
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.lu-q span {
+  display: none;
+  color: inherit;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.lu-q.is-active {
+  border-color: transparent;
+  background: var(--bib-soft);
+  box-shadow: inset 0 0 0 1.5px var(--bib);
+  color: var(--bib-ink);
+}
+
+.lu-q.is-active .lu-q-dot {
+  opacity: 1;
+  transform: scale(1.15);
+  box-shadow: 0 0 0 3px var(--bib-soft);
+}
+
+.lu-q.is-active span {
+  display: inline;
+}
+
+/* --------------------------------------------------------------- 쿼터 명단 */
+
+.lu-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.lu-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 4px;
+}
+
+.lu-sec-title {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.lu-sec-meta {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.lu-roster {
+  display: flex;
+  flex-direction: column;
+}
+
+.lu-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 38px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.lu-row:last-child {
+  border-bottom: 0;
+}
+
+.lu-row.is-me {
+  margin: 0 -6px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: var(--brand-soft);
+}
+
+.lu-row .crest {
+  flex: none;
+  border-radius: 50%;
+}
+
+.lu-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.lu-name .lu-me,
+.lu-bal-row .lu-me {
+  display: inline-flex;
+  align-items: center;
+  height: 16px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--brand);
+  color: #fff;
+  font-size: 9.5px;
+  font-style: normal;
+  font-weight: 800;
+  vertical-align: 1px;
+}
+
+.lu-pos {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.lu-pos.pos-gk {
+  background: var(--pos-gk-bg);
+  color: var(--pos-gk);
+}
+
+.lu-pos.pos-df {
+  background: var(--pos-df-bg);
+  color: var(--pos-df);
+}
+
+.lu-pos.pos-mf {
+  background: var(--pos-mf-bg);
+  color: var(--pos-mf);
+}
+
+.lu-pos.pos-fw {
+  background: var(--pos-fw-bg);
+  color: var(--pos-fw);
+}
+
+.lu-pos.is-none {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+  color: var(--ink-4);
+  font-weight: 700;
+}
+
+.lu-tag {
+  flex: none;
+  color: var(--ink-4);
+  font-size: 10px;
+  font-weight: 750;
+  letter-spacing: -0.01em;
+}
+
+.lu-bench {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 2px;
+}
+
+.lu-bench-label {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.lu-bench-name {
+  display: inline-flex;
+  align-items: center;
+  height: 23px;
+  padding: 0 8px;
+  border-radius: 7px;
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.lu-bench-more {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* -------------------------------------------------------------- 내 조끼 줄 */
+
+.lu-mine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.lu-mine-dots {
+  display: inline-flex;
+  gap: 3px;
+}
+
+.lu-mine-dots i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.7);
+}
+
+.lu-mine b {
+  color: inherit;
+  font-weight: 850;
+}
+
+.lu-mine-when {
+  margin-left: auto;
+  color: inherit;
+  font-size: 11px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.9;
+}
+
+.lu-mine.is-bench {
+  background: var(--field);
+  color: var(--ink-3);
+}
+
+.lu-mine.is-bench > svg {
+  color: var(--ink-4);
+}
+
+.lu-mine.is-bench b {
+  margin-left: auto;
+  color: var(--ink-4);
+  font-size: 11px;
+}
+
+/* ---------------------------------------------------------- 쿼터별 출전 표 */
+
+.lu-bal {
+  border-top: 1px solid var(--line);
+  padding-top: 2px;
+}
+
+.lu-bal-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: 100%;
+  height: 38px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+}
+
+.lu-bal-toggle span:first-child {
+  flex: 1;
+  text-align: left;
+}
+
+.lu-bal-hint {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.lu-bal-toggle svg {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform 0.18s ease;
+}
+
+.lu-bal.is-open .lu-bal-toggle svg {
+  transform: rotate(180deg);
+}
+
+.lu-bal-body {
+  display: flex;
+  flex-direction: column;
+  padding-bottom: 2px;
+}
+
+.lu-bal-head,
+.lu-bal-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 27px;
+  font-variant-numeric: tabular-nums;
+}
+
+.lu-bal-head {
+  color: var(--ink-4);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.lu-bal-head > span,
+.lu-bal-row > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lu-bal-head > span {
+  padding-left: 1px;
+}
+
+.lu-bal-head i {
+  flex: none;
+  width: 26px;
+  text-align: center;
+  color: var(--bib);
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.lu-bal-head b {
+  flex: none;
+  width: 34px;
+  text-align: right;
+  color: var(--ink-4);
+  font-size: 10px;
+  font-weight: 750;
+}
+
+.lu-bal-row {
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.lu-bal-row.is-me {
+  color: var(--brand-ink);
+  font-weight: 800;
+}
+
+.lu-bal-cell {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  margin: 0 8.5px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px var(--line-strong);
+}
+
+.lu-bal-cell.is-on {
+  background: var(--bib);
+  box-shadow: none;
+}
+
+.lu-bal-count {
+  flex: none;
+  width: 34px;
+  text-align: right;
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 750;
+}
+
+html[data-theme='dark'] .lu-q {
+  background: var(--field);
+}
+
+html[data-theme='dark'] .lu-q.is-active {
+  background: var(--bib-soft);
+}
+
+html[data-theme='dark'] .lu-lock {
+  background:
+    radial-gradient(120% 80% at 50% 0%, rgba(34, 197, 94, 0.12), transparent 70%),
+    var(--field);
+}
+
+html[data-theme='dark'] .lu-lock-top {
+  background: var(--surface-3);
+  box-shadow: none;
+}
+
+html[data-theme='dark'] .lu-timer {
+  background: var(--surface-3);
+  box-shadow: none;
+}
+
+html[data-theme='dark'] .lu-bench-name {
+  border-color: var(--line);
+}
+
+/* 경기 탭 섹션 제목 옆 — 잠금 중에는 쿼터 수 대신 공개 시각을 보여 준다. */
+.section-note.is-locked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-4);
+  font-variant-numeric: tabular-nums;
+}

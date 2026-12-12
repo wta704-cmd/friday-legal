@@ -7,7 +7,8 @@
 import { matches as matchesApi, pitches as pitchesApi, venues as venuesApi, sessions as sessionsApi } from '../api.js';
 import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } from '../store.js';
 import * as fmt from '../lib/format.js';
-import { draftLineup, PER_SIDE } from '../lib/lineup.js';
+import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuarters, bibToneForQuarter, normalizePosition } from '../lib/lineup.js';
+import { lineupReveal, countdownText } from '../lib/lineupReveal.js';
 import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js';
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
 import {
@@ -478,14 +479,151 @@ function lastMatchCard(match, summary, onOpen) {
 }
 
 // ---------------------------------------------------------------------------
-// Lineup board
+// Lineup board — 플랩풋볼식 조끼 팀 + "경기 시작 10분 전 공개"
 // ---------------------------------------------------------------------------
+//
+// 플랩풋볼은 매치 시작 60분 전에 팀을 정해 조끼 색(초록·빨강·파랑)과 내 팀을
+// 보여 주고, 쿼터·키퍼 순서를 함께 공개한다. JOKBAL.L은 우리 팀 로테이션이라
+// **쿼터 = 조끼 팀**으로 읽고, 공개 시점만 경기 10분 전으로 잡았다. 그 전에는
+// 일반 팀원에게 실제 명단 대신 잠금 카드(공개 시각 + 살아 있는 카운트다운)를
+// 보여 주고, 운영진은 미리 보고 고칠 수 있다(0022가 서버 쪽도 막아 준다).
 
-function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
+const POSITION_RANK = { GK: 0, DF: 1, MF: 2, FW: 3 };
+
+function positionRank(value) {
+  return POSITION_RANK[normalizePosition(value)] ?? 4;
+}
+
+/** 잠금 카드: 일반 팀원이 경기 10분 전까지 보는 화면. 1초마다 남은 시간이 줄고,
+ *  0이 되면 화면을 다시 그려 실제 라인업으로 바꾼다. */
+function lockedLineupCard({ match, rows, showTitle = true, reveal, onReveal }) {
+  const going = attending(rows);
+  const holder = h('div', { class: 'card lineup is-locked' });
+  const clock = h('b', { class: 'lu-timer-value' }, countdownText(reveal.remainingMs));
+  const revealText = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : '경기 시작 10분 전';
+
+  holder.append(
+    ...[
+      showTitle
+        ? h(
+            'div',
+            { class: 'lineup-top' },
+            h('h3', { class: 'card-title' }, '라인업'),
+            h(
+              'span',
+              { class: 'card-sub' },
+              `${match.quarter_count}쿼터 · ${PER_SIDE[match.mode] || 5}:${PER_SIDE[match.mode] || 5}`,
+            ),
+          )
+        : null,
+      h(
+        'div',
+        { class: 'lu-lock' },
+        h('div', { class: 'lu-lock-top' }, h('span', { class: 'lu-lock-icon' }, icon('lock', { size: 17 })), '경기 10분 전 공개'),
+        h('p', { class: 'lu-lock-title' }, '라인업은 경기 시작 10분 전에 공개됩니다'),
+        h(
+          'p',
+          { class: 'lu-lock-sub' },
+          h('b', null, revealText),
+          ' 공개 · 경기 ',
+          fmt.formatClock(match.kickoff_at),
+        ),
+        h('div', { class: 'lu-timer' }, h('span', { class: 'lu-timer-label' }, '공개까지'), clock, h('span', { class: 'lu-timer-unit' }, '남음')),
+        h(
+          'div',
+          { class: 'lu-lock-meta' },
+          `${going.length}명 참석 · ${match.quarter_count}쿼터 · ${PER_SIDE[match.mode] || 5}:${PER_SIDE[match.mode] || 5}`,
+        ),
+      ),
+    ].filter(Boolean),
+  );
+
+  const timerId = setInterval(() => {
+    if (!holder.isConnected) {
+      clearInterval(timerId);
+      return;
+    }
+    const left = reveal.revealAt - Date.now();
+    if (left <= 0) {
+      clearInterval(timerId);
+      if (onReveal) onReveal();
+      return;
+    }
+    clock.textContent = countdownText(left);
+  }, 1000);
+
+  return holder;
+}
+
+/** 운영진 배너: "팀원에게는 10분 전(HH:MM) 공개" + (0022) 지금 공개 토글. */
+function lineupRevealBanner({ match, reveal, mode, onChanged }) {
+  if (!canManage()) return null;
+  const open = reveal.manual;
+  const at = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : null;
+  return h(
+    'div',
+    { class: `lu-banner${open ? ' is-open' : ''}` },
+    icon(open ? 'check' : 'clock', { size: 15 }),
+    h(
+      'span',
+      { class: 'lu-banner-text' },
+      open
+        ? [h('b', null, '팀원에게 공개됨'), ' · 지금 바로 보입니다']
+        : at
+          ? [h('b', null, '팀원에게는'), ` 10분 전(${at}) 공개`]
+          : [h('b', null, '팀원에게는'), ' 경기 시작 10분 전 공개'],
+    ),
+    h(
+      'button',
+      {
+        class: 'lu-banner-btn',
+        type: 'button',
+        onclick: async (event) => {
+          const target = event.currentTarget;
+          target.disabled = true;
+          const next = open ? 'auto' : 'now';
+          try {
+            await matchesApi.revealLineup(match.id, next);
+            toast(next === 'now' ? '지금 공개했습니다. 팀원에게 바로 보입니다.' : '경기 10분 전 자동 공개로 되돌렸습니다.', {
+              kind: 'ok',
+              ms: 3600,
+            });
+            onChanged?.(next);
+          } catch (error) {
+            toast(error.message, { kind: 'error', ms: 4400 });
+          } finally {
+            target.disabled = false;
+          }
+        },
+      },
+      open ? '자동으로' : '지금 공개',
+    ),
+  );
+}
+
+function lineupCard({ match, rows, saved, onSaved, onReveal, showTitle = true }) {
   const names = memberMap();
   const nameOf = (userId) => names.get(userId)?.display_name || '팀원';
+  const rsvpById = new Map((rows || []).map((row) => [row.user_id, row]));
   let draft = null;
   let quarter = 1;
+  let balanceOpen = false;
+  let revealMode = match.lineup_reveal_mode || 'auto';
+  let revealedAt = match.lineup_revealed_at || null;
+
+  const revealState = () =>
+    lineupReveal({
+      kickoffAt: match.kickoff_at,
+      canManage: canManage(),
+      revealMode,
+      revealedAt,
+    });
+
+  const first = revealState();
+  if (first.locked) {
+    return lockedLineupCard({ match, rows, showTitle, reveal: first, onReveal: onReveal || onSaved });
+  }
+
   const holder = h('div', { class: 'card lineup' });
 
   function quarterRows() {
@@ -497,27 +635,154 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
     const manager = canManage();
     const going = attending(rows);
     const placed = quarterRows();
+    const source = draft || saved || [];
+    const teams = lineupTeams(source, match.quarter_count);
     const tabs = h(
       'div',
-      { class: 'quarter-tabs' },
-      ...Array.from({ length: Number(match.quarter_count) || 4 }, (_, index) => {
-        const value = index + 1;
-        return h(
+      { class: 'lu-quarters', role: 'tablist', 'aria-label': '쿼터' },
+      ...teams.map((team) =>
+        h(
           'button',
           {
-            class: `quarter-tab${quarter === value ? ' is-active' : ''}`,
+            class: `lu-q${quarter === team.quarter ? ' is-active' : ''}`,
             type: 'button',
+            role: 'tab',
+            'aria-selected': quarter === team.quarter ? 'true' : 'false',
+            style: `--bib:${team.tone.color};--bib-soft:${team.tone.soft};--bib-ink:${team.tone.ink}`,
             onclick: () => {
-              quarter = value;
+              quarter = team.quarter;
               draw();
             },
           },
-          `${value}Q`,
-        );
-      }),
+          h('i', { class: 'lu-q-dot' }),
+          h('b', null, `${team.quarter}Q`),
+          h('span', null, `${team.count}명`),
+        ),
+      ),
     );
 
-    const bench = going.filter((row) => !placed.some((item) => item.user_id === row.user_id));
+    const bench = benchPlayers(going, placed);
+    const meId = state.profile?.id || null;
+
+    /** 플랩풋볼식 명단 행: 아바타 · 이름 · 포지션 알약 · 나 배지. */
+    const rosterRows = (list) => {
+      const ordered = [...list].sort(
+        (a, b) =>
+          positionRank(a.position) - positionRank(b.position) ||
+          nameOf(a.user_id).localeCompare(nameOf(b.user_id), 'ko'),
+      );
+      return h(
+        'div',
+        { class: 'lu-roster' },
+        ...ordered.map((row) => {
+          const person = rsvpById.get(row.user_id);
+          const position = normalizePosition(row.position);
+          return h(
+            'div',
+            { class: `lu-row${row.user_id === meId ? ' is-me' : ''}` },
+            person ? personAvatar(person, { size: 28 }) : crest(nameOf(row.user_id), { size: 28, tone: 'avatar' }),
+            h(
+              'span',
+              { class: 'lu-name' },
+              person?.display_name || nameOf(row.user_id),
+              row.user_id === meId ? h('em', { class: 'lu-me' }, '나') : null,
+            ),
+            position
+              ? h('span', { class: `lu-pos pos-${position.toLowerCase()}` }, position)
+              : h('span', { class: 'lu-pos is-none' }, '포지션 미정'),
+            row.is_starter ? h('span', { class: 'lu-tag' }, '선발') : null,
+          );
+        }),
+      );
+    };
+
+    const benchLine = (list) =>
+      h(
+        'div',
+        { class: 'lu-bench' },
+        h('span', { class: 'lu-bench-label' }, '대기'),
+        ...list.slice(0, 4).map((row) => h('span', { class: 'lu-bench-name' }, row.display_name || nameOf(row.user_id))),
+        list.length > 4 ? h('span', { class: 'lu-bench-more' }, `+${list.length - 4}`) : null,
+      );
+
+    /** 내 조끼 색 — 플랩의 '내 팀 색·등번호 확인'을 우리 쿼터 문법으로. */
+    const mineBanner = () => {
+      if (!meId) return null;
+      const mine = myQuarters(source, meId);
+      if (!mine.length) {
+        if (!going.some((row) => row.user_id === meId)) return null;
+        return h(
+          'div',
+          { class: 'lu-mine is-bench' },
+          icon('users', { size: 15 }),
+          h('span', null, '이번 라인업에는 들어가지 않았어요'),
+          h('b', null, '대기'),
+        );
+      }
+      const tones = mine.map((value) => bibToneForQuarter(value));
+      const toneText = [...new Set(tones.map((tone) => tone.name))].join('·');
+      return h(
+        'div',
+        { class: 'lu-mine' },
+        h('span', { class: 'lu-mine-dots' }, ...tones.map((tone) => h('i', { style: `background:${tone.color}` }))),
+        h('b', null, `내 조끼 ${toneText}`),
+        h('span', { class: 'lu-mine-when' }, `${mine.map((value) => `${value}Q`).join(' · ')} 출전`),
+      );
+    };
+
+    /** 출전 균형 표 — 선수 × 쿼터. 플랩의 로테이션 확인을 한 눈에. */
+    const balanceGrid = () => {
+      const grid = rotationGrid(source, match.quarter_count);
+      if (!grid.players.length || grid.quarters.length < 2) return null;
+      return h(
+        'div',
+        { class: `lu-bal${balanceOpen ? ' is-open' : ''}` },
+        h(
+          'button',
+          {
+            class: 'lu-bal-toggle',
+            type: 'button',
+            'aria-expanded': balanceOpen ? 'true' : 'false',
+            onclick: () => {
+              balanceOpen = !balanceOpen;
+              draw();
+            },
+          },
+          h('span', null, '쿼터별 출전'),
+          h('span', { class: 'lu-bal-hint' }, `${grid.players.length}명 · ${grid.quarters.length}쿼터`),
+          icon('chevronDown', { size: 14 }),
+        ),
+        balanceOpen
+          ? h(
+              'div',
+              { class: 'lu-bal-body' },
+              h(
+                'div',
+                { class: 'lu-bal-head' },
+                h('span', null, '선수'),
+                ...grid.quarters.map((value) =>
+                  h('i', { style: `--bib:${bibToneForQuarter(value).color}` }, `${value}Q`),
+                ),
+                h('b', null, '출전'),
+              ),
+              ...grid.players.map((player) =>
+                h(
+                  'div',
+                  { class: `lu-bal-row${player.user_id === meId ? ' is-me' : ''}` },
+                  h('span', null, nameOf(player.user_id), player.user_id === meId ? h('em', { class: 'lu-me' }, '나') : null),
+                  ...player.cells.map((on, index) =>
+                    h('i', {
+                      class: `lu-bal-cell${on ? ' is-on' : ''}`,
+                      style: `--bib:${bibToneForQuarter(index + 1).color}`,
+                    }),
+                  ),
+                  h('b', { class: 'lu-bal-count' }, `${player.played}/${grid.quarters.length}`),
+                ),
+              ),
+            )
+          : null,
+      );
+    };
 
     /** 참석·지각 인원으로 초안을 만든다(전술판 위 버튼과 아래 버튼이 같이 쓴다). */
     function runAuto() {
@@ -546,6 +811,16 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
             ),
           )
         : null,
+      lineupRevealBanner({
+        match,
+        reveal: revealState(),
+        mode: revealMode,
+        onChanged: (next) => {
+          revealMode = next;
+          revealedAt = next === 'now' ? new Date().toISOString() : null;
+          draw();
+        },
+      }),
       tabs,
       pitchBoard({
         rows: placed,
@@ -568,15 +843,24 @@ function lineupCard({ match, rows, saved, onSaved, showTitle = true }) {
       parts.push(
         h(
           'div',
-          { class: 'bench' },
-          h('span', { class: 'bench-label' }, '이번 쿼터'),
-          h('span', { class: 'bench-chip' }, `${placed.length}명 출전`),
-          bench.length
-            ? h('span', { class: 'bench-chip' }, `대기 ${bench.length}명`)
-            : null,
+          { class: 'lu-sec' },
+          h(
+            'div',
+            { class: 'lu-sec-head' },
+            h('span', { class: 'lu-sec-title' }, `${quarter}Q 명단`),
+            h(
+              'span',
+              { class: 'lu-sec-meta' },
+              `${placed.length}명 출전${bench.length ? ` · 대기 ${bench.length}명` : ''}`,
+            ),
+          ),
+          rosterRows(placed),
         ),
       );
+      if (bench.length) parts.push(benchLine(bench));
     }
+
+    parts.push(mineBanner(), balanceGrid());
 
     if (draft) {
       parts.push(h('p', { class: 'hint-box' }, `초안 ${draft.length}개 배치 — 저장하면 기존 라인업을 대체합니다.`));
@@ -2007,10 +2291,22 @@ async function build(root, ctx) {
       }),
     );
     content.appendChild(quickDock(ctx));
+    const lineupRevealInfo = lineupReveal({
+      kickoffAt: next.kickoff_at,
+      canManage: canManage(),
+      revealMode: next.lineup_reveal_mode,
+      revealedAt: next.lineup_revealed_at,
+    });
     content.appendChild(
       section(
         '라인업',
-        h('span', { class: 'section-note' }, `${next.quarter_count}쿼터`),
+        h(
+          'span',
+          { class: `section-note${lineupRevealInfo.locked ? ' is-locked' : ''}` },
+          lineupRevealInfo.locked
+            ? `10분 전 ${fmt.formatClock(lineupRevealInfo.revealAt)} 공개`
+            : `${next.quarter_count}쿼터`,
+        ),
         lineupCard({ match: next, rows, saved, onSaved: () => ctx.render(), showTitle: false }),
       ),
     );
