@@ -1,6 +1,6 @@
 # 배포 위치 안내
 
-이 폴더는 `wta704-cmd/pitch-os` 저장소의 `web/` (아이폰 Safari용 JOKBAL.L(구 PitchOS) 모바일 웹/PWA)를
+이 폴더는 `wta704-cmd/pitch-os` 저장소의 `web/` (아이폰 Safari용 JOKBAL.L(족발) 모바일 웹/PWA)를
 그대로 옮긴 정적 배포본입니다.
 
 - 배포 주소: https://wta704-cmd.github.io/friday-legal/pitchos/
@@ -85,6 +85,10 @@
   `#app`에 02C 마크 로딩 화면(`.boot-mark`)을 깔고 걷습니다. `prefers-reduced-motion`은 정지 락업 1프레임.
   로그인 히어로 아이콘은 `icons/icon-192.png`(02C)로, 매니페스트 `background_color`는 `#0B0F14`로. 캐릭터 자산
   `icons/{boot-idle,boot-kick,ball-fill}.webp`·`icons/logo-hero.png` 삭제, 셸 캐시 `jokbal-shell-v39`.
+- 2026-12-13 약관 운영자 정보 기입(pitch-os#87): `legal/terms.html`·`legal/privacy.html`·`legal/location.html`에
+  상호 원픽커머스·대표 정성민·사업자등록번호 `106-16-79728`·통신판매업 신고 `제 2026-인천연수구-3219 호`·
+  연락처 `010-5785-6307`·이메일 `wta704@gmail.com`·주소 `인천광역시 연수구`를 채웠습니다. 이 약관 문서 머리의
+  이 문서들의 구 명칭 표기도 `JOKBAL.L(족발)`로 정리했습니다. 웹 버전·셸 캐시 변경 없음.
 - 2026-12-13 같은 구장 4점·사진 공유 (pitch-os#85): 같은 구장을 다른 팀이 먼저 등록했으면 그 4점·사진을
   우리 팀도 그대로 씁니다. `js/lib/venueShare.js` 추가(경기의 4점 고르기 — pitch_id → 같은 구장 최근 4점,
   다른 팀 4점을 폼에 채울 값, 사진 주인 표기), `js/views/venues.js`(구장 고르기 목록의 대표 사진 썸네일·사진 수,
