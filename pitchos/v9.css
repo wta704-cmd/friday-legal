@@ -2027,3 +2027,14 @@ html[data-theme='dark'] .lu-bench-name {
   color: var(--ink-4);
   font-variant-numeric: tabular-nums;
 }
+
+/* 경기 상세 — 공유 줄(web-0.11.0). 버튼 아래 한 줄 안내가 붙는다. */
+.match-share {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.match-share .field-hint {
+  margin: 0;
+}

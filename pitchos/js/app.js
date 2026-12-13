@@ -4,7 +4,7 @@ import './diag.js';
 import { auth, getSession, ops, ApiError, clearSession, ensureFreshSession } from './api.js';
 import { state, reset, loadProfile, loadTeams } from './store.js';
 import { renderAuth } from './views/auth.js';
-import { renderHome } from './views/home.js';
+import { renderHome, openMatchById } from './views/home.js';
 import { renderTeam } from './views/team.js';
 import { renderRecords } from './views/records.js';
 import { renderBoard } from './views/board.js';
@@ -15,6 +15,7 @@ import { buildMark } from './lib/mark.js';
 import { createIntro } from './intro.js';
 import { TABS, parseRoute, routeHash } from './lib/tabs.js';
 import { initTheme } from './lib/theme.js';
+import { matchIdFromSearch } from './lib/share.js';
 
 const RENDERERS = {
   home: renderHome,
@@ -90,6 +91,65 @@ const ctx = {
     void boot();
   },
 };
+
+// ---------------------------------------------------------------------------
+// 공유 딥링크 — 카톡 공유 카드의 [참석 투표]는 `?match={id}`로 들어온다
+// ---------------------------------------------------------------------------
+// 주소에 있으면 세션 저장소에도 남긴다: 소셜 로그인은 페이지를 한 번 떠났다 돌아오고
+// (리다이렉트 주소에 쿼리가 붙지 않을 수 있다), 신규 가입자는 로그인 화면을 거친다.
+// 경기 상세를 실제로 열면 주소에서 `match`를 지우고 저장도 비운다(새로고침에 다시
+// 열리지 않게). 비로그인 상태에서는 아무것도 하지 않는다.
+const DEEP_LINK_KEY = 'jokbal.deeplink.match.v1';
+
+function savedDeepLinkMatch() {
+  try {
+    return sessionStorage.getItem(DEEP_LINK_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberDeepLinkMatch() {
+  try {
+    const fromUrl = matchIdFromSearch(window.location.search);
+    if (fromUrl) sessionStorage.setItem(DEEP_LINK_KEY, fromUrl);
+    return fromUrl || savedDeepLinkMatch();
+  } catch {
+    return null;
+  }
+}
+
+function clearDeepLinkMatch() {
+  try {
+    sessionStorage.removeItem(DEEP_LINK_KEY);
+  } catch {
+    /* 저장소를 못 쓰는 브라우저 — 주소만 정리한다 */
+  }
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.has('match')) {
+      url.searchParams.delete('match');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  } catch {
+    /* replaceState를 막는 환경이면 그냥 둔다 */
+  }
+}
+
+/** 로그인된 뒤 부른다. 공유된 경기를 찾지 못하면 안내만 하고 저장은 남긴다. */
+async function openSharedMatch() {
+  const id = savedDeepLinkMatch();
+  if (!id) return;
+  let opened = false;
+  try {
+    opened = await openMatchById(ctx, id);
+  } catch {
+    opened = false;
+  }
+  if (opened) clearDeepLinkMatch();
+}
+
+rememberDeepLinkMatch();
 
 // 당겨서 새로고침: 최상단에서 아래로 당기면 활성 탭을 다시 읽는다.
 installPullToRefresh({
@@ -274,6 +334,7 @@ async function boot() {
     appRendered = true;
     finishSplash();
     setupServiceWorker();
+    void openSharedMatch();
   } catch (error) {
     if (error instanceof ApiError && (error.isAuthError || error.status === 403)) {
       clearSession();
@@ -311,6 +372,7 @@ async function onSignedIn() {
     window.location.hash = '#/home';
     await render();
     setupServiceWorker();
+    void openSharedMatch();
   } catch (error) {
     toast(error?.message || '로그인 후 정보를 불러오지 못했습니다.', { kind: 'error', ms: 4200 });
     renderAuth(root, { onSignedIn });

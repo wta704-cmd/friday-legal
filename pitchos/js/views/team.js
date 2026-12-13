@@ -210,6 +210,8 @@ function sportPositionLabel(member, teamMode) {
 // selfOnly=true면 본인이 자기 포지션만 고치는 시트다(직책·티어는 운영진 몫).
 function memberSheet(member, { team, onChanged, selfOnly = false }) {
   const teamMode = normalizeMode(team?.mode);
+  // 0025가 올라간 서버에서만 오는 나이. 없으면 이 줄은 그대로 빠진다.
+  const age = ageFromBirthYear(member.birth_year);
   const isSelf = member.user_id === state.profile?.id;
   const choices = selfOnly ? [] : roleChoicesFor(myRole(), member.role, { self: isSelf });
   const canPickRole = choices.some((choice) => !choice.disabled);
@@ -271,7 +273,13 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
     title: member.display_name,
     subtitle: selfOnly
       ? '내 포지션 설정'
-      : `${roleLabel(member.role)}${member.jersey_number != null ? ` · #${member.jersey_number}` : ''}`,
+      : [
+          roleLabel(member.role),
+          member.jersey_number != null ? `#${member.jersey_number}` : null,
+          age ? `${age}세` : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
     footer: saveButton,
     render: (body) => {
       const tierRow = h('div', { class: 'tier-row' });

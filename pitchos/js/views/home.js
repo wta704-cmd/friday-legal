@@ -5,12 +5,14 @@
 // replace_lineup)로 보낸다. 소유권·마감 시각 판단은 서버가 한다.
 
 import { matches as matchesApi, pitches as pitchesApi, venues as venuesApi, sessions as sessionsApi } from '../api.js';
-import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } from '../store.js';
+import { KAKAO_JS_KEY } from '../config.js';
+import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap, selectTeam } from '../store.js';
 import * as fmt from '../lib/format.js';
 import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuarters, bibToneForQuarter, normalizePosition } from '../lib/lineup.js';
 import { lineupReveal, countdownText } from '../lib/lineupReveal.js';
 import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js';
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
+import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl } from '../lib/share.js';
 import { calibrationPrefill, calibrationSummary } from '../lib/venueShare.js';
 import {
   buildTeams,
@@ -361,7 +363,7 @@ function heroAttendance(rows, onOpen) {
  * 사진이 없는 구장은 우리가 그린 코트 그림(기본 이미지)을 깔고 배지를 단다.
  * 장소 알약은 오른쪽 아래에서 시간 숫자와 같은 바닥선에 앉는다(margin-bottom:6px).
  */
-function heroCard(match, team, { rows = [], venue = null, onEdit = null, onVote = null, onOpen = null } = {}) {
+function heroCard(match, team, { rows = [], venue = null, onEdit = null, onVote = null, onOpen = null, onShare = null } = {}) {
   const d = dday(match.kickoff_at);
   const dl = fmt.deadlineState(match.rsvp_deadline_at);
   const photo = venue?.primary_photo ? venuesApi.photoUrl(venue.primary_photo) : null;
@@ -395,6 +397,13 @@ function heroCard(match, team, { rows = [], venue = null, onEdit = null, onVote 
           { class: 'hero-deadline' },
           dl.closed ? '투표 마감' : [icon('clock', { size: 12 }), dl.text],
         ),
+        onShare
+          ? h(
+              'button',
+              { class: 'hero-edit', type: 'button', 'aria-label': '경기 공유', onclick: onShare },
+              icon('share', { size: 14 }),
+            )
+          : null,
         onEdit
           ? h(
               'button',
@@ -969,6 +978,37 @@ function matchSummaryCard(match) {
   );
 }
 
+/**
+ * 경기 하나를 공유한다 — 카톡 공유 카드(키가 있을 때) → Web Share → 링크 복사.
+ * 카드에는 `?match={id}`(참석 투표 딥링크)와 카카오맵 길찾기 두 링크가 함께 들어간다.
+ * 구장 좌표가 없으면 이름으로 검색하는 길찾기 링크를 쓴다.
+ */
+async function shareMatchCard(match) {
+  const team = currentTeam();
+  let venue = null;
+  if (match.venue_id) {
+    try {
+      venue = await venuesApi.get(match.venue_id);
+    } catch {
+      venue = null;
+    }
+  }
+  const payload = {
+    match,
+    teamName: team?.name || '',
+    shareUrl: matchShareUrl(appBaseUrl(window.location.href), match.id),
+    mapUrl: directionsUrl(venue, match.pitch_name),
+  };
+  const result = await shareMatchAction(payload, { kakaoKey: KAKAO_JS_KEY });
+  if (result.channel === 'copy') {
+    toast('참석 투표·길찾기 링크를 복사했습니다. 카톡 방에 붙여 넣으세요.', { kind: 'ok', ms: 4200 });
+  } else if (result.channel === 'failed') {
+    toast(`공유 창을 열지 못했습니다. 이 링크를 복사해 쓰세요: ${payload.shareUrl}`, { kind: 'error', ms: 6000 });
+  } else if (result.channel === 'kakao' || result.channel === 'share') {
+    toast('공유 창을 열었습니다.', { kind: 'ok' });
+  }
+}
+
 async function openMatchSheet(match, ctx) {
   const sheet = openSheet({
     title: match.title,
@@ -991,6 +1031,19 @@ async function openMatchSheet(match, ctx) {
             'div',
             { class: 'stack' },
             matchSummaryCard(match),
+            // 공유: 참석 투표 딥링크(?match=)와 구장 길찾기를 함께 보낸다. 카톡 SDK가
+            // 없으면 Web Share/링크 복사로 넘어간다(lib/share.js).
+            h(
+              'div',
+              { class: 'match-share' },
+              button('카톡으로 공유', {
+                kind: 'ghost',
+                block: true,
+                iconName: 'share',
+                onClick: () => void shareMatchCard(match),
+              }),
+              h('p', { class: 'field-hint' }, '참석 투표 링크와 구장 길찾기를 함께 보냅니다. 카톡이 없으면 공유·복사로 넘어갑니다.'),
+            ),
             // 구장 카드: 주소·길찾기·현장 팁·사진. 구장이 연결되지 않은 예전 경기는
             // 이름만 보여 주고 '전국 구장에서 찾기'로 연결한다(0020).
             venueCard(match, {
@@ -2363,6 +2416,7 @@ async function build(root, ctx) {
         onEdit: canManage() ? () => openEditMatch(ctx, next) : null,
         onVote: () => ctx.render(),
         onOpen: () => openMatchSheet(next, ctx),
+        onShare: () => void shareMatchCard(next),
       }),
     );
     content.appendChild(quickDock(ctx));
@@ -2586,4 +2640,40 @@ async function build(root, ctx) {
 export async function renderHome(root, ctx) {
   root.classList.remove('auth-screen');
   await renderScreen(root, ctx, () => build(root, ctx));
+}
+
+/**
+ * 공유 딥링크(`?match={id}`)로 들어왔을 때 그 경기 상세를 바로 연다.
+ * 내 팀 중 어느 팀의 경기인지 찾고,다른 팀의 경기면 그 팀으로 바꿔서 연다.
+ * 찾지 못하면(팀에 없거나 이미 지워졌거나 RLS가 막았을 때) 안내만 하고 false.
+ */
+export async function openMatchById(ctx, matchId) {
+  if (!matchId) return false;
+  const findIn = (rows) => (rows || []).find((row) => row.id === matchId) || null;
+
+  if (!state.matches.length && state.teamId) await loadMatches(state.teamId).catch(() => []);
+  let match = findIn(state.matches);
+
+  if (!match && (state.teams || []).length > 1) {
+    for (const team of state.teams) {
+      if (team.id === state.teamId) continue;
+      const rows = await matchesApi.list(team.id).catch(() => []);
+      const found = findIn(rows);
+      if (found) {
+        selectTeam(team.id);
+        state.matches = rows;
+        match = found;
+        break;
+      }
+    }
+  }
+
+  if (!match) {
+    toast('공유된 경기를 찾지 못했습니다. 그 팀에 들어가 있는지 확인해 주세요.', { kind: 'error', ms: 4800 });
+    return false;
+  }
+
+  window.location.hash = '#/home';
+  await openMatchSheet(match, ctx);
+  return true;
 }

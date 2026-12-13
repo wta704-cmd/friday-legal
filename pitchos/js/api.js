@@ -709,6 +709,13 @@ export const avatars = {
   },
 };
 
+// 팀원 목록 뷰의 열. 0025가 끝에 붙이는 `birth_year`·`age`(팀원에게만 보이는 나이)는
+// 아직 없는 서버(PGRST204)에서는 빼고 다시 읽는다 — 목록은 계속 보이고 나이만 빠진다.
+const MEMBER_COLUMNS =
+  'team_id,user_id,role,status,jersey_number,position,display_name,avatar_path,avatar_preset,play_mode,tier,position_soccer,position_futsal';
+const MEMBER_COLUMNS_AGE = `${MEMBER_COLUMNS},birth_year,age`;
+let memberAgeColumn = true;
+
 export const teams = {
   list() {
     return request(
@@ -762,14 +769,22 @@ export const teams = {
   },
 
   members(teamId) {
-    return request(
-      `/team_member_directory${qs({
-        team_id: `eq.${teamId}`,
-        select:
-          'team_id,user_id,role,status,jersey_number,position,display_name,avatar_path,avatar_preset,play_mode,tier,position_soccer,position_futsal',
-        order: 'role.asc,display_name.asc',
-      })}`,
-    );
+    const load = (select) =>
+      request(
+        `/team_member_directory${qs({
+          team_id: `eq.${teamId}`,
+          select,
+          order: 'role.asc,display_name.asc',
+        })}`,
+      );
+    // 0025(팀원 나이)의 두 칸. 아직 없는 서버에서는 그 두 칸만 빼고 다시 읽는다
+    // — 팀원 목록은 지금처럼 보이고 나이만 빠진다.
+    if (!memberAgeColumn) return load(MEMBER_COLUMNS);
+    return load(MEMBER_COLUMNS_AGE).catch((error) => {
+      if (!isMissingColumn(error, 'birth_year') && !isMissingColumn(error, 'age')) throw error;
+      memberAgeColumn = false;
+      return load(MEMBER_COLUMNS);
+    });
   },
 
   setPosition(teamId, userId, position) {
