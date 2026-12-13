@@ -165,10 +165,12 @@ export async function shareMatch(
   const nav = navigatorRef;
   if (nav?.share) {
     try {
+      // 본문에 두 링크가 다 들어 있다. `url`을 따로 주면 아이폰 공유 시트가 본문을 줄이고
+      // 링크 미리보기 하나로 바꾸는 경우가 있어, 길찾기 링크가 있을 때는 본문만 보낸다.
       await nav.share({
         title: shareTitle(payload),
-        text: text.split('\n\n')[0],
-        url: payload.shareUrl,
+        text,
+        ...(payload.mapUrl ? {} : { url: payload.shareUrl }),
       });
       return { channel: 'share', text };
     } catch (error) {
