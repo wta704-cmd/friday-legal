@@ -5673,7 +5673,8 @@ summary,
 
 .venue-photo-badge.is-action {
   background: rgba(255, 255, 255, 0.92);
-  color: var(--ink-2);
+  /* 사진 위 흰 알약은 테마와 무관하게 어두운 글자여야 읽힌다(다크 테마 --ink-2는 밝은 색). */
+  color: #1f2937;
   cursor: pointer;
 }
 
