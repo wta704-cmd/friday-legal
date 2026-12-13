@@ -9,7 +9,7 @@
 // visit instead of waiting for a background refresh that the browser's HTTP
 // cache (GitHub Pages sends max-age=600) may answer with the old copy.
 
-const CACHE = 'jokbal-shell-v38';
+const CACHE = 'jokbal-shell-v39';
 
 const SHELL = [
   './',
@@ -23,6 +23,7 @@ const SHELL = [
   './js/api.js',
   './js/config.js',
   './js/diag.js',
+  './js/intro.js',
   './js/store.js',
   './js/quarterTimerStore.js',
   './js/ui.js',
@@ -42,6 +43,7 @@ const SHELL = [
   './js/lib/attendance.js',
   './js/lib/lineup.js',
   './js/lib/lineupReveal.js',
+  './js/lib/mark.js',
   './js/lib/matchEdit.js',
   './js/lib/pitch.js',
   './js/lib/pull.js',
@@ -71,9 +73,6 @@ const SHELL = [
   './legal/terms.html',
   './legal/privacy.html',
   './legal/location.html',
-  './icons/boot-idle.webp',
-  './icons/boot-kick.webp',
-  './icons/ball-fill.webp',
   './icons/avatar-default.webp',
   './icons/avatar-kick.webp',
   './icons/avatar-celebrate.webp',
@@ -84,7 +83,6 @@ const SHELL = [
   './icons/avatar-ball.webp',
   './icons/avatar-gloves.webp',
   './icons/avatar-cleats.webp',
-  './icons/logo-hero.png',
   './icons/favicon-64.png',
   './icons/favicon-32.png',
   './icons/favicon-16.png',

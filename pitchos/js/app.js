@@ -11,6 +11,8 @@ import { renderBoard } from './views/board.js';
 import { renderMy } from './views/my.js';
 import { getQuarterTimer, destroyQuarterTimer } from './quarterTimerStore.js';
 import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh } from './ui.js';
+import { buildMark } from './lib/mark.js';
+import { createIntro } from './intro.js';
 import { TABS, parseRoute, routeHash } from './lib/tabs.js';
 import { initTheme } from './lib/theme.js';
 
@@ -182,141 +184,55 @@ function installHint() {
 
 const splashEl = document.getElementById('splash');
 let splashClosed = false;
+/** 첫 화면(로그인 또는 홈)이 실제로 그려졌는지 — 인트로가 먼저 끝났을 때 판단에 쓴다. */
+let appRendered = false;
+
+/** 앱 안에서 다시 부팅할 때(로그아웃 등) 쓰는 로딩 화면 — 02C 마크 + 워드마크. */
+function bootLoading() {
+  const markHost = document.createElement('div');
+  markHost.className = 'boot-mark';
+  markHost.appendChild(buildMark(document, { className: 'mark' }));
+  return h(
+    'div',
+    { class: 'boot' },
+    markHost,
+    h('p', { class: 'boot-word' }, 'JOKBAL.L'),
+    h('p', { class: 'boot-note' }, '불러오는 중…'),
+  );
+}
 
 /**
- * index.html의 스플래시(초록 피치 + 공 차는 캐릭터)를 그대로 쓴다. 이미 걷어 낸
- * 뒤(로그아웃 후 재부팅 등)에는 #app 안에 같은 모습의 작은 로딩 화면을 띄운다.
+ * index.html의 인트로(02C 모션그래픽)가 아직 떠 있으면 그대로 두고, 이미 걷어 낸 뒤
+ * (로그아웃 후 재부팅 등)에는 #app 안에 같은 브랜드의 작은 로딩 화면을 띄운다.
  */
 function showBoot() {
   if (splashEl && !splashClosed) return;
-  mount(
-    root,
-    h(
-      'div',
-      { class: 'boot' },
-      h('img', {
-        class: 'boot-char',
-        src: './icons/boot-idle.webp',
-        alt: '',
-        width: 150,
-        height: 259,
-      }),
-      h('p', { class: 'boot-word' }, 'JOKBAL.L'),
-      h('p', { class: 'boot-note' }, '불러오는 중…'),
-    ),
-  );
-}
-
-// 킥 프레임(boot-kick.webp) 안에서 축구공이 차지하는 위치·크기(비율).
-// 캐릭터가 공을 찬 그 지점에서 그대로 공이 출발하도록 무대의 실제 크기에 곱해 쓴다.
-const KICK_BALL = { x: 0.738, y: 0.801, size: 0.478 };
-
-/** 킥 프레임이 아직 안 받아졌으면 잠깐(최대 260ms) 기다린다 — 빈 그림으로 바뀌는 깜빡임 방지. */
-function kickFrameReady(img) {
-  return new Promise((resolve) => {
-    if (!img) return resolve(false);
-    if (img.complete && img.naturalWidth > 0) return resolve(true);
-    const timer = window.setTimeout(() => resolve(false), 260);
-    img.addEventListener(
-      'load',
-      () => {
-        window.clearTimeout(timer);
-        resolve(true);
-      },
-      { once: true },
-    );
-    img.addEventListener(
-      'error',
-      () => {
-        window.clearTimeout(timer);
-        resolve(false);
-      },
-      { once: true },
-    );
-  });
+  mount(root, bootLoading());
 }
 
 /**
- * 로딩이 끝났을 때의 전환:
- *   ① 캐릭터가 살짝 뒤로 젖힌다(윈드업) ② 앞으로 스윙하는 순간 그림이 대기 → 킥 자세로
- *   바뀌고 ③ 발앞에서 튀어나온 공이 회전하며 화면을 가득 채운 뒤 페이드아웃하며 메인 화면이
- *   드러난다. prefers-reduced-motion에서는 모션 없이 부드럽게 사라진다.
+ * 인트로와 앱 준비는 서로를 기다리지 않는다.
+ *   · 앱이 먼저 준비되면: 인트로가 끝날 때까지(2.05초) 두었다가 걷는다.
+ *   · 인트로가 먼저 끝나면: 로딩 화면을 깔고 오버레이를 걷는다 — 빈 화면이 보이지 않는다.
  */
-async function finishSplash({ kick = true } = {}) {
+const intro = createIntro(splashEl, {
+  onEnd: () => {
+    if (splashClosed || appRendered) return;
+    splashClosed = true;
+    showBoot();
+    void intro.dismiss();
+  },
+});
+
+/**
+ * 인트로를 걷는다. 기본은 인트로가 끝날 때까지 기다렸다가 220ms 페이드로 걷고,
+ * `fast`면 바로 걷는다(로그인 실패처럼 인트로를 기다릴 이유가 없을 때).
+ * 한 번 걷은 뒤에는 아무 일도 하지 않는다.
+ */
+async function finishSplash({ fast = false } = {}) {
   if (splashClosed) return;
   splashClosed = true;
-  const el = splashEl;
-  if (!el || !el.isConnected) return;
-
-  const done = () => el.remove();
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const stage = el.querySelector('.splash-stage');
-  const kickFrame = el.querySelector('.splash-char-kick');
-  const ball = el.querySelector('.splash-ball');
-
-  const ready = kick ? await kickFrameReady(kickFrame) : false;
-  if (!kick || reduce || !ready || !stage || !ball || typeof ball.animate !== 'function') {
-    const fade = el.animate([{ opacity: 1 }, { opacity: 0 }], {
-      duration: reduce ? 180 : 260,
-      easing: 'ease-out',
-      fill: 'forwards',
-    });
-    fade.finished.then(done, done);
-    return;
-  }
-
-  // 발밑을 축으로 젖혔다 차는 회전. 공의 출발점을 재려면 변형 전 상자를 먼저 잰다.
-  const rect = stage.getBoundingClientRect();
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const d0 = Math.max(24, rect.width * KICK_BALL.size);
-  const x0 = rect.left + rect.width * KICK_BALL.x;
-  const y0 = rect.top + rect.height * KICK_BALL.y;
-  const shift = `translate(${x0 - d0 / 2}px, ${y0 - d0 / 2}px)`;
-  const scale = (Math.hypot(vw, vh) * 1.05) / d0;
-
-  ball.style.width = `${d0}px`;
-  ball.style.height = `${d0}px`;
-
-  stage.animate(
-    [
-      { transform: 'rotate(0deg) translateY(0) scale(1)', offset: 0 },
-      { transform: 'rotate(-7deg) translateY(1.6%) scale(0.972)', offset: 0.6, easing: 'cubic-bezier(.45,0,.7,1)' },
-      { transform: 'rotate(-4deg) translateY(1%) scale(0.978)', offset: 0.72 },
-      { transform: 'rotate(3.5deg) translateY(-1.6%) scale(1.03)', offset: 1, easing: 'cubic-bezier(.2,.75,.3,1)' },
-    ],
-    { duration: 260, fill: 'forwards' },
-  );
-
-  // 스윙이 앞으로 넘어가는 순간 자세를 바꾼다(다리 들어 차는 프레임).
-  window.setTimeout(() => el.classList.add('is-kick'), 120);
-
-  // 킥 임팩트 타이밍에 발앞 공이 출발해 화면을 덮는다.
-  const launch = ball.animate(
-    [
-      { transform: `${shift} scale(0.9) rotate(0deg)`, opacity: 0, offset: 0 },
-      { transform: `${shift} scale(1) rotate(40deg)`, opacity: 1, offset: 0.12 },
-      {
-        transform: `translate(${vw / 2 - d0 / 2}px, ${vh / 2 - d0 / 2}px) scale(${scale}) rotate(320deg)`,
-        opacity: 1,
-        offset: 1,
-      },
-    ],
-    { duration: 540, delay: 205, easing: 'cubic-bezier(.42,.02,.24,1)', fill: 'forwards' },
-  );
-
-  launch.finished
-    .catch(() => undefined)
-    .then(() => {
-      // 공이 화면을 다 덮은 시점: 뒤의 초록 배경·캐릭터는 조용히 치우고 공만 남긴다.
-      el.classList.add('is-covered');
-      return ball.animate([{ opacity: 1 }, { opacity: 0 }], {
-        duration: 280,
-        easing: 'ease-out',
-        fill: 'forwards',
-      }).finished;
-    })
-    .then(done, done);
+  await intro.dismiss({ now: fast });
 }
 
 async function boot() {
@@ -335,6 +251,7 @@ async function boot() {
   const session = getSession();
   if (!session) {
     renderAuth(root, { onSignedIn: onSignedIn, notice: socialNotice });
+    appRendered = true;
     finishSplash();
     return;
   }
@@ -354,6 +271,7 @@ async function boot() {
     if (hint) document.body.append(hint);
     if (!window.location.hash) window.location.hash = '#/home';
     await render();
+    appRendered = true;
     finishSplash();
     setupServiceWorker();
   } catch (error) {
@@ -361,10 +279,11 @@ async function boot() {
       clearSession();
       destroyQuarterTimer();
       renderAuth(root, { onSignedIn: onSignedIn });
-      finishSplash({ kick: false });
+      appRendered = true;
+      finishSplash({ fast: true });
       return;
     }
-    finishSplash({ kick: false });
+    finishSplash({ fast: true });
     mount(
       root,
       h(

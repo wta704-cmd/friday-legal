@@ -78,3 +78,10 @@
   venue_id 열·카탈로그 조회는 조용히 생략합니다.
 - 2026-12-12 web-0.9.0 5탭 + 게시판 분리(인원 모집·매칭·양도·자유) + v9 UI (pitch-os#76): 하단 탭을 경기·기록·게시판·팀·마이 5개로. `js/views/{board,recruit,freeboard,boardkit}.js`와 `js/lib/recruit.js`, `v9.css` 추가. 게시판은 인원 모집(카드·필터·신청·상세·글쓰기)·매칭·양도·자유(댓글) 세 구역. 팀 탭은 팀원/구장 두 구역으로, 앱바 부제(팀명)를 눌러 팀을 바꿉니다(팀 필 한 줄 제거). 인원 모집·자유·댓글은 Supabase 0021이 필요하고, 없으면 모집 구역만 'supabase db push' 안내 카드로 남습니다. 셸 캐시 `jokbal-shell-v37`.
 - 2026-12-12 web-0.10.0 플랩풋볼식 라인업 + 경기 10분 전 공개 (pitch-os#78): 라인업 카드를 쿼터 조끼 색(1Q 초록·2Q 파랑·3Q 주황·4Q 보라)·명단(포지션 알약·나)·내 조끼·대기·쿼터별 출전 표로 다시 짰습니다. 일반 팀원은 `kickoff_at - 10분`까지 잠금 카드(공개 시각 + 1초 카운트다운)만 보고, 운영진(회장·부회장·주장·코치·서기)은 미리 보고 고치며 "팀원에게는 10분 전(HH:MM) 공개" 배너와 `지금 공개`를 씁니다. `js/lib/lineupReveal.js` 추가, `js/lib/lineup.js`·`js/views/home.js`·`js/api.js`·`v9.css` 갱신, 셸 캐시 `jokbal-shell-v38`. 라인업 서버 잠금·수동 공개는 Supabase **0022**(`0022_lineup_reveal.sql`)가 필요하고, 없으면 화면에서만 잠그며 `지금 공개`는 "서버 준비(0022) 후에" 안내를 냅니다.
+- 2026-12-13 부팅 인트로 03 Night Stadium Floodlight (pitch-os#83): 캐릭터 스플래시·킥 전환을 걷어내고 확정 로고 02C만으로 만든
+  2.05초 모션그래픽 인트로로 바꿨습니다. `js/intro.js`(플러드라이트·볼 낙하·충격 링·스파크·J 스냅·워드마크 스태거, `render(t)` 순수 함수)과
+  `js/lib/mark.js`(릴리스된 `logo-mark.svg` 좌표 그대로, 패널 15개) 추가, `index.html`의 `#splash`를 다크 아레나 인트로로 교체.
+  인트로와 앱 준비는 서로를 기다리지 않습니다 — 앱이 먼저면 인트로 끝(2.05s)까지 두었다 220ms 페이드로 걷고, 인트로가 먼저 끝나면
+  `#app`에 02C 마크 로딩 화면(`.boot-mark`)을 깔고 걷습니다. `prefers-reduced-motion`은 정지 락업 1프레임.
+  로그인 히어로 아이콘은 `icons/icon-192.png`(02C)로, 매니페스트 `background_color`는 `#0B0F14`로. 캐릭터 자산
+  `icons/{boot-idle,boot-kick,ball-fill}.webp`·`icons/logo-hero.png` 삭제, 셸 캐시 `jokbal-shell-v39`.

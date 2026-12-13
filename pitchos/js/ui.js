@@ -225,14 +225,15 @@ export function wordmark({ className = '', label = 'JOKBAL.L', large = false } =
   );
 }
 
-/** 앱 로고(로그인 히어로). 홈 화면 아이콘과 같은 족발 캐릭터 로고를 쓴다. */
+/** 앱 로고(로그인 히어로). 홈 화면 아이콘과 같은 02C 마크 아이콘을 그대로 쓴다. */
 export function appIcon(size = 52, className = 'auth-icon') {
   return h('img', {
     class: className,
-    src: './icons/logo-hero.png',
+    src: './icons/icon-192.png',
     alt: '',
     width: size,
     height: size,
+    decoding: 'async',
     style: { width: `${size}px`, height: `${size}px` },
   });
 }
