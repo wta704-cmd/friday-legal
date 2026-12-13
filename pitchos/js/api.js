@@ -1203,10 +1203,15 @@ export const boardComments = {
   },
 };
 
+const PITCH_BASE_COLUMNS =
+  'id,name,mode,width_m,height_m,corner_near_left_lat,corner_near_left_lon,corner_near_right_lat,corner_near_right_lon,corner_far_right_lat,corner_far_right_lon,corner_far_left_lat,corner_far_left_lon,is_indoor,created_at';
+
+// 공유 4점(0023)은 같은 구장의 다른 팀 행이라 어느 구장 것인지·언제 잰 것인지가 함께 필요하다.
+const PITCH_SHARED_COLUMNS = `${PITCH_BASE_COLUMNS},venue_id,team_id,updated_at`;
+
 export const pitches = {
   list(teamId) {
-    const base =
-      'id,name,mode,width_m,height_m,corner_near_left_lat,corner_near_left_lon,corner_near_right_lat,corner_near_right_lon,corner_far_right_lat,corner_far_right_lon,corner_far_left_lat,corner_far_left_lon,is_indoor,created_at';
+    const base = PITCH_BASE_COLUMNS;
     const load = (columns) =>
       request(
         `/pitches${qs({
@@ -1233,6 +1238,27 @@ export const pitches = {
       prefer: 'return=representation',
     });
   },
+
+  /**
+   * 같은 구장(venue_id)에 누가 등록해 둔 4점(0023으로 읽기가 열린 행).
+   * 0023이 아직 없는 서버에서는 RLS가 행을 걸러 빈 배열이 되고, 0020도 없으면
+   * `venue_id` 컬럼 오류를 받아 빈 배열로 넘긴다 — 화면은 늘 지금처럼 동작한다.
+   */
+  sharedForVenues(venueIds, { limit = 50 } = {}) {
+    const list = (venueIds || []).filter(Boolean).slice(0, limit);
+    if (!list.length) return Promise.resolve([]);
+    return request(
+      `/pitches${qs({
+        venue_id: `in.(${list.join(',')})`,
+        select: PITCH_SHARED_COLUMNS,
+        order: 'updated_at.desc',
+        limit,
+      })}`,
+    ).catch((error) => {
+      if (isMissingColumn(error, 'venue_id') || isMissingRelation(error, 'pitches')) return [];
+      throw error;
+    });
+  },
 };
 
 // ---------------------------------------------------------------------------
@@ -1245,7 +1271,21 @@ export const pitches = {
 // 사진 업로드 경로: venue-photos/{내 id}/{venue id}-{시각}.jpg (본인 폴더만 쓰기)
 
 const VENUE_COLUMNS =
-  'id,name,mode,is_indoor,surface,address_road,address_jibun,lat,lng,phone,access_note,source,place_id,place_url,primary_photo,note_count,created_at';
+  'id,name,mode,is_indoor,surface,address_road,address_jibun,lat,lng,phone,access_note,source,place_id,place_url,primary_photo,note_count,photo_count,created_at';
+// 0023(사진 수·공유 4점)이 아직 올라가지 않은 서버를 위해 한 번은 컬럼 없이 다시 읽는다.
+const VENUE_COLUMNS_BASE = VENUE_COLUMNS.replace(',photo_count', '');
+let venuePhotoCountColumn = true;
+
+/** `venue_cards` 읽기. photo_count 컬럼이 없으면(0023 미적용) 그 칸만 빼고 다시 읽는다. */
+function venueCards(params) {
+  const load = (select) => request(`/venue_cards${qs({ ...params, select })}`);
+  if (!venuePhotoCountColumn) return load(VENUE_COLUMNS_BASE);
+  return load(VENUE_COLUMNS).catch((error) => {
+    if (!isMissingColumn(error, 'photo_count')) throw error;
+    venuePhotoCountColumn = false;
+    return load(VENUE_COLUMNS_BASE);
+  });
+}
 
 // 0020(구장 카탈로그)이 아직 없는 서버: 읽기는 빈 결과로 조용히 넘기고(화면은
 // "직접 입력"으로 계속 동작), 사용자가 고른 것을 저장해야 하는 순간에는 이유를
@@ -1278,33 +1318,27 @@ export const venues = {
     const token = (tokens[0] || '').replace(/[%,()*]/g, '').slice(0, 30);
     if (token.length < 1) return Promise.resolve([]);
     const pattern = `*${token}*`;
-    return request(
-      `/venue_cards${qs({
-        select: VENUE_COLUMNS,
-        or: `(name.ilike.${pattern},address_road.ilike.${pattern})`,
-        order: 'name.asc',
-        limit,
-      })}`,
-    ).catch(venueReadFallback([]));
+    return venueCards({
+      or: `(name.ilike.${pattern},address_road.ilike.${pattern})`,
+      order: 'name.asc',
+      limit,
+    }).catch(venueReadFallback([]));
   },
 
   /** id 목록으로 카드 읽기(경기 상세·팀 최근 구장). 최대 50개. */
   cards(ids) {
     const list = (ids || []).filter(Boolean).slice(0, 50);
     if (!list.length) return Promise.resolve([]);
-    return request(
-      `/venue_cards${qs({
-        select: VENUE_COLUMNS,
-        id: `in.(${list.join(',')})`,
-        limit: list.length,
-      })}`,
-    ).catch(venueReadFallback([]));
+    return venueCards({
+      id: `in.(${list.join(',')})`,
+      limit: list.length,
+    }).catch(venueReadFallback([]));
   },
 
   async get(id) {
     if (!id) return null;
     try {
-      const rows = await request(`/venue_cards${qs({ select: VENUE_COLUMNS, id: `eq.${id}`, limit: 1 })}`);
+      const rows = await venueCards({ id: `eq.${id}`, limit: 1 });
       clearVenueSchemaFlag();
       return Array.isArray(rows) ? rows[0] || null : null;
     } catch (error) {
@@ -1430,21 +1464,27 @@ export const venues = {
     return Array.isArray(rows) ? rows[0] || null : null;
   },
 
-  /** 대표 사진 바꾸기: 내 사진만(RLS). 기존 대표는 부분 유니크 인덱스 때문에 먼저 내린다. */
-  async setPrimaryPhoto(venueId, photoId, rows = []) {
-    const previous = (rows || []).filter((row) => row.is_primary && row.id !== photoId);
-    for (const row of previous) {
-      await request(`/venue_photos?id=eq.${row.id}`, {
-        method: 'PATCH',
-        body: { is_primary: false },
-        prefer: 'return=minimal',
+  /**
+   * 구장 대표 사진 바꾸기(0023 RPC). 같은 구장 사진은 누가 올렸든 모두가 보므로,
+   * 대표만 한 장으로 맞춘다 — 남의 사진이 대표여도 내리도록 서버가 처리한다.
+   * 사진 소유·삭제 권한은 그대로다(삭제 RLS는 올린 사람만).
+   */
+  async setPrimaryPhoto(photoId) {
+    try {
+      return await request('/rpc/set_venue_primary_photo', {
+        method: 'POST',
+        body: { p_photo_id: photoId },
       });
+    } catch (error) {
+      if (isMissingFunction(error, 'set_venue_primary_photo')) {
+        throw new ApiError('대표 사진 바꾸기는 서버 준비(0023) 후에 쓸 수 있습니다.', {
+          status: 409,
+          code: 'venue_catalog_unavailable',
+          body: error.body,
+        });
+      }
+      throw error;
     }
-    return request(`/venue_photos?id=eq.${photoId}`, {
-      method: 'PATCH',
-      body: { is_primary: true },
-      prefer: 'return=minimal',
-    });
   },
 
   removePhoto(photoId) {

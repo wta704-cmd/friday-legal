@@ -170,12 +170,13 @@ web/
 
 배포·시드·약관 경계는 `docs/VENUE_CATALOG.md`에 정리했다(migration 0020, `venue-lookup`,
 `scripts/seed_public_venues.mjs`).
+같은 구장의 사진·현장 팁·4점은 모든 팀이 함께 쓴다(migration 0023, `web/js/lib/venueShare.js`).
 
 ## 화면
 
 | 탭 | 하는 일 | 쓰는 서버 규격 ||---|---|---|
 | 로그인 | 이메일 로그인/가입, 약관·개인정보·위치 동의 3종, 비밀번호 재설정 메일 | `/auth/v1/*` |
-| 경기·투표 | 다음 경기 카드, 참석/지각(분)/미정/불참 투표, 투표 현황, 마감, 라인업 초안·저장, **구장(카탈로그·길찾기·현장 팁·사진)**, 구장 4점 등록 | `create_match`, `upsert_rsvp`, `match_rsvp_directory`, `finalize_rsvp`, `replace_lineup`, `pitches`, `venue_cards`, `find_or_create_venue`, `venue-lookup`, `venue_notes`, `venue_photos` |
+| 경기·투표 | 다음 경기 카드, 참석/지각(분)/미정/불참 투표, 투표 현황, 마감, 라인업 초안·저장, **구장(카탈로그·길찾기·현장 팁·사진)**, 구장 4점 등록 | `create_match`, `upsert_rsvp`, `match_rsvp_directory`, `finalize_rsvp`, `replace_lineup`, `pitches`, `venue_cards`, `find_or_create_venue`, `venue-lookup`, `venue_notes`, `venue_photos`, `set_venue_primary_photo` |
 | 팀 | 내 팀 목록, 팀 만들기, 초대코드 참여·복사, 팀원 목록, 포지션, 내보내기, 나가기 | `create_team_with_owner`, `join_team_with_code`, `team_member_directory`, `set_member_position`, `remove_team_member`, `leave_team` |
 | 기록 | **쿼터 타이머**(시작/종료·목표 시간 자동 종료·종료 휘슬), 내 세션·쿼터 지표, 팀 공유 토글, 팀원 공유 기록, **애플워치 GPX 업로드(타이머 시간표로 분할)** | `player_sessions`, `quarter_stats` |
 | 마이 | 프로필 확인·수정, Q&A 15문항, 1:1 문의, 로그아웃, 계정 탈퇴 | `my_profile`, `PATCH profiles?select=`, `support_tickets`, `delete-account` |

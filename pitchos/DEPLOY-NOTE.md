@@ -85,3 +85,11 @@
   `#app`에 02C 마크 로딩 화면(`.boot-mark`)을 깔고 걷습니다. `prefers-reduced-motion`은 정지 락업 1프레임.
   로그인 히어로 아이콘은 `icons/icon-192.png`(02C)로, 매니페스트 `background_color`는 `#0B0F14`로. 캐릭터 자산
   `icons/{boot-idle,boot-kick,ball-fill}.webp`·`icons/logo-hero.png` 삭제, 셸 캐시 `jokbal-shell-v39`.
+- 2026-12-13 같은 구장 4점·사진 공유 (pitch-os#85): 같은 구장을 다른 팀이 먼저 등록했으면 그 4점·사진을
+  우리 팀도 그대로 씁니다. `js/lib/venueShare.js` 추가(경기의 4점 고르기 — pitch_id → 같은 구장 최근 4점,
+  다른 팀 4점을 폼에 채울 값, 사진 주인 표기), `js/views/venues.js`(구장 고르기 목록의 대표 사진 썸네일·사진 수,
+  사진 칸 '대표로' 버튼과 "사진은 이 구장을 쓰는 모든 팀이 함께 봅니다" 안내, '4점 공유' 배지),
+  `js/views/home.js`(4점 등록 폼이 기존 4점을 빈 칸에만 채움), `js/views/records.js`(pitch_id가 없어도
+  구장이 같으면 공유 4점으로 히트맵 방향), `js/lib/venueSearch.js`(같은 이름·120m 중복 행을 하나로 접기),
+  셸 캐시 `jokbal-shell-v40`. 서버는 Supabase **0023**(`0023_shared_venue_info.sql`)이 필요합니다 —
+  그 전에도 웹은 동작하고(사진 수 칸만 빼고 조회, 공유 4점 빈 목록), 대표 사진 바꾸기만 "서버 준비(0023) 후" 안내를 냅니다.

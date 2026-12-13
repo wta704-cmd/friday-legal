@@ -14,12 +14,14 @@ import * as fmt from '../lib/format.js';
 import { addressText, directionsOptions, hasCoords, openDirections } from '../lib/venueLinks.js';
 import {
   candidateSubtitle,
+  collapseVenueDuplicates,
   filterCatalog,
   manualVenuePayload,
   mergeCandidates,
   venueFormValue,
   venuePayload,
 } from '../lib/venueSearch.js';
+import { calibrationSummary, photoCountText, photoOwnerLabel } from '../lib/venueShare.js';
 import {
   h,
   badge,
@@ -193,7 +195,7 @@ function photoUploader(venue, { onUploaded }) {
         agreed = event.currentTarget.checked;
       },
     }),
-    h('span', null, '내가 직접 찍은 사진이며, 이 구장 정보로 앱에 표시하는 데 동의합니다.'),
+    h('span', null, '내가 직접 찍은 사진이며, 이 구장을 쓰는 모든 팀에 보이게 하는 데 동의합니다.'),
   );
 
   picker.addEventListener('change', async () => {
@@ -310,11 +312,15 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
       return;
     }
 
-    const [photos, notes] = await Promise.all([
+    const [photos, notes, shared] = await Promise.all([
       venuesApi.photos(venue.id).catch(() => []),
       venuesApi.notes(venue.id).catch(() => []),
+      // 다른 팀이 같은 구장에 등록해 둔 4점(0023). 있으면 이 구장을 처음 쓰는 팀도
+      // 네 꼭짓점을 다시 찍지 않아도 된다.
+      pitchesApi.sharedForVenues([venue.id]).catch(() => []),
     ]);
     const primary = photos.find((photo) => photo.is_primary) || photos[0] || null;
+    const calibration = (shared || [])[0] || null;
     const address = addressText(venue);
 
     mount(
@@ -333,7 +339,11 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
               'div',
               { class: 'venue-photo is-default' },
               courtVisual(venue),
-              h('span', { class: 'venue-photo-note' }, '기본 이미지 · 팀이 찍은 사진을 올리면 바뀝니다'),
+              h(
+                'span',
+                { class: 'venue-photo-note' },
+                '기본 이미지 · 이 구장을 쓰는 누구나 사진을 올리면 모두에게 보입니다',
+              ),
             ),
         h(
           'div',
@@ -345,9 +355,17 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
             badge(MODE_LABEL[venue.mode] || venue.mode, 'muted'),
             venue.is_indoor ? badge('실내', 'ok') : badge('야외', 'muted'),
             venue.source === 'public_data' ? badge('공공데이터', 'muted') : null,
+            calibration ? badge('4점 공유', 'ok') : null,
           ),
         ),
         venue.access_note ? h('p', { class: 'venue-access' }, venue.access_note) : null,
+        calibration
+          ? h(
+              'p',
+              { class: 'venue-access' },
+              `이 구장의 4점: ${calibrationSummary(calibration, { formatDate: fmt.formatMonthDay })} — 4점 등록에서 그대로 불러옵니다.`,
+            )
+          : null,
         address
           ? h(
               'div',
@@ -384,14 +402,16 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
         photos.length
           ? h(
               'div',
-              { class: 'venue-photos' },
-              ...photos.slice(0, 6).map((photo) =>
-                h('img', {
-                  class: `venue-thumb${photo.is_primary ? ' is-primary' : ''}`,
-                  src: venuesApi.photoUrl(photo.storage_path),
-                  alt: `${venue.name} 사진`,
-                  loading: 'lazy',
-                }),
+              { class: 'venue-photo-grid' },
+              h(
+                'div',
+                { class: 'venue-photos' },
+                ...photos.slice(0, 6).map((photo) => photoTile(photo, venue, { onChanged: draw })),
+              ),
+              h(
+                'p',
+                { class: 'field-hint' },
+                '사진은 이 구장을 쓰는 모든 팀이 함께 봅니다. 대표 사진은 한 장을 골라 바꿀 수 있습니다.',
               ),
             )
           : null,
@@ -428,6 +448,9 @@ function tabButton(label, active, onClick) {
 function candidateRow(candidate, { onPick, busy }) {
   const title = candidate?.name || '이름 없는 구장';
   const subtitle = candidateSubtitle(candidate);
+  // 다른 팀이 이미 올린 사진이 있으면 고르기 전에 보여 준다(사진은 구장 단위로 공유된다).
+  const photo = candidate?.primary_photo ? venuesApi.photoUrl(candidate.primary_photo) : null;
+  const photoText = photoCountText(candidate);
   return h(
     'button',
     {
@@ -436,14 +459,67 @@ function candidateRow(candidate, { onPick, busy }) {
       disabled: busy || null,
       onclick: () => onPick(candidate),
     },
-    icon('pin', { size: 16, className: 'venue-candidate-icon' }),
+    photo
+      ? h('img', { class: 'venue-candidate-photo', src: photo, alt: '', loading: 'lazy' })
+      : icon('pin', { size: 16, className: 'venue-candidate-icon' }),
     h(
       'span',
       { class: 'venue-candidate-main' },
       h('span', { class: 'venue-candidate-name' }, title),
       subtitle ? h('span', { class: 'venue-candidate-sub' }, subtitle) : null,
     ),
-    candidate.external ? h('span', { class: 'venue-candidate-tag' }, '지도') : null,
+    photoText
+      ? h('span', { class: 'venue-candidate-tag' }, photoText)
+      : candidate.external
+        ? h('span', { class: 'venue-candidate-tag' }, '지도')
+        : null,
+  );
+}
+
+/**
+ * 구장 카드의 사진 한 장. 같은 구장 사진은 모든 사용자에게 보이므로 "누구 사진인지"와
+ * "대표인지"만 표시하고, 대표는 누구나 한 장을 골라 바꿀 수 있다(0023 RPC).
+ * 삭제는 사진을 올린 사람만 할 수 있다(서버 RLS — 화면은 삭제 버튼을 두지 않는다).
+ */
+function photoTile(photo, venue, { onChanged }) {
+  const myId = state.profile?.id;
+  return h(
+    'figure',
+    { class: `venue-photo-item${photo.is_primary ? ' is-primary' : ''}` },
+    h(
+      'div',
+      { class: 'venue-photo-frame' },
+      h('img', {
+        class: 'venue-thumb',
+        src: venuesApi.photoUrl(photo.storage_path),
+        alt: `${venue.name} 사진`,
+        loading: 'lazy',
+      }),
+      photo.is_primary
+        ? h('span', { class: 'venue-photo-badge' }, '대표')
+        : h(
+            'button',
+            {
+              class: 'venue-photo-badge is-action',
+              type: 'button',
+              'aria-label': '이 사진을 대표로',
+              onclick: async (event) => {
+                const target = event.currentTarget;
+                target.disabled = true;
+                try {
+                  await venuesApi.setPrimaryPhoto(photo.id);
+                  toast('대표 사진을 바꿨습니다.', { kind: 'ok' });
+                  onChanged?.();
+                } catch (error) {
+                  toast(error.message, { kind: 'error', ms: 4200 });
+                  target.disabled = false;
+                }
+              },
+            },
+            '대표로',
+          ),
+    ),
+    h('figcaption', { class: 'venue-photo-meta' }, h('span', null, photoOwnerLabel(photo, myId))),
   );
 }
 
@@ -587,7 +663,8 @@ export function pickVenue({ mode = 'futsal', initial = null, onPick } = {}) {
           try {
             const rows = await venuesApi.search(query);
             if (id !== requestId) return;
-            local = filterCatalog(rows, query, { limit: 20 });
+            // 같은 구장이 두 행으로 보이면(시드 중복) 하나로 접어, 모두가 같은 행을 고르게 한다.
+            local = collapseVenueDuplicates(filterCatalog(rows, query, { limit: 20 }));
             drawResults();
           } catch {
             local = [];

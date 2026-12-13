@@ -11,6 +11,7 @@ import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuart
 import { lineupReveal, countdownText } from '../lib/lineupReveal.js';
 import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js';
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
+import { calibrationPrefill, calibrationSummary } from '../lib/venueShare.js';
 import {
   buildTeams,
   describeSpread,
@@ -1578,11 +1579,24 @@ function openPitchForm(ctx) {
     mode: team.mode,
     onChange: (selection) => {
       if (selection?.name && !name.value.trim()) name.input.value = selection.name;
+      // 같은 구장의 4점을 다른 팀이 이미 등록해 두었으면 그 값을 채워 둔다(0023).
+      void prefillFromVenue(selection);
     },
   });
   const width = input({ label: '폭 (m)', type: 'number', value: defaults.w, min: 10, max: 130, step: '0.5' });
   const height = input({ label: '길이 (m)', type: 'number', value: defaults.h, min: 10, max: 100, step: '0.5' });
   let indoor = false;
+  let widthTouched = false;
+  let heightTouched = false;
+  width.input.addEventListener('input', () => {
+    widthTouched = true;
+  });
+  height.input.addEventListener('input', () => {
+    heightTouched = true;
+  });
+  const indoorToggle = switchToggle({ checked: false, label: '실내 구장', onChange: (next) => (indoor = next) });
+  const sharedNote = h('p', { class: 'field-hint', hidden: true });
+  let venuePrefillToken = 0;
 
   const cornerFields = CORNERS.map((corner) => {
     const lat = input({ label: '위도', type: 'number', step: '0.000001', inputmode: 'decimal', placeholder: '37.5…' });
@@ -1609,6 +1623,47 @@ function openPitchForm(ctx) {
     return { ...corner, lat, lon, here };
   });
 
+  /**
+   * 같은 구장에 이미 등록된 4점(다른 팀 포함)을 빈 칸에만 채운다. 사용자가 입력한 값은
+   * 덮지 않는다. 값이 있어 채웠으면 true.
+   */
+  function applyCalibration(row) {
+    const prefill = calibrationPrefill(row);
+    const complete = prefill.corners.every((corner) => corner.lat !== null && corner.lon !== null);
+    if (!complete) return false;
+    const empty = cornerFields.every((corner) => !corner.lat.value.trim() && !corner.lon.value.trim());
+    if (!empty) return false;
+    cornerFields.forEach((corner, index) => {
+      corner.lat.input.value = String(prefill.corners[index].lat);
+      corner.lon.input.value = String(prefill.corners[index].lon);
+    });
+    if (!widthTouched && prefill.width !== null) width.input.value = String(prefill.width);
+    if (!heightTouched && prefill.height !== null) height.input.value = String(prefill.height);
+    if (prefill.isIndoor !== null) {
+      indoor = prefill.isIndoor;
+      indoorToggle.classList.toggle('is-on', indoor);
+      indoorToggle.setAttribute('aria-checked', String(indoor));
+    }
+    return true;
+  }
+
+  async function prefillFromVenue(selection) {
+    sharedNote.hidden = true;
+    sharedNote.textContent = '';
+    if (!selection?.id) return;
+    const token = ++venuePrefillToken;
+    const rows = await pitchesApi.sharedForVenues([selection.id]).catch(() => []);
+    if (token !== venuePrefillToken) return;
+    const row = (rows || [])[0] || null;
+    if (!row) return;
+    const applied = applyCalibration(row);
+    const summary = calibrationSummary(row, { formatDate: fmt.formatMonthDay });
+    sharedNote.hidden = false;
+    sharedNote.textContent = applied
+      ? `이 구장은 이미 4점이 등록돼 있어 불러왔습니다${summary ? ` (${summary})` : ''}. 그대로 저장하면 우리 팀 구장으로도 남습니다.`
+      : `이 구장에는 이미 등록된 4점이 있습니다${summary ? ` (${summary})` : ''}. 네 꼭짓점 칸을 비우면 그 값을 불러옵니다.`;
+  }
+
   const sheet = openSheet({
     title: '구장 4점 등록',
     subtitle: '골대 뒤 왼쪽부터 시계 방향으로 네 꼭짓점을 찍습니다.',
@@ -1628,6 +1683,7 @@ function openPitchForm(ctx) {
             { class: 'field' },
             h('span', { class: 'field-label' }, '전국 구장 연결 (선택)'),
             venue.el,
+            sharedNote,
           ),
           h('div', { class: 'field-row' }, width.el, height.el),
           h(
@@ -1639,7 +1695,7 @@ function openPitchForm(ctx) {
               h('span', { class: 'share-title' }, '실내 구장'),
               h('span', { class: 'share-sub' }, '실내면 GPS 대신 시간·심박으로 기록합니다.'),
             ),
-            switchToggle({ checked: false, label: '실내 구장', onChange: (next) => (indoor = next) }),
+            indoorToggle,
           ),
           ...cornerFields.map((corner) =>
             h(

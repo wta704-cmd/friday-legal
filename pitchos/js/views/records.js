@@ -8,6 +8,7 @@ import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } fr
 import * as fmt from '../lib/format.js';
 import { analyzeGpx, GpxError, isRecordTooShort, MIN_RECORD_DISTANCE_M } from '../lib/gpx.js';
 import { HEATMAP_COLS, HEATMAP_ROWS, cornersFromPitch, gridFromStored, mergeGrids, renderHeatmap } from '../lib/heatmap.js';
+import { calibrationForMatch } from '../lib/venueShare.js';
 import { heatInsightText, renderHeatShareCard, shareCardFileName, shareHeatCard } from '../lib/heatcard.js';
 import { clampView, defaultView, renderHeatmap3D } from '../lib/heatmap3d.js';
 import { HEAT_VIEW_KEY, normalizeHeatView } from '../lib/heatPref.js';
@@ -707,16 +708,15 @@ export function openWatchUpload(ctx) {
   let shareWithTeam = false;
   let busy = false;
   let useTimer = timerRows.length > 0;
-  // 구장 4점(pitches)은 팀 단위로 한 번만 불러 둔다. 경기에 pitch_id가 있고 그 구장의
-  // 네 꼭짓점이 있으면 히트맵을 그 구장 방향에 맞춘다(없으면 자동 정렬).
+  // 구장 4점(pitches)은 팀 단위로 한 번만 불러 두고, 같은 구장에 다른 팀이 등록한
+  // 4점(0023)도 함께 둔다. 경기에 pitch_id가 있으면 그 구장, 없으면 구장(venue_id)으로
+  // 찾아 히트맵 방향을 맞춘다(없으면 자동 정렬).
   let pitches = [];
 
   function cornersForSelectedMatch() {
     if (!matchId) return null;
     const match = state.matches.find((row) => row.id === matchId);
-    if (!match?.pitch_id) return null;
-    const pitch = pitches.find((row) => row.id === match.pitch_id);
-    return cornersFromPitch(pitch);
+    return cornersFromPitch(calibrationForMatch(match, pitches));
   }
 
   const matchField = select({
@@ -748,8 +748,17 @@ export function openWatchUpload(ctx) {
   if (state.teamId) {
     pitchesApi
       .list(state.teamId)
-      .then((rows) => {
-        pitches = rows || [];
+      .then(async (rows) => {
+        const own = rows || [];
+        // 경기에 pitch_id가 없어도 구장이 같으면 다른 팀의 4점을 쓸 수 있다.
+        const venueIds = [
+          ...new Set(
+            (state.matches || []).filter((row) => !row.pitch_id && row.venue_id).map((row) => row.venue_id),
+          ),
+        ];
+        const shared = venueIds.length ? await pitchesApi.sharedForVenues(venueIds).catch(() => []) : [];
+        const seen = new Set(own.map((row) => row.id));
+        pitches = own.concat((shared || []).filter((row) => !seen.has(row.id)));
         if (picks.length) parse();
       })
       .catch(() => undefined);

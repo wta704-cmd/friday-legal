@@ -44,6 +44,48 @@ export function inKorea(lat, lng) {
   return Number.isFinite(y) && Number.isFinite(x) && y >= LAT_MIN && y <= LAT_MAX && x >= LNG_MIN && x <= LNG_MAX;
 }
 
+/**
+ * 목록에서 같은 구장이 두 행으로 보이는 것을 하나로 접는다(공공데이터 두 데이터셋이
+ * 몇 m 옿은 좌표로 같은 시설을 넣은 경우). 지우는 것이 아니라 화면에서 고를 때
+ * 모두가 같은 행을 고르게 하는 것이다 — 사진·4점이 그 행에만 붙기 때문이다.
+ * 남기는 순서: 사진이 있는 행 → 팁이 많은 행 → 먼저 만든 행.
+ */
+export function collapseVenueDuplicates(rows, { meters = 120 } = {}) {
+  const list = Array.isArray(rows) ? rows : [];
+  const distance = (a, b) => {
+    if (!inKorea(a?.lat, a?.lng) || !inKorea(b?.lat, b?.lng)) return Infinity;
+    const dy = (Number(a.lat) - Number(b.lat)) * 110_540;
+    const dx = (Number(a.lng) - Number(b.lng)) * 88_300;
+    return Math.hypot(dx, dy);
+  };
+  const rank = (row) => [
+    Number(row?.photo_count) || 0,
+    Number(row?.note_count) || 0,
+    -(Date.parse(row?.created_at || '') || 0),
+  ];
+  const better = (a, b) => {
+    const [ra, rb] = [rank(a), rank(b)];
+    for (let i = 0; i < ra.length; i += 1) {
+      if (ra[i] !== rb[i]) return ra[i] > rb[i];
+    }
+    return String(a?.id ?? '') < String(b?.id ?? '');
+  };
+
+  const kept = [];
+  for (const row of list) {
+    const name = normalizeVenueText(row?.name).replace(/\s+/g, '');
+    const index = kept.findIndex(
+      (other) =>
+        name &&
+        normalizeVenueText(other?.name).replace(/\s+/g, '') === name &&
+        distance(other, row) <= meters,
+    );
+    if (index < 0) kept.push(row);
+    else if (better(row, kept[index])) kept[index] = row;
+  }
+  return kept;
+}
+
 /** 카탈로그 행(venue_cards)을 검색어로 거른다. 이름 일치가 주소 일치보다 앞선다. */
 export function filterCatalog(rows, query, { limit = 12 } = {}) {
   const tokens = queryTokens(query);
