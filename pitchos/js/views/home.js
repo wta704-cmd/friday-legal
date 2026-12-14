@@ -2720,10 +2720,18 @@ function storeSection(ctx) {
 }
 
 /** 스토어 전체 보기 — 그룹별 진열 + 준비 중 안내. 결제는 없다. */
+let storeSheetOpen = false;
+
 export function openStoreSheet(ctx, focusId = null) {
+  // 배너 클릭과 `#/store` 해시가 겹쳐도 시트가 두 장 쌓이지 않게.
+  if (storeSheetOpen) return;
+  storeSheetOpen = true;
   openSheet({
     title: 'JOKBAL.L 스토어',
     subtitle: STORE_STATUS.label,
+    onClose: () => {
+      storeSheetOpen = false;
+    },
     render: (body) => {
       const groups = storeByGroup();
       body.appendChild(
@@ -2925,6 +2933,13 @@ async function build(root, ctx) {
         : '라인업·지난경기·구장은 팀 탭에서 팀을 눌러 확인합니다. GPS 기록은 폰·워치 앱에서 남깁니다.',
     ),
   );
+
+  // `#/store`로 들어오면(광고 배너의 내부 링크·외부에서 붙여 넣은 주소) 스토어 시트를
+  // 바로 연다. 스토어는 별도 탭이 아니라 이 화면의 시트라서 주소를 남기지 않는다.
+  if (String(window.location.hash).startsWith('#/store')) {
+    openStoreSheet(null);
+    if (history.replaceState) history.replaceState(null, '', '#/home');
+  }
 
   return screen;
 }

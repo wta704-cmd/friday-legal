@@ -369,7 +369,9 @@ async function onSignedIn() {
     await loadTeams();
     getQuarterTimer(state.profile.id);
     buildTabbar();
-    window.location.hash = '#/home';
+    // 로그인 전에 열려 있던 해시(#/team?team=… · #/store · #/records?match=…)는 그대로
+    // 둔다 — 로그인 화면에서 돌아왔다고 사용자가 고른 화면을 잃지 않게.
+    if (!window.location.hash || window.location.hash === '#/auth') window.location.hash = '#/home';
     await render();
     setupServiceWorker();
     void openSharedMatch();
