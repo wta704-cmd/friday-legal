@@ -1,7 +1,12 @@
-// 기록 탭: 핵심 지표, 쿼터별 비교, 공유 토글, 팀원 공유 기록.
+// 기록 탭: ① 어떤 경기를 선택하시겠습니까?(초록 브리드) ② 대시보드·쿼터별·히트맵
+// ③ 내 세션 ④ 팀 공유 기록.
 //
 // 이 웹은 GPS를 직접 기록하지 않는다. 폰·워치 앱이 남긴 세션을 읽고, 애플워치
 // 피트니스 기록(GPX)은 여기서 올려 거리·속도·스프린트·쿼터 지표로 바꿔 저장한다.
+//
+// 등록된 경기에 없는 경기(플랩·용병·직접 입력)는 경기 대신 이름표
+// (player_sessions.match_label)로 묶는다 — 고른 경기는 해시(`#/records?match=`,
+// `?label=`)에 남겨 새로고침·공유에도 같은 화면이 열린다.
 
 import { matches as matchesApi, pitches as pitchesApi, sessions as sessionsApi } from '../api.js';
 import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap } from '../store.js';
@@ -19,6 +24,15 @@ import {
   timerSummary,
 } from '../lib/quarterTimer.js';
 import { getQuarterTimer, primeQuarterAlarm, playQuarterWhistle } from '../quarterTimerStore.js';
+import {
+  PRACTICE_KINDS,
+  focusSessions,
+  normalizeLabel,
+  pickerBadge,
+  pickerMatches,
+  practiceLabel as practiceLabelFor,
+  sessionTitle,
+} from '../lib/recordsFocus.js';
 import {
   h,
   badge,
@@ -685,7 +699,7 @@ function matchOptions() {
   ];
 }
 
-export function openWatchUpload(ctx) {
+export function openWatchUpload(ctx, { matchId: wantedMatchId = null, practiceLabel = null } = {}) {
   // 쿼터 타이머가 남긴 시간표가 있으면 그 구간으로 나누는 것이 기본이다.
   const timerService = getQuarterTimer(state.profile?.id || 'guest');
   const timerRows = timerService.ranges;
@@ -693,10 +707,13 @@ export function openWatchUpload(ctx) {
     ? state.matches.find((row) => row.id === timerService.state.matchId)
     : null;
   const first =
+    (wantedMatchId ? state.matches.find((row) => row.id === wantedMatchId) : null) ||
     timerMatches ||
     [...state.matches].sort((a, b) => new Date(b.kickoff_at) - new Date(a.kickoff_at))[0] ||
     null;
-  let matchId = first?.id || '';
+  // 등록된 경기가 아닌 기록(플랩·용병·직접 입력)은 경기 대신 이름표로 저장한다.
+  let matchLabel = practiceLabel ? normalizeLabel(practiceLabel) : '';
+  let matchId = matchLabel ? '' : wantedMatchId || first?.id || '';
   // 고른 파일들: {name, text}. 경기 중 워치를 끊었다 켜면 파일이 여러 개 나오므로
   // 한 번에 여러 장을 고를 수 있다. 저장할 때 시작 시각 순으로 쿼터 번호를 이어 붙인다.
   let picks = [];
@@ -725,6 +742,42 @@ export function openWatchUpload(ctx) {
     value: matchId,
     hint: '경기의 쿼터 수에 맞춰 거리를 나눕니다. 경기 없이 올리면 개인 연습으로 저장됩니다.',
   });
+
+  // 등록된 경기가 아닌 기록(플랩·용병·직접 입력)은 경기 대신 이름표로 남긴다.
+  const labelRow = h('div', { class: 'v12-upload-label', hidden: !matchLabel });
+  function drawLabelRow() {
+    labelRow.hidden = !matchLabel;
+    if (!matchLabel) return;
+    mount(
+      labelRow,
+      icon('flag', { size: 15 }),
+      h('div', { class: 'main' }, h('b', null, matchLabel), h('span', null, '등록된 경기가 아닌 기록으로 저장합니다.')),
+      h(
+        'button',
+        {
+          class: 'lk',
+          type: 'button',
+          onclick: () => {
+            openPracticeSheet({
+              current: matchLabel,
+              onPick: (picked) => {
+                matchLabel = picked ? normalizeLabel(picked) : '';
+                if (matchLabel) {
+                  matchId = '';
+                  matchField.input.value = '';
+                }
+                drawLabelRow();
+                if (picks.length) parse();
+              },
+            });
+          },
+        },
+        '변경',
+      ),
+    );
+  }
+  drawLabelRow();
+
   const quarterField = stepper({
     label: '쿼터 수',
     value: useTimer ? timerRows.length : first?.quarter_count || 4,
@@ -740,6 +793,11 @@ export function openWatchUpload(ctx) {
 
   matchField.input.addEventListener('change', () => {
     matchId = matchField.value;
+    if (matchId) {
+      // 경기를 고르면 이름표는 의미가 없다(이름표는 등록되지 않은 기록용).
+      matchLabel = '';
+      drawLabelRow();
+    }
     const match = state.matches.find((row) => row.id === matchId);
     if (match?.quarter_count) quarterField.set(match.quarter_count, { silent: true });
     if (picks.length) parse();
@@ -888,6 +946,7 @@ export function openWatchUpload(ctx) {
         for (const entry of targets) {
           const result = await sessionsApi.uploadWatch({
             matchId: matchId || null,
+            matchLabel: matchId ? null : matchLabel || null,
             analysis: entry.analysis,
             shareWithTeam,
           });
@@ -1255,6 +1314,7 @@ export function openWatchUpload(ctx) {
             h('span', { class: 'field-hint' }, '.gpx 파일을 여러 개 한 번에 고를 수 있습니다(경기 중 워치를 끊었다 켰다면 파일이 여러 개 나옵니다). 파일은 브라우저에서만 읽고 원본은 서버에 보내지 않습니다.'),
           ),
           matchField.el,
+          labelRow,
           quarterField.el,
           timerBlock,
           preview,
@@ -1640,6 +1700,194 @@ function quarterTimerSection(ctx) {
 // Screen
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// ① 어떤 경기를 선택하시겠습니까? — 기록 탭의 첫 카드(초록 빛이 숨쉬는 제목)
+// ---------------------------------------------------------------------------
+
+/** 선택 카드에 한 줄로 서는 경기. 누르면 그 경기의 기록으로 화면이 바뀐다. */
+function pickRow(match, { active = false, onClick = null } = {}) {
+  const tone = pickerBadge(match);
+  const kind = match.kind === 'practice' ? '팀 연습' : match.match_type === 'scrimmage' ? '자체전' : '매칭';
+  return h(
+    'button',
+    {
+      class: `v12-pick${active ? ' is-active' : ''}`,
+      type: 'button',
+      'aria-pressed': active ? 'true' : 'false',
+      onclick: onClick || undefined,
+    },
+    h('span', { class: 'dt' }, fmt.formatMonthDay(match.kickoff_at)),
+    h(
+      'div',
+      { class: 'main' },
+      h(
+        'b',
+        null,
+        match.title || '경기',
+        h('i', { class: `tag${match.match_type === 'scrimmage' ? ' is-mine' : ''}` }, kind),
+      ),
+      h('span', null, [fmt.formatClock(match.kickoff_at), match.pitch_name || '구장 미정'].filter(Boolean).join(' · ')),
+    ),
+    tone ? badge(tone.text, tone.tone) : null,
+    active ? icon('check', { size: 17, className: 'ok' }) : icon('chevron', { size: 15, className: 'chev' }),
+  );
+}
+
+/**
+ * 기록 탭 첫 카드. 제목의 초록 브리드(v12-glow)는 CSS가 숨쉬듯 밝아졌다 어두워진다
+ * (prefers-reduced-motion에서는 멈춘다).
+ */
+function matchPickerCard({ matches, selection, onPick, onClear }) {
+  const picked = selection.kind !== 'recent';
+  return h(
+    'section',
+    { class: 'card v12-picker', 'aria-label': '경기 선택' },
+    h(
+      'div',
+      { class: 'v12-picker-head' },
+      h('h2', { class: 'v12-glow' }, '어떤 경기를 선택하시겠습니까?'),
+      h(
+        'p',
+        null,
+        picked
+          ? '고른 경기의 기록만 보입니다. 다른 경기는 눌러서 바꿀 수 있어요.'
+          : '등록된 경기를 고르면 그 경기의 기록·히트맵을 바로 엽니다.',
+      ),
+    ),
+    matches.length
+      ? h(
+          'div',
+          { class: 'list v12-picker-list' },
+          ...matches.map((match) =>
+            pickRow(match, {
+              active: selection.kind === 'match' && selection.matchId === match.id,
+              onClick: () => onPick(match.id),
+            }),
+          ),
+        )
+      : h(
+          'p',
+          { class: 'hint-box' },
+          '아직 등록된 경기가 없습니다. 아래 [다른 경기가 있어요.]로 플랩·용병 기록을 남길 수 있어요.',
+        ),
+    selection.kind === 'label'
+      ? h(
+          'div',
+          { class: 'v12-picked' },
+          icon('flag', { size: 15 }),
+          h('div', { class: 'main' }, h('b', null, selection.label), h('span', null, '등록된 경기가 아닌 기록')),
+          h('span', { class: 'on' }, '보는 중'),
+        )
+      : null,
+    h(
+      'button',
+      { class: 'v12-other', type: 'button', onclick: () => onPick('other') },
+      h('span', { class: 'tt' }, '다른 경기가 있어요.'),
+      h('span', { class: 'sub' }, '플랩 · 용병 · 기타'),
+      icon('chevron', { size: 15, className: 'chev' }),
+    ),
+    picked
+      ? h(
+          'button',
+          {
+            class: 'v12-clear',
+            type: 'button',
+            onclick: onClear,
+          },
+          '선택 해제하고 전체 기록 보기',
+        )
+      : null,
+  );
+}
+
+/** 플랩 · 용병 · 기타(직접 입력) 고르기. */
+function openPracticeSheet({ current = null, onPick } = {}) {
+  let chosen = PRACTICE_KINDS.some((kind) => kind.label === current) ? current : current ? 'custom' : null;
+  let customText = current && !PRACTICE_KINDS.some((kind) => kind.label === current) ? current : '';
+
+  openSheet({
+    title: '다른 경기가 있어요.',
+    subtitle: '플랩 · 용병 · 기타',
+    render: (body, { close }) => {
+      const customField = h('div', { class: 'field', hidden: chosen !== 'custom' });
+      const customInput = h('input', {
+        class: 'input',
+        type: 'text',
+        placeholder: '예: 동호회 친선전',
+        maxlength: '24',
+        value: customText,
+      });
+      const optionButtons = h('div', { class: 'stack v12-practice' });
+
+      function drawOptions() {
+        optionButtons.replaceChildren(
+          ...PRACTICE_KINDS.map((kind) =>
+            h(
+              'button',
+              {
+                class: `v12-practice-opt${chosen === kind.id || (kind.id === 'custom' && chosen === 'custom') ? ' is-active' : ''}`,
+                type: 'button',
+                onclick: () => {
+                  chosen = kind.id;
+                  customField.hidden = kind.id !== 'custom';
+                  drawOptions();
+                  if (kind.id !== 'custom') {
+                    close();
+                    onPick?.(practiceLabelFor(kind.id));
+                  } else {
+                    customInput.focus();
+                  }
+                },
+              },
+              h('b', null, kind.label),
+              h('span', null, kind.hint),
+              icon('chevron', { size: 15, className: 'chev' }),
+            ),
+          ),
+        );
+      }
+
+      const confirmButton = button('이 이름으로 보기', {
+        block: true,
+        kind: 'primary',
+        onClick: () => {
+          const label = practiceLabelFor('custom', customInput.value);
+          if (!label) {
+            toast('경기 이름을 입력해 주세요.', { kind: 'error' });
+            return;
+          }
+          close();
+          onPick?.(label);
+        },
+      });
+
+      customInput.addEventListener('input', () => {
+        customText = customInput.value;
+      });
+      customField.append(h('span', { class: 'field-label' }, '경기 이름'), customInput, h('span', { class: 'field-hint' }, '24자까지. 예: 수요 정기전, ○○팀 용병'), confirmButton);
+
+      drawOptions();
+      body.appendChild(
+        h(
+          'div',
+          { class: 'stack' },
+          h(
+            'p',
+            { class: 'hint-box' },
+            '등록된 경기에 없는 기록은 경기 대신 이름표로 묶입니다. 나중에 같은 이름으로 다시 고르면 기록이 한곳에 모입니다.',
+          ),
+          optionButtons,
+          customField,
+        ),
+      );
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Screen
+// ---------------------------------------------------------------------------
+
 async function build(root, ctx) {
   const team = currentTeam();
   const header = appHeader({
@@ -1647,7 +1895,7 @@ async function build(root, ctx) {
     subtitle: team ? `${team.name} · 내 퍼포먼스` : '내 기록',
     onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
     right: [
-      iconButton('share', '워치 기록 올리기', () => openWatchUpload(ctx)),
+      iconButton('share', '워치 기록 올리기', () => openWatchUpload(ctx, { matchId: ctx.route?.match || null })),
       iconButton('refresh', '새로고침', () => ctx.render()),
     ],
   });
@@ -1659,7 +1907,6 @@ async function build(root, ctx) {
   }
 
   // 쿼터 타이머는 팀이 없어도, 기록이 하나도 없어도 쓸 수 있다(개인 연습).
-  // v3에서는 세그먼트 아래 '대시보드' 안에 들어간다(세그먼트가 화면 맨 위).
   const timerCard = quarterTimerSection(ctx);
 
   if (!state.teams.length) {
@@ -1684,13 +1931,92 @@ async function build(root, ctx) {
   }
 
   const userId = state.profile.id;
-  const sessions = (await sessionsApi.mine(userId)) || [];
-  const quarterRows = sessions.length
-    ? await sessionsApi.quartersFor(sessions.slice(0, 30).map((session) => session.id))
+  const allSessions = (await sessionsApi.mine(userId)) || [];
+  // 쿼터 행은 내 세션 전체에 대해 한 번만 받는다 — 고른 경기의 지표와 아래 '내 세션'이
+  // 같은 값을 쓰고, 경기를 골라도 요청이 늘지 않는다.
+  const allQuarterRows = allSessions.length
+    ? await sessionsApi.quartersFor(allSessions.slice(0, 30).map((session) => session.id))
     : [];
-  const bySession = quartersBySession(quarterRows);
+  const bySession = quartersBySession(allQuarterRows);
 
-  if (!sessions.length) {
+  // 어떤 경기를 볼지: 해시의 match/label → 없으면 가장 최근 기록.
+  const selection = focusSessions(allSessions, {
+    matchId: ctx.route?.match || null,
+    label: ctx.route?.label || null,
+  });
+  const scoped = selection.rows;
+  const picked = selection.kind !== 'recent';
+
+  const goMatch = (matchId) => {
+    window.location.hash = `#/records?match=${encodeURIComponent(matchId)}`;
+  };
+  const goLabel = (label) => {
+    window.location.hash = `#/records?label=${encodeURIComponent(label)}`;
+  };
+
+  content.appendChild(
+    matchPickerCard({
+      matches: pickerMatches(state.matches || [], Date.now(), { limit: 6 }),
+      selection,
+      onPick: (value) => {
+        if (value === 'other') {
+          openPracticeSheet({
+            current: selection.kind === 'label' ? selection.label : null,
+            onPick: (label) => {
+              if (label) goLabel(label);
+              else window.location.hash = '#/records';
+            },
+          });
+          return;
+        }
+        goMatch(value);
+      },
+      onClear: () => {
+        window.location.hash = '#/records';
+      },
+    }),
+  );
+
+  // 선택한 경기의 기록이 아직 없으면 — 저장할 곳을 바로 준다.
+  if (picked && !scoped.length) {
+    const title = selection.kind === 'match' ? matchTitle(selection.matchId) : selection.label;
+    content.appendChild(
+      h(
+        'div',
+        { class: 'card v12-norecord' },
+        h('span', { class: 'v12-empty-icon' }, icon('chart', { size: 20 })),
+        h(
+          'div',
+          { class: 'v12-empty-main' },
+          h('b', null, `${title} 기록이 아직 없어요`),
+          h('span', null, '폰·워치로 뛴 기록이 있으면 GPX를 올려 쿼터별 거리·히트맵으로 남깁니다.'),
+        ),
+        h(
+          'div',
+          { class: 'v12-empty-actions' },
+          button('워치 기록 올리기', {
+            kind: 'primary',
+            size: 'sm',
+            iconName: 'share',
+            onClick: () =>
+              openWatchUpload(ctx, {
+                matchId: selection.kind === 'match' ? selection.matchId : null,
+                practiceLabel: selection.kind === 'label' ? selection.label : null,
+              }),
+          }),
+        ),
+      ),
+    );
+    content.appendChild(timerCard);
+
+    if (allSessions.length) {
+      content.appendChild(sessionListSection(allSessions, bySession, () => ctx.render()));
+    }
+    content.appendChild(await teamSharedSection(ctx));
+    return screen;
+  }
+
+  if (!allSessions.length) {
     content.appendChild(timerCard);
     content.appendChild(
       emptyState({
@@ -1698,12 +2024,18 @@ async function build(root, ctx) {
         title: '아직 내 기록이 없습니다',
         body: '폰 단독 또는 워치로 경기를 기록하거나, 애플워치 GPX를 올리면 여기에 나타납니다. 기록은 저장·열람·공유 모두 무료입니다.',
         actionLabel: '워치 기록 올리기',
-        onAction: () => openWatchUpload(ctx),
+        onAction: () =>
+          openWatchUpload(ctx, {
+            matchId: selection.kind === 'match' ? selection.matchId : null,
+            practiceLabel: selection.kind === 'label' ? selection.label : null,
+          }),
       }),
     );
     content.appendChild(await teamSharedSection(ctx));
     return screen;
   }
+
+  const sessions = scoped;
 
   const totals = sessions.reduce(
     (acc, session) => {
@@ -1719,16 +2051,18 @@ async function build(root, ctx) {
   );
 
   // 쿼터별 비교: 한 세션이 쿼터 하나인 경우(워치 GPX를 쿼터마다 올림)가 흔하다.
-  // 그래서 칩은 세션 날짜가 아니라 1Q~6Q로 붙이고, 차트에는 최근 경기의 모든
+  // 그래서 칩은 세션 날짜가 아니라 1Q~6Q로 붙이고, 차트에는 지금 고른 경기의 모든
   // 쿼터를 세운다. 칩을 고르면 그 쿼터의 히트맵·수치·공유 설정이 따라 바뀐다.
-  const focusMatchId = sessions[0].match_id || null;
-  const focusSessions = sessions.filter((session) =>
-    focusMatchId
-      ? session.match_id === focusMatchId
-      : kstDayKey(session.started_at) === kstDayKey(sessions[0].started_at),
-  );
+  const focusMatchId = sessions[0]?.match_id || null;
+  const focusLabel = normalizeLabel(sessions[0]?.match_label);
+  const focusSessionsRows =
+    selection.kind === 'recent' && !focusMatchId && !focusLabel
+      ? sessions.filter(
+          (session) => kstDayKey(session.started_at) === kstDayKey(sessions[0].started_at),
+        )
+      : sessions;
   const focusRows = [];
-  for (const session of focusSessions) {
+  for (const session of focusSessionsRows) {
     for (const row of bySession.get(session.id) || []) focusRows.push({ session, row });
   }
   focusRows.sort((a, b) => Number(a.row.quarter) - Number(b.row.quarter));
@@ -1746,6 +2080,7 @@ async function build(root, ctx) {
   const latestEntry = quarterEntries[quarterEntries.length - 1] || null;
   let selectedQuarter = latestEntry ? String(latestEntry.row.quarter) : 'all';
 
+  const focusTitle = matchTitle(focusMatchId) || focusLabel || '개인 연습';
   const sessionChips = h('div', { class: 'chip-row' });
   const chartHolder = h('div', { class: 'stack' });
   const shareHolder = h('div');
@@ -1755,7 +2090,7 @@ async function build(root, ctx) {
     quarters: focusRows.map((entry) => entry.row),
     initial: selectedQuarter,
     share: {
-      title: matchTitle(sessions[0].match_id),
+      title: focusTitle,
       subtitle: fmt.formatDateTime(sessions[0].started_at),
     },
     onSelect: (key) => {
@@ -1839,11 +2174,8 @@ async function build(root, ctx) {
   paintShare();
 
   // -------------------------------------------------------------------------
-  // v3 기록 탭 — 대시보드 / 쿼터별 / 히트맵
+  // 대시보드 / 쿼터별 / 히트맵 — 지금 고른 경기의 기록으로 그린다.
   // -------------------------------------------------------------------------
-  // 대시보드는 "이번 달 요약 → 3D 히트맵(기본) → 쿼터 한 줄" 순서다. 쿼터별은
-  // 1Q~6Q 칩과 막대 비교(세션 단위 분할 수정이 그대로 살아 있다), 히트맵은 전체
-  // 화면 카드. 히트맵 캔버스는 하나만 만들어 두고 지금 보이는 구역으로 옮긴다.
   const segViews = [
     { id: 'dashboard', label: '대시보드' },
     { id: 'quarters', label: '쿼터별' },
@@ -1896,7 +2228,7 @@ async function build(root, ctx) {
       h(
         'div',
         { class: 'sum-top' },
-        h('b', null, `${fmt.formatMonthDay(sessions[0].started_at)} 기준`),
+        h('b', null, `${focusTitle} · ${fmt.formatMonthDay(sessions[0].started_at)}`),
         h('span', null, `${sessions.length}건 · ${quarterEntries.length}쿼터`),
       ),
       h(
@@ -1915,13 +2247,22 @@ async function build(root, ctx) {
         'div',
         { class: 'v3-card-head' },
         h('div', { class: 't' }, '3D 입체 히트맵', h('s', null, '3D')),
-        h('div', { class: 'sub' }, matchTitle(sessions[0].match_id)),
+        h('div', { class: 'sub' }, focusTitle),
       ),
       heatSlotDash,
       h(
         'div',
         { class: 'v3-heat-actions' },
-        button('워치 기록 올리기', { kind: 'soft', size: 'sm', iconName: 'share', onClick: () => openWatchUpload(ctx) }),
+        button('워치 기록 올리기', {
+          kind: 'soft',
+          size: 'sm',
+          iconName: 'share',
+          onClick: () =>
+            openWatchUpload(ctx, {
+              matchId: focusMatchId,
+              practiceLabel: focusMatchId ? null : focusLabel || null,
+            }),
+        }),
       ),
     ),
     quarterStrip(),
@@ -1933,7 +2274,7 @@ async function build(root, ctx) {
     { class: 'stack' },
     section(
       '쿼터별 비교',
-      h('span', { class: 'section-note' }, fmt.formatMonthDay(sessions[0].started_at)),
+      h('span', { class: 'section-note' }, `${focusTitle} · ${fmt.formatMonthDay(sessions[0].started_at)}`),
       h('div', { class: 'card' }, sessionChips, chartHolder, shareHolder),
     ),
     h(
@@ -1970,7 +2311,12 @@ async function build(root, ctx) {
     target.appendChild(heatHolder);
     mount(segBody, activeSeg === 'quarters' ? quartersView : activeSeg === 'heatmap' ? heatView : dashView);
     if (history.replaceState) {
-      const hash = activeSeg === 'dashboard' ? '#/records' : `#/records?seg=${activeSeg}`;
+      const base = ctx.route?.match
+        ? `#/records?match=${encodeURIComponent(ctx.route.match)}`
+        : ctx.route?.label
+          ? `#/records?label=${encodeURIComponent(ctx.route.label)}`
+          : '#/records';
+      const hash = activeSeg === 'dashboard' ? base : `${base}&seg=${activeSeg}`;
       if (window.location.hash !== hash) history.replaceState(null, '', hash);
     }
   }
@@ -2001,51 +2347,7 @@ async function build(root, ctx) {
   content.appendChild(segBody);
   paintSeg();
 
-  content.appendChild(
-    section(
-      '내 세션',
-      h('span', { class: 'section-note' }, `${sessions.length}건`),
-      h(
-        'div',
-        { class: 'list' },
-        ...sessions.map((session) => {
-          const quarters = bySession.get(session.id) || [];
-          const sum = fmt.sumQuarters(quarters);
-          const quarterLabel =
-            quarters.length === 1 ? `${quarters[0].is_rest ? `${quarters[0].quarter}Q 휴식` : `${quarters[0].quarter}Q`}` : fmt.formatQuarterSpan(quarters);
-          return h(
-            'div',
-            { class: 'session-row' },
-            h(
-              'button',
-              {
-                class: 'session-main',
-                type: 'button',
-                onclick: () => openSessionSheet(session, quarters, () => ctx.render()),
-              },
-              h(
-                'div',
-                { class: 'session-top' },
-                h('span', { class: 'session-title' }, matchTitle(session.match_id), h('span', { class: 'session-quarter' }, quarterLabel)),
-                h('span', { class: 'session-date' }, fmt.formatMonthDay(session.started_at)),
-              ),
-              h('div', { class: 'session-meta' }, sessionSub(session)),
-              h(
-                'div',
-                { class: 'session-stats' },
-                h('span', null, fmt.formatMeters(sum.distance_m)),
-                h('span', null, fmt.formatDuration(sum.active_seconds)),
-                sum.top_speed_kmh ? h('span', null, `${fmt.formatNumber(sum.top_speed_kmh, 1)} km/h`) : null,
-                sum.sprint_count ? h('span', null, `스프린트 ${fmt.formatNumber(sum.sprint_count)}`) : null,
-              ),
-            ),
-            session.share_with_team ? badge('팀 공유', 'primary') : null,
-            icon('chevron', { size: 16, className: 'chev' }),
-          );
-        }),
-      ),
-    ),
-  );
+  content.appendChild(sessionListSection(allSessions, bySession, () => ctx.render()));
 
   content.appendChild(await teamSharedSection(ctx));
 
@@ -2058,6 +2360,57 @@ async function build(root, ctx) {
   );
 
   return screen;
+}
+
+/** 내 세션 목록 — 고른 경기와 무관하게 내 기록 전부(최근 순). */
+function sessionListSection(allSessions, bySession, onChanged) {
+  return section(
+    '내 세션',
+    h('span', { class: 'section-note' }, `${allSessions.length}건`),
+    h(
+      'div',
+      { class: 'list' },
+      ...allSessions.map((session) => {
+        const quarters = bySession.get(session.id) || [];
+        const sum = fmt.sumQuarters(quarters);
+        const quarterLabel = !quarters.length
+          ? ''
+          : quarters.length === 1
+            ? `${quarters[0].is_rest ? `${quarters[0].quarter}Q 휴식` : `${quarters[0].quarter}Q`}`
+            : fmt.formatQuarterSpan(quarters);
+        const title = sessionTitle(session, matchTitle(session.match_id));
+        return h(
+          'div',
+          { class: 'session-row' },
+          h(
+            'button',
+            {
+              class: 'session-main',
+              type: 'button',
+              onclick: () => openSessionSheet(session, quarters, onChanged),
+            },
+            h(
+              'div',
+              { class: 'session-top' },
+              h('span', { class: 'session-title' }, title, h('span', { class: 'session-quarter' }, quarterLabel)),
+              h('span', { class: 'session-date' }, fmt.formatMonthDay(session.started_at)),
+            ),
+            h('div', { class: 'session-meta' }, sessionSub(session)),
+            h(
+              'div',
+              { class: 'session-stats' },
+              h('span', null, fmt.formatMeters(sum.distance_m)),
+              h('span', null, fmt.formatDuration(sum.active_seconds)),
+              sum.top_speed_kmh ? h('span', null, `${fmt.formatNumber(sum.top_speed_kmh, 1)} km/h`) : null,
+              sum.sprint_count ? h('span', null, `스프린트 ${fmt.formatNumber(sum.sprint_count)}`) : null,
+            ),
+          ),
+          session.share_with_team ? badge('팀 공유', 'primary') : null,
+          icon('chevron', { size: 16, className: 'chev' }),
+        );
+      }),
+    ),
+  );
 }
 
 export async function renderRecords(root, ctx) {

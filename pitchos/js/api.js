@@ -1548,8 +1548,58 @@ export const venues = {
   },
 };
 
-const SESSION_COLUMNS =
+const SESSION_COLUMNS_BASE =
   'id,match_id,user_id,client_session_uuid,is_indoor,share_with_team,started_at,ended_at,point_count,record_source,sync_policy,platform,device_model';
+// 0026(등록되지 않은 경기의 이름표)이 더하는 한 칸. 플랩·용병·직접 입력으로 남긴
+// 기록을 경기 대신 이름표로 묶는 데 쓴다. 아직 없는 서버(PGRST204)에서는 이 칸만
+// 빼고 다시 읽는다 — 기록 목록은 지금처럼 보이고 이름표만 빠진다(30분 기억).
+const SESSION_LABEL_SCHEMA_KEY = 'jokbal.schema.sessionLabel';
+const SESSION_LABEL_TTL = 30 * 60_000;
+let sessionLabelColumn = true;
+
+function sessionLabelRecentlyMissing() {
+  try {
+    const at = Number(globalThis.localStorage?.getItem(SESSION_LABEL_SCHEMA_KEY));
+    return Number.isFinite(at) && at > 0 && Date.now() - at < SESSION_LABEL_TTL;
+  } catch {
+    return false;
+  }
+}
+
+function noteSessionLabelMissing() {
+  try {
+    globalThis.localStorage?.setItem(SESSION_LABEL_SCHEMA_KEY, String(Date.now()));
+  } catch {
+    /* 저장 실패는 무시 */
+  }
+}
+
+function clearSessionLabelFlag() {
+  try {
+    globalThis.localStorage?.removeItem(SESSION_LABEL_SCHEMA_KEY);
+  } catch {
+    /* 무시 */
+  }
+}
+
+if (sessionLabelRecentlyMissing()) sessionLabelColumn = false;
+
+/** player_sessions 읽기 — match_label 칸이 없으면 그 칸만 빼고 다시 읽는다. */
+function readSessions(params) {
+  const load = (select) => request(`/player_sessions${qs({ ...params, select })}`);
+  if (!sessionLabelColumn) return load(SESSION_COLUMNS_BASE);
+  return load(`${SESSION_COLUMNS_BASE},match_label`)
+    .then((rows) => {
+      clearSessionLabelFlag();
+      return rows;
+    })
+    .catch((error) => {
+      if (!isMissingColumn(error, 'match_label')) throw error;
+      sessionLabelColumn = false;
+      noteSessionLabelMissing();
+      return load(SESSION_COLUMNS_BASE);
+    });
+}
 
 // heatmap: 칸별 점유 밀도 0..100 그리드 `{cols,rows,cells}`. 좌표를 저장하지 않고
 // 그리드만 남기는 `summary_only` 정책과 맞물린다(원본 GPS는 기기 안에만).
@@ -1601,14 +1651,11 @@ async function loadQuarterGroup(userId, matchId, startedAtIso) {
 
 export const sessions = {
   mine(userId) {
-    return request(
-      `/player_sessions${qs({
-        user_id: `eq.${userId}`,
-        select: SESSION_COLUMNS,
-        order: 'started_at.desc',
-        limit: 60,
-      })}`,
-    );
+    return readSessions({
+      user_id: `eq.${userId}`,
+      order: 'started_at.desc',
+      limit: 60,
+    });
   },
 
   quarters(sessionId) {
@@ -1643,14 +1690,11 @@ export const sessions = {
 
   /** RLS returns the caller's own sessions plus teammates' shared ones. */
   forMatch(matchId) {
-    return request(
-      `/player_sessions${qs({
-        match_id: `eq.${matchId}`,
-        select: SESSION_COLUMNS,
-        order: 'started_at.asc',
-        limit: 60,
-      })}`,
-    );
+    return readSessions({
+      match_id: `eq.${matchId}`,
+      order: 'started_at.asc',
+      limit: 60,
+    });
   },
 
   /**
@@ -1661,10 +1705,18 @@ export const sessions = {
    * 이어 붙인다 — 시간 순서대로 1, 2, 3… (`lib/quarterNumbering.js`).
    * 100 m 미만 기록은 저장하지 않는다(`isRecordTooShort`).
    *
-   * @param {{matchId?: string|null, analysis: object, deviceModel?: string,
+   * @param {{matchId?: string|null, matchLabel?: string|null, analysis: object, deviceModel?: string,
    *          shareWithTeam?: boolean, clientSessionUuid?: string}} input
+   *        matchLabel은 등록된 경기가 아닌 기록(플랩·용병·기타)의 이름표다(0026).
    */
-  async uploadWatch({ matchId = null, analysis, deviceModel = 'Apple Watch', shareWithTeam = false, clientSessionUuid = null }) {
+  async uploadWatch({
+    matchId = null,
+    matchLabel = null,
+    analysis,
+    deviceModel = 'Apple Watch',
+    shareWithTeam = false,
+    clientSessionUuid = null,
+  }) {
     const uid = currentUser()?.id;
     if (!uid) throw new ApiError('로그인이 필요합니다.', { status: 401 });
     if (!analysis?.quarters?.length) throw new ApiError('분석할 기록이 없습니다.', { status: 400 });
@@ -1681,10 +1733,8 @@ export const sessions = {
     // 앞선 기록과 쿼터 번호를 잇기 위해, 세션을 넣기 전에 같은 묶음을 읽어 둔다.
     const group = await loadQuarterGroup(uid, matchId, startedAt);
 
-    const inserted = await request(`/player_sessions${qs({ select: 'id' })}`, {
-      method: 'POST',
-      prefer: 'return=representation',
-      body: {
+    const label = matchId ? null : String(matchLabel ?? '').trim().slice(0, 24) || null;
+    const baseBody = {
         match_id: matchId || null,
         user_id: uid,
         client_session_uuid: clientSessionUuid || crypto.randomUUID(),
@@ -1701,8 +1751,23 @@ export const sessions = {
         // 그래서 여전히 summary_only가 맞다(`full`은 raw JSONL 경로가 필요하다).
         sync_policy: 'summary_only',
         engine_version: 'web-gpx-1.2.0',
-      },
-    });
+    };
+    // 0026이 아직 없는 서버에서는 이름표 없이 저장한다(경기 없음 = 개인 연습).
+    const insert = async (withLabel) =>
+      request(`/player_sessions${qs({ select: 'id' })}`, {
+        method: 'POST',
+        prefer: 'return=representation',
+        body: withLabel && label && sessionLabelColumn ? { ...baseBody, match_label: label } : baseBody,
+      });
+    let inserted;
+    try {
+      inserted = await insert(true);
+    } catch (error) {
+      if (!label || !isMissingColumn(error, 'match_label')) throw error;
+      sessionLabelColumn = false;
+      noteSessionLabelMissing();
+      inserted = await insert(false);
+    }
     const sessionId = inserted?.[0]?.id;
     if (!sessionId) throw new ApiError('세션을 저장하지 못했습니다.', { status: 500 });
 

@@ -1,11 +1,22 @@
-// 홈(경기·투표): 다음 경기 히어로 카드, 원탭 참석 투표, 전술판 라인업,
-// 일정 목록, 구장.
+// 홈: ① 다가오는 경기(자체전은 '내 경기'로 강조) ② 다른 팀 매치 결과
+// ③ 게시판 요약보기 ④ 스토어 — 네 구역만 둔다(2026-12-14 요청).
+//
+// 라인업·지난경기·구장은 홈에서 빠져 팀 탭의 팀 상세(팀원·라인업·지난경기·구장)
+// 로 갔다. 그 화면들이 쓰는 라인업 카드·경기 행·경기 상세 시트는 이 파일에서
+// 내보내고(export) 팀 상세가 그대로 가져다 쓴다 — 라인업 저장·공개 규칙이 두
+// 벌이 되지 않게.
 //
 // 쓰기는 모두 네이티브 앱과 같은 RPC(create_match, upsert_rsvp, finalize_rsvp,
 // replace_lineup)로 보낸다. 소유권·마감 시각 판단은 서버가 한다.
 
-import { matches as matchesApi, pitches as pitchesApi, venues as venuesApi, sessions as sessionsApi } from '../api.js';
-import { KAKAO_JS_KEY } from '../config.js';
+import {
+  matches as matchesApi,
+  board as boardApi,
+  pitches as pitchesApi,
+  venues as venuesApi,
+  sessions as sessionsApi,
+} from '../api.js';
+import { HOME_AD_BANNER, KAKAO_JS_KEY } from '../config.js';
 import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap, selectTeam } from '../store.js';
 import * as fmt from '../lib/format.js';
 import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuarters, bibToneForQuarter, normalizePosition } from '../lib/lineup.js';
@@ -23,6 +34,24 @@ import {
 } from '../lib/scrimmage.js';
 import { tierOf } from '../lib/positions.js';
 import { matchTiming } from '../lib/quarters.js';
+import {
+  HOME_SECTIONS,
+  boardSummaryRows,
+  isScrimmageMatch,
+  myMatchBadge,
+  otherTeamResults,
+  resultBadge,
+  splitMatches,
+} from '../lib/homeFeed.js';
+import { STORE_STATUS, formatPrice, storeHighlights, storeByGroup } from '../lib/storeCatalog.js';
+import {
+  HOME_AD_HEIGHT,
+  HOME_AD_SLOT_ID,
+  adTarget,
+  internalAdRoute,
+  normalizeAdConfig,
+  shouldShowHomeAd,
+} from '../lib/homeAd.js';
 import {
   h,
   badge,
@@ -45,7 +74,7 @@ import {
   avatarStack,
 } from '../ui.js';
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
-import { openCreateTeam } from './teamForms.js';
+import { openCreateTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser, venueCard, venuePicker, courtVisual } from './venues.js';
 import { openWatchUpload } from './records.js';
 
@@ -58,7 +87,8 @@ const sessionSummaryCache = new Map();
 // 경기별 내 뛴 거리 — 세션 목록 1번 + 쿼터 행 1번으로 모든 경기의 거리를 만든다.
 // (경기마다 따로 물으면 목록이 길어질수록 요청이 늘어나므로 한 번에 모은다.)
 let distanceMapPromise = null;
-async function matchDistances() {
+/** 경기별 내 뛴 거리(미터). 팀 상세의 '지난경기' 탭도 이 값을 쓴다. */
+export async function matchDistances() {
   if (distanceMapPromise) return distanceMapPromise;
   distanceMapPromise = (async () => {
     const map = new Map();
@@ -82,7 +112,7 @@ async function matchDistances() {
   return distanceMapPromise;
 }
 
-async function matchSessionSummary(matchId) {
+export async function matchSessionSummary(matchId) {
   if (!matchId) return null;
   if (sessionSummaryCache.has(matchId)) return sessionSummaryCache.get(matchId);
   let summary = null;
@@ -114,7 +144,7 @@ const DEFAULT_QUARTER_MINUTES = 12;
 
 /** 팀 연습 / 자체전 / 매칭 */
 function isScrimmage(match) {
-  return match?.kind !== 'practice' && match?.match_type === 'scrimmage';
+  return isScrimmageMatch(match);
 }
 
 function matchTypeLabel(match) {
@@ -127,7 +157,7 @@ function matchTypeTone(match) {
   return match.match_type === 'scrimmage' ? 'warn' : 'ok';
 }
 
-async function loadRsvps(matchId, force = false) {
+export async function loadRsvps(matchId, force = false) {
   if (!force && rsvpCache.has(matchId)) return rsvpCache.get(matchId);
   const rows = (await matchesApi.rsvps(matchId)) || [];
   rsvpCache.set(matchId, rows);
@@ -363,7 +393,11 @@ function heroAttendance(rows, onOpen) {
  * 사진이 없는 구장은 우리가 그린 코트 그림(기본 이미지)을 깔고 배지를 단다.
  * 장소 알약은 오른쪽 아래에서 시간 숫자와 같은 바닥선에 앉는다(margin-bottom:6px).
  */
-function heroCard(match, team, { rows = [], venue = null, onEdit = null, onVote = null, onOpen = null, onShare = null } = {}) {
+function heroCard(
+  match,
+  team,
+  { rows = [], venue = null, onEdit = null, onVote = null, onOpen = null, onShare = null, myBadge = null } = {},
+) {
   const d = dday(match.kickoff_at);
   const dl = fmt.deadlineState(match.rsvp_deadline_at);
   const photo = venue?.primary_photo ? venuesApi.photoUrl(venue.primary_photo) : null;
@@ -391,6 +425,7 @@ function heroCard(match, team, { rows = [], venue = null, onEdit = null, onVote 
         match.status === 'live'
           ? h('span', { class: 'badge badge-live' }, 'LIVE')
           : h('span', { class: `dday${d.today ? ' is-today' : ''}` }, d.text),
+        myBadge ? h('span', { class: 'hero-mine' }, icon('sparkles', { size: 12 }), myBadge) : null,
         h('span', { class: 'hero-kind' }, matchTypeLabel(match)),
         h(
           'span',
@@ -613,7 +648,7 @@ function lineupRevealBanner({ match, reveal, onChanged }) {
   );
 }
 
-function lineupCard({ match, rows, saved, onSaved, onReveal, showTitle = true }) {
+export function lineupCard({ match, rows, saved, onSaved, onReveal, showTitle = true }) {
   const names = memberMap();
   const nameOf = (userId) => names.get(userId)?.display_name || '팀원';
   const rsvpById = new Map((rows || []).map((row) => [row.user_id, row]));
@@ -1009,7 +1044,7 @@ async function shareMatchCard(match) {
   }
 }
 
-async function openMatchSheet(match, ctx) {
+export async function openMatchSheet(match, ctx) {
   const sheet = openSheet({
     title: match.title,
     subtitle: fmt.formatKickoff(match.kickoff_at),
@@ -1177,7 +1212,7 @@ function nextSaturdayEvening() {
   return fmt.toLocalInput(base.toISOString());
 }
 
-function openCreateMatch(ctx) {
+export function openCreateMatch(ctx) {
   const team = currentTeam();
   let indoor = false;
   let indoorRow = null;
@@ -1365,7 +1400,7 @@ function segmentField(label, options, value, onChange) {
  * (권한은 matches_update RLS가 판단). 어떤 열이 나가는지는 lib/matchEdit가 정한다.
  * 저장되면 갱신된 경기 행을 돌려준다(닫기만 하면 null).
  */
-function openEditMatch(ctx, match, { onSaved = null } = {}) {
+export function openEditMatch(ctx, match, { onSaved = null } = {}) {
   return new Promise((resolve) => {
     const previousAuto = autoTitle(match.kind, match.opponent_name, match.match_type);
     let indoor = Boolean(match.is_indoor);
@@ -1828,7 +1863,7 @@ function dateBlock(value) {
   );
 }
 
-function matchRow(match, rows, onOpen, { past = false, onEdit = null, distance = null } = {}) {
+export function matchRow(match, rows, onOpen, { past = false, onEdit = null, distance = null } = {}) {
   const mine = myRow(rows);
   const d = dday(match.kickoff_at);
   const children = [
@@ -1847,6 +1882,7 @@ function matchRow(match, rows, onOpen, { past = false, onEdit = null, distance =
               { class: `type-chip${isScrimmage(match) ? ' is-scrimmage' : ''}` },
               matchTypeLabel(match),
             ),
+        !past && isScrimmage(match) ? h('span', { class: 'me-tag is-mine' }, '내 경기') : null,
         !past && d.text ? h('span', { class: 'me-tag' }, d.text) : null,
       ),
       h(
@@ -2343,115 +2379,37 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
 // Screen
 // ---------------------------------------------------------------------------
 
-async function build(root, ctx) {
-  const team = currentTeam();
-  // 내 역할(운영진)은 팀원 목록에서 나오므로, 앱바의 [+ 경기]를 그리기 전에
-  // 먼저 불러온다. 첫 화면에서도 권한이 있는 사람에게 버튼이 보이게.
-  if (team) await loadMembers(team.id);
-
-  const content = h('div', { class: 'content' });
-  const screen = h(
-    'div',
-    { class: 'screen' },
-    appHeader({
-      title: '경기·투표',
-      brand: true,
-      subtitle: team ? `${team.name} · ${fmt.MODE_LABEL[team.mode] || team.mode}` : '팀을 먼저 만들어 주세요',
-      onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
-      right: [
-        canManage() ? iconButton('plus', '경기 만들기', () => openCreateMatch(ctx)) : null,
-        iconButton('refresh', '새로고침', () => {
-          rsvpCache.clear();
-          ctx.render();
-        }),
-      ],
-    }),
-    content,
+// 홈 화면 — ① 다가오는 경기 ② 다른 팀 매치 결과 ③ 게시판 요약보기 ④ 스토어.
+// 섹션 제목과 순서는 lib/homeFeed.js의 HOME_SECTIONS가 정본이다(테스트가 같다).
+function homeSectionHead(id, note = null, action = null) {
+  const meta = HOME_SECTIONS.find((item) => item.id === id);
+  return section(
+    meta ? meta.title : id,
+    note ? h('span', { class: 'section-note' }, note) : action,
+    ...[],
   );
+}
 
-  if (!state.teams.length) {
-    content.appendChild(
-      noTeamState({
-        iconName: 'whistle',
-        title: '팀을 만들고 경기를 시작하세요',
-        body: '6자리 초대코드로 팀원을 모으면 일정·참석 투표·라인업을 바로 쓸 수 있습니다.',
-        onDone: () => ctx.render(),
-      }),
-    );
-    return screen;
-  }
+/** 팀 상세의 '지난경기' 탭과 홈이 같은 경기 행을 쓴다. */
 
-  await loadMatches(team.id);
-  const now = Date.now();
-  const all = state.matches;
-  const upcoming = all
-    .filter((match) => match.status === 'scheduled' && new Date(match.kickoff_at).getTime() > now - 2 * 3_600_000)
-    .sort((a, b) => new Date(a.kickoff_at) - new Date(b.kickoff_at));
-  const past = all.filter((match) => !upcoming.includes(match));
-
-  await Promise.all(upcoming.slice(0, 4).map((match) => loadRsvps(match.id).catch(() => [])));
-
+/** ① 다가오는 경기 — 다음 경기 히어로 + 남은 일정. 없으면 만들기 안내. */
+async function upcomingSection(team, content, ctx, upcoming) {
   const next = upcoming[0];
-  if (next) {
-    const rows = rsvpCache.get(next.id) || [];
-    let saved = [];
-    try {
-      saved = (await matchesApi.lineups(next.id)) || [];
-    } catch {
-      saved = [];
-    }
-    // 구장 사진이 있으면 히어로 배경으로 쓴다(없으면 코트 그림 + '기본 이미지').
-    let nextVenue = null;
-    if (next.venue_id) {
-      try {
-        nextVenue = await venuesApi.get(next.venue_id);
-      } catch {
-        nextVenue = null;
-      }
-    }
-    content.appendChild(
-      heroCard(next, team, {
-        rows,
-        venue: nextVenue,
-        onEdit: canManage() ? () => openEditMatch(ctx, next) : null,
-        onVote: () => ctx.render(),
-        onOpen: () => openMatchSheet(next, ctx),
-        onShare: () => void shareMatchCard(next),
-      }),
-    );
-    content.appendChild(quickDock(ctx));
-    const lineupRevealInfo = lineupReveal({
-      kickoffAt: next.kickoff_at,
-      canManage: canManage(),
-      revealMode: next.lineup_reveal_mode,
-      revealedAt: next.lineup_revealed_at,
-    });
-    content.appendChild(
-      section(
-        '라인업',
-        h(
-          'span',
-          { class: `section-note${lineupRevealInfo.locked ? ' is-locked' : ''}` },
-          lineupRevealInfo.locked
-            ? `10분 전 ${fmt.formatClock(lineupRevealInfo.revealAt)} 공개`
-            : `${next.quarter_count}쿼터`,
-        ),
-        lineupCard({ match: next, rows, saved, onSaved: () => ctx.render(), showTitle: false }),
-      ),
-    );
-  } else {
+  const note = upcoming.length ? `${upcoming.length}건` : null;
+  content.appendChild(homeSectionHead('upcoming', note));
+
+  if (!next) {
     content.appendChild(
       emptyState({
         iconName: 'calendar',
         title: '다음 경기가 없어요',
         body: canManage()
-          ? '경기를 만들면 팀원에게 참석 투표가 열리고, D-day 카드와 라인업이 여기에 바로 뜹니다.'
+          ? '경기를 만들면 팀원에게 참석 투표가 열리고, D-day 카드가 여기에 바로 뜹니다.'
           : '운영진이 경기를 만들면 여기에 D-day 카드와 투표가 표시됩니다.',
         actionLabel: canManage() ? '경기 만들기' : null,
         onAction: () => openCreateMatch(ctx),
       }),
     );
-    // 경기가 없을 때도 할 일이 보이게: 초대코드·구장 등록을 바로 옆에 둔다.
     content.appendChild(
       h(
         'div',
@@ -2483,156 +2441,490 @@ async function build(root, ctx) {
         ),
       ),
     );
+    return;
   }
 
-  // v3 지난 경기 한 줄 — 가장 최근 지난 경기의 날짜와 내가 뛴 거리.
-  const distances = past.length ? await matchDistances() : new Map();
-  const lastPlayed = past.find((match) => match.status !== 'canceled') || null;
-  if (lastPlayed) {
-    const summary = await matchSessionSummary(lastPlayed.id);
-    const distance = summary?.distance_m || distances.get(lastPlayed.id) || null;
-    content.appendChild(
-      lastMatchCard(lastPlayed, distance ? { distance_m: distance } : null, () => openMatchSheet(lastPlayed, ctx)),
-    );
-  }
-
-  if (upcoming.length > 1) {
-    content.appendChild(
-      section(
-        '다가오는 일정',
-        h('span', { class: 'section-note' }, `${upcoming.length - 1}건`),
-        h(
-          'div',
-          { class: 'list' },
-          ...upcoming.slice(1).map((match) =>
-            matchRow(match, rsvpCache.get(match.id) || [], () => openMatchSheet(match, ctx), {
-              onEdit: canManage() ? () => openEditMatch(ctx, match) : null,
-            }),
-          ),
-        ),
-      ),
-    );
-  }
-
-  if (past.length) {
-    const rest = lastPlayed ? past.filter((match) => match.id !== lastPlayed.id) : past;
-    content.appendChild(
-      section(
-        lastPlayed ? '지난 경기 전체' : '지난 경기',
-        h('span', { class: 'section-note' }, `${rest.length}건`),
-        h(
-          'div',
-          { class: 'list' },
-          ...rest.slice(0, 12).map((match) =>
-            matchRow(match, [], () => openMatchSheet(match, ctx), {
-              past: true,
-              distance: distances.get(match.id) || null,
-              onEdit: canManage() ? () => openEditMatch(ctx, match) : null,
-            }),
-          ),
-        ),
-      ),
-    );
-  }
-
-  let pitchRows = [];
-  try {
-    pitchRows = (await pitchesApi.list(team.id)) || [];
-  } catch {
-    pitchRows = [];
-  }
-  // 4점 구장에 연결된 카탈로그 구장(0020)이 있으면 주소·길찾기를 같이 보여 준다.
-  const pitchVenueIds = pitchRows.map((pitch) => pitch.venue_id).filter(Boolean);
-  const pitchVenues = new Map();
-  if (pitchVenueIds.length) {
+  const rows = rsvpCache.get(next.id) || [];
+  // 구장 사진이 있으면 히어로 배경으로 쓴다(없으면 코트 그림 + '기본 이미지').
+  let nextVenue = null;
+  if (next.venue_id) {
     try {
-      for (const venue of await venuesApi.cards(pitchVenueIds)) pitchVenues.set(venue.id, venue);
+      nextVenue = await venuesApi.get(next.venue_id);
     } catch {
-      /* 지도 없이 이름만 보여 준다 */
+      nextVenue = null;
     }
   }
   content.appendChild(
-    section(
-      '구장',
-      h(
-        'span',
-        { class: 'row', style: { gap: '6px' } },
-        button('전국 구장', { kind: 'ghost', size: 'sm', iconName: 'search', onClick: () => openVenueBrowser({ mode: team.mode }) }),
-        canManage()
-          ? button('4점 등록', { kind: 'soft', size: 'sm', iconName: 'plus', onClick: () => openPitchForm(ctx) })
-          : null,
-      ),
-      h(
-        'div',
-        { class: 'list' },
-        ...(pitchRows.length
-          ? pitchRows.map((pitch) => {
-              const venue = pitch.venue_id ? pitchVenues.get(pitch.venue_id) || null : null;
-              return h(
-                'div',
-                { class: 'list-row' },
-                h('span', { class: 'list-row-icon' }, icon('ruler', { size: 17 })),
-                h(
-                  'div',
-                  { class: 'list-row-main' },
-                  h('span', { class: 'list-row-title' }, pitch.name),
-                  h(
-                    'span',
-                    { class: 'list-row-sub' },
-                    [
-                      `${Number(pitch.width_m)}×${Number(pitch.height_m)}m`,
-                      pitch.is_indoor ? '실내' : '야외',
-                      fmt.MODE_LABEL[pitch.mode] || pitch.mode,
-                      venue ? addressText(venue) : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · '),
-                  ),
-                ),
-                venue
-                  ? h(
-                      'button',
-                      {
-                        class: 'icon-btn',
-                        type: 'button',
-                        'aria-label': '길찾기',
-                        onclick: () => openDirections(directionsOptions(venue)[0]),
-                      },
-                      icon('pin', { size: 16 }),
-                    )
-                  : badge('4점 완료', 'ok'),
-              );
-            })
-          : [
-              h(
-                'div',
-                { class: 'list-row' },
-                h('span', { class: 'list-row-icon tone-muted' }, icon('ruler', { size: 17 })),
-                h(
-                  'div',
-                  { class: 'list-row-main' },
-                  h('span', { class: 'list-row-title' }, '등록된 구장이 없습니다'),
-                  h(
-                    'span',
-                    { class: 'list-row-sub' },
-                    canManage() ? '4점 등록으로 구장을 추가하면 히트맵이 정확해집니다.' : '운영진이 구장을 등록하면 여기에 표시됩니다.',
-                  ),
-                ),
-              ),
-            ]),
-      ),
-    ),
+    heroCard(next, team, {
+      rows,
+      venue: nextVenue,
+      myBadge: myMatchBadge(next, rows, state.profile?.id),
+      onEdit: canManage() ? () => openEditMatch(ctx, next) : null,
+      onVote: () => ctx.render(),
+      onOpen: () => openMatchSheet(next, ctx),
+      onShare: () => void shareMatchCard(next),
+    }),
   );
+  content.appendChild(quickDock(ctx));
 
-  if (canManage()) {
+  if (upcoming.length > 1) {
     content.appendChild(
       h(
-        'p',
-        { class: 'foot-note' },
-        '경기 생성·마감·라인업은 운영진(회장·부회장·주장·코치·서기)이 할 수 있습니다. GPS 기록은 폰·워치 앱에서 남기면 이 화면에 그대로 나타납니다.',
+        'div',
+        { class: 'list v12-upcoming' },
+        ...upcoming.slice(1).map((match) =>
+          matchRow(match, rsvpCache.get(match.id) || [], () => openMatchSheet(match, ctx), {
+            onEdit: canManage() ? () => openEditMatch(ctx, match) : null,
+          }),
+        ),
       ),
     );
   }
+  // 라인업은 팀 상세로 옮겼다 — 여기서는 어디로 갔는지만 한 줄로 알려 준다.
+  content.appendChild(
+    h(
+      'button',
+      {
+        class: 'v12-moved',
+        type: 'button',
+        onclick: () => {
+          window.location.hash = routeHashForTeam(team.id, 'lineup');
+        },
+      },
+      icon('users', { size: 15 }),
+      h('span', null, '라인업·지난경기·구장은 ', h('b', null, '팀 탭'), '에서 봅니다.'),
+      icon('chevron', { size: 14, className: 'chev' }),
+    ),
+  );
+}
+
+/** 팀 상세 해시 — 팀 탭의 팀 목록에서 들어간다. */
+function routeHashForTeam(teamId, seg = 'members') {
+  return `#/team?team=${encodeURIComponent(teamId)}&seg=${seg}`;
+}
+
+/** ② 다른 팀 매치 결과 — 내가 가입한 다른 팀의 지난 경기. */
+function otherResultsSection(rows, ctx) {
+  const head = section(
+    '다른 팀 매치 결과',
+    h('span', { class: 'section-note' }, rows.length ? `${rows.length}건` : '내 다른 팀'),
+  );
+  if (!rows.length) {
+    const others = state.teams.filter((item) => item.id !== state.teamId);
+    return h(
+      'div',
+      { class: 'v12-sec' },
+      head,
+      h(
+        'div',
+        { class: 'card v12-empty' },
+        h('span', { class: 'v12-empty-icon' }, icon('team', { size: 20 })),
+        h(
+          'div',
+          { class: 'v12-empty-main' },
+          h('b', null, others.length ? '아직 다른 팀의 지난 경기가 없어요' : '아직 다른 팀이 없어요'),
+          h(
+            'span',
+            null,
+            others.length
+              ? '다른 팀에서 경기가 끝나면 결과가 여기에 모입니다.'
+              : '팀을 하나 더 만들거나 초대코드로 참여하면 그 팀 경기 결과도 여기에서 볼 수 있습니다.',
+          ),
+        ),
+        h(
+          'div',
+          { class: 'v12-empty-actions' },
+          button('팀 추가', {
+            kind: 'soft',
+            size: 'sm',
+            iconName: 'plus',
+            onClick: () => openJoinTeam({ onDone: () => ctx.render() }),
+          }),
+        ),
+      ),
+    );
+  }
+  return h(
+    'div',
+    { class: 'v12-sec' },
+    head,
+    h(
+      'div',
+      { class: 'list v12-results' },
+      ...rows.map(({ team, match }) => {
+        const tone = resultBadge(match);
+        return h(
+          'button',
+          {
+            class: 'v12-result',
+            type: 'button',
+            onclick: () => void openOtherTeamResult(team, match, ctx),
+          },
+          crest(team.name, { size: 34, logoUrl: team.logo_url, color: team.crest_color }),
+          h(
+            'div',
+            { class: 'main' },
+            h('b', null, match.title || matchKindLabelSafe(match)),
+            h('span', null, `${team.name} · ${fmt.formatMonthDay(match.kickoff_at)} · ${match.quarter_count}쿼터`),
+          ),
+          badge(tone.text, tone.tone),
+          icon('chevron', { size: 15, className: 'chev' }),
+        );
+      }),
+    ),
+  );
+}
+
+function matchKindLabelSafe(match) {
+  if (!match || match.kind === 'practice') return '팀 연습';
+  return match.match_type === 'scrimmage' ? '자체전' : '매칭';
+}
+
+/** 다른 팀 결과를 누르면 그 팀으로 바꿔 경기 상세를 연다(그 팀 경기는 그 팀 권한으로만 보인다). */
+async function openOtherTeamResult(team, match, ctx) {
+  try {
+    if (team.id !== state.teamId) {
+      selectTeam(team.id);
+      await Promise.all([loadMembers(team.id), loadMatches(team.id)]);
+      toast(`${team.name} 팀으로 바꿨습니다.`, { kind: 'ok' });
+    }
+    await openMatchSheet(match, ctx);
+    void ctx.render();
+  } catch (error) {
+    toast(error?.message || '경기를 열지 못했습니다.', { kind: 'error', ms: 4200 });
+  }
+}
+
+/** ③ 게시판 요약보기 — 최근 글 몇 줄 + 게시판으로. */
+function boardSummarySection(rows, ctx) {
+  const head = section(
+    '게시판 요약보기',
+    h(
+      'button',
+      {
+        class: 'section-link',
+        type: 'button',
+        onclick: () => {
+          window.location.hash = '#/board';
+        },
+      },
+      '전체 보기',
+      icon('chevron', { size: 12 }),
+    ),
+  );
+  if (!rows.length) {
+    return h(
+      'div',
+      { class: 'v12-sec' },
+      head,
+      h(
+        'div',
+        { class: 'card v12-empty' },
+        h('span', { class: 'v12-empty-icon' }, icon('board', { size: 20 })),
+        h(
+          'div',
+          { class: 'v12-empty-main' },
+          h('b', null, '아직 게시판 글이 없어요'),
+          h('span', null, '인원 모집·매칭·양도·자유 글을 올리면 최근 글이 여기에 보입니다.'),
+        ),
+        h(
+          'div',
+          { class: 'v12-empty-actions' },
+          button('게시판 열기', {
+            kind: 'soft',
+            size: 'sm',
+            iconName: 'arrowRight',
+            onClick: () => {
+              window.location.hash = '#/board';
+            },
+          }),
+        ),
+      ),
+    );
+  }
+  return h(
+    'div',
+    { class: 'v12-sec' },
+    head,
+    h(
+      'div',
+      { class: 'list v12-board' },
+      ...rows.map((row) =>
+        h(
+          'button',
+          {
+            class: 'v12-post',
+            type: 'button',
+            onclick: () => {
+              window.location.hash = '#/board';
+            },
+          },
+          h(
+            'div',
+            { class: 'main' },
+            h(
+              'div',
+              { class: 'top' },
+              h('span', { class: `v12-post-cat${row.category ? ` is-${row.category}` : ''}` }, row.categoryLabel),
+              h('b', null, row.title),
+            ),
+            h(
+              'span',
+              { class: 'meta' },
+              [row.region, row.author, row.age].filter(Boolean).join(' · '),
+            ),
+          ),
+          icon('chevron', { size: 15, className: 'chev' }),
+        ),
+      ),
+    ),
+  );
+}
+
+/** ④ 스토어 — 팀 장비 진열대(판매 준비 중). 전체 보기는 시트로. */
+function storeSection(ctx) {
+  const items = storeHighlights();
+  return h(
+    'div',
+    { class: 'v12-sec' },
+    section(
+      '스토어',
+      h(
+        'button',
+        {
+          class: 'section-link',
+          type: 'button',
+          onclick: () => openStoreSheet(ctx),
+        },
+        '전체 보기',
+        icon('chevron', { size: 12 }),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'v12-store' },
+      ...items.map((item) =>
+        h(
+          'button',
+          { class: 'v12-item', type: 'button', onclick: () => openStoreSheet(ctx, item.id) },
+          h('span', { class: 'ic' }, icon(item.iconName, { size: 19 })),
+          item.badge ? h('span', { class: 'tag' }, item.badge) : null,
+          h('b', null, item.name),
+          h('span', { class: 'p' }, formatPrice(item.price)),
+          h('span', { class: 'st' }, h('i', null), STORE_STATUS.label),
+        ),
+      ),
+    ),
+    h('p', { class: 'v12-store-note' }, STORE_STATUS.note),
+  );
+}
+
+/** 스토어 전체 보기 — 그룹별 진열 + 준비 중 안내. 결제는 없다. */
+export function openStoreSheet(ctx, focusId = null) {
+  openSheet({
+    title: 'JOKBAL.L 스토어',
+    subtitle: STORE_STATUS.label,
+    render: (body) => {
+      const groups = storeByGroup();
+      body.appendChild(
+        h(
+          'div',
+          { class: 'stack v12-store-sheet' },
+          ...groups.map((group) =>
+            h(
+              'div',
+              { class: 'stack' },
+              h('div', { class: 'v3-sec' }, h('h3', null, group.label), h('span', null, `${group.items.length}개`)),
+              ...group.items.map((item) =>
+                h(
+                  'div',
+                  { class: `v12-item-row${focusId === item.id ? ' is-focus' : ''}` },
+                  h('span', { class: 'ic' }, icon(item.iconName, { size: 18 })),
+                  h(
+                    'div',
+                    { class: 'main' },
+                    h('b', null, item.name, item.badge ? h('span', { class: 'tag' }, item.badge) : null),
+                    h('span', null, item.blurb),
+                  ),
+                  h('span', { class: 'price' }, formatPrice(item.price), h('i', null, ` / ${item.unit}`)),
+                ),
+              ),
+            ),
+          ),
+          h(
+            'p',
+            { class: 'hint-box' },
+            '지금은 진열만 해 두었습니다. 정식 오픈하면 팀 단위로 주문·결제하고, 배송지와 세금계산서까지 앱 안에서 처리합니다.',
+          ),
+          h(
+            'button',
+            {
+              class: 'btn btn-ghost btn-block',
+              type: 'button',
+              onclick: () => {
+                window.location.hash = '#/my';
+              },
+            },
+            '스토어 오픈 알림은 1:1 문의로 남겨 주세요',
+          ),
+        ),
+      );
+    },
+  });
+}
+
+/**
+ * 홈 상단 광고 배너 — 다가오는 경기 카드 바로 위.
+ *
+ * 자리는 `#home-ad-slot` 하나로 고정이다(표준 모바일 배너 높이 72~90px). 지금은
+ * config.js의 HOME_AD_BANNER(자체 배너)를 그리고, 나중에 외부 광고로 바꿀 때는
+ * enabled를 끄고 이 컨테이너에 광고 스크립트를 넣으면 된다. 누르면 외부 링크는
+ * 새 탭, `#/…` 해시는 앱 안에서 열린다(`#/store`는 스토어 시트).
+ */
+export function homeAdBanner(team) {
+  if (!shouldShowHomeAd(HOME_AD_BANNER, { team })) return null;
+  const ad = normalizeAdConfig(HOME_AD_BANNER);
+  const target = adTarget(ad.href);
+
+  function open() {
+    if (target.kind === 'external') {
+      window.open(target.url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    const route = internalAdRoute(ad.href);
+    if (!route) return;
+    if (route.route === 'store') {
+      openStoreSheet(null);
+      return;
+    }
+    window.location.hash = route.hash;
+  }
+
+  return h(
+    'section',
+    {
+      class: 'v12-ad',
+      id: HOME_AD_SLOT_ID,
+      'data-ad-slot': 'home',
+      'data-ad-heights': `${HOME_AD_HEIGHT.min}-${HOME_AD_HEIGHT.max}`,
+      'aria-label': '광고',
+    },
+    h(
+      'button',
+      {
+        class: `v12-ad-inner${ad.imageUrl ? ' has-image' : ''}`,
+        type: 'button',
+        onclick: open,
+      },
+      ad.imageUrl
+        ? h('img', { class: 'v12-ad-img', src: ad.imageUrl, alt: '', loading: 'lazy' })
+        : h('span', { class: 'v12-ad-art' }, icon('sparkles', { size: 18 })),
+      h(
+        'span',
+        { class: 'v12-ad-body' },
+        h(
+          'span',
+          { class: 'v12-ad-top' },
+          h('span', { class: 'v12-ad-badge' }, ad.badge || 'AD'),
+          ad.sponsor ? h('span', { class: 'v12-ad-sponsor' }, ad.sponsor) : null,
+        ),
+        h('b', { class: 'v12-ad-title' }, ad.title),
+        ad.subtitle ? h('span', { class: 'v12-ad-sub' }, ad.subtitle) : null,
+      ),
+      ad.ctaLabel
+        ? h('span', { class: 'v12-ad-cta' }, ad.ctaLabel, icon('chevron', { size: 12 }))
+        : null,
+    ),
+  );
+}
+
+async function build(root, ctx) {
+  const team = currentTeam();
+  // 내 역할(운영진)은 팀원 목록에서 나오므로, 앱바의 [+ 경기]를 그리기 전에
+  // 먼저 불러온다. 첫 화면에서도 권한이 있는 사람에게 버튼이 보이게.
+  if (team) await loadMembers(team.id);
+
+  const content = h('div', { class: 'content' });
+  const screen = h(
+    'div',
+    { class: 'screen' },
+    appHeader({
+      title: '홈',
+      brand: true,
+      subtitle: team ? `${team.name} · ${fmt.MODE_LABEL[team.mode] || team.mode}` : '팀을 먼저 만들어 주세요',
+      onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
+      right: [
+        canManage() ? iconButton('plus', '경기 만들기', () => openCreateMatch(ctx)) : null,
+        iconButton('refresh', '새로고침', () => {
+          rsvpCache.clear();
+          ctx.render();
+        }),
+      ],
+    }),
+    content,
+  );
+
+  if (!state.teams.length) {
+    content.appendChild(
+      noTeamState({
+        iconName: 'whistle',
+        title: '팀을 만들고 경기를 시작하세요',
+        body: '6자리 초대코드로 팀원을 모으면 일정·참석 투표·라인업을 바로 쓸 수 있습니다.',
+        onDone: () => ctx.render(),
+      }),
+    );
+    return screen;
+  }
+
+  await loadMatches(team.id);
+  const now = Date.now();
+  const { upcoming } = splitMatches(state.matches, now, { isMine: (match) => isScrimmageMatch(match) });
+  await Promise.all(upcoming.slice(0, 4).map((match) => loadRsvps(match.id).catch(() => [])));
+
+  // ⓪ 홈 맨 위 광고 배너(자체 배너 · 자리는 #home-ad-slot 고정).
+  const ad = homeAdBanner(team);
+  if (ad) content.appendChild(ad);
+
+  // ① 다가오는 경기 — 자체전은 '내 경기'로 강조하고 맨 앞에 세운다.
+  await upcomingSection(team, content, ctx, upcoming);
+
+  // ② 다른 팀 매치 결과 — 내가 가입한 다른 팀의 지난 경기.
+  const others = state.teams.filter((item) => item.id !== team.id);
+  const byTeam = new Map();
+  await Promise.all(
+    others.map(async (item) => {
+      const rows = await matchesApi.list(item.id).catch(() => []);
+      byTeam.set(item.id, rows || []);
+    }),
+  );
+  content.appendChild(
+    otherResultsSection(
+      otherTeamResults({ teams: state.teams, currentTeamId: team.id, matchesByTeam: byTeam, now, limit: 4 }),
+      ctx,
+    ),
+  );
+
+  // ③ 게시판 요약보기 — 최근 글 3개(한 번의 요청).
+  let posts = [];
+  try {
+    posts = (await boardApi.list({}, { limit: 4 })) || [];
+  } catch {
+    posts = [];
+  }
+  content.appendChild(boardSummarySection(boardSummaryRows(posts, { limit: 3, now }), ctx));
+
+  // ④ 스토어 — 팀 장비 진열(판매 준비 중).
+  content.appendChild(storeSection(ctx));
+
+  content.appendChild(
+    h(
+      'p',
+      { class: 'foot-note' },
+      canManage()
+        ? '경기 생성·마감·라인업은 운영진(회장·부회장·주장·코치·서기)이 할 수 있습니다. GPS 기록은 폰·워치 앱에서 남기면 이 화면에 그대로 나타납니다.'
+        : '라인업·지난경기·구장은 팀 탭에서 팀을 눌러 확인합니다. GPS 기록은 폰·워치 앱에서 남깁니다.',
+    ),
+  );
 
   return screen;
 }

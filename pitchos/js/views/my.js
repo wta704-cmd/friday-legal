@@ -492,12 +492,16 @@ async function build(root, ctx) {
     ),
   );
 
-  // v3: 화면 테마(라이트 · 다크 · 시스템) — 고른 값은 이 기기에 남는다.
+  // 화면 설정 — 작게, 한 줄 토글로(2026-12-14 요청). 고른 값은 이 기기에 남는다.
+  // 세 칸(라이트 · 다크 · 시스템)이 곧 토글이다: 지금 값이 왼쪽에 붙은 알약으로 보이고,
+  // 누르면 그 값으로 바뀌며 다시 누를 필요가 없다.
   const themeCtl = ctx.theme;
-  const themePick = h('div', { class: 'theme-pick', role: 'radiogroup', 'aria-label': '화면 테마' });
+  const themeDesc = h('span', { class: 'v12-theme-desc' });
+  const themeToggle = h('div', { class: 'v12-themetoggle', role: 'radiogroup', 'aria-label': '화면 설정' });
   function drawTheme() {
     const current = themeCtl?.pref || 'system';
-    themePick.replaceChildren(
+    themeDesc.textContent = THEME_DESC[current] || '';
+    themeToggle.replaceChildren(
       ...['light', 'dark', 'system'].map((id) =>
         h(
           'button',
@@ -506,14 +510,16 @@ async function build(root, ctx) {
             type: 'button',
             role: 'radio',
             'aria-checked': id === current ? 'true' : 'false',
+            'aria-label': `${THEME_LABEL[id]} 테마`,
             onclick: () => {
+              if (id === current) return;
               themeCtl?.set(id);
               drawTheme();
               toast(`${THEME_LABEL[id]} 테마로 바꿨습니다.`, { kind: 'ok' });
             },
           },
           h('span', { class: `swatch ${id}` }),
-          h('span', null, THEME_LABEL[id]),
+          h('span', { class: 'lb' }, THEME_LABEL[id]),
         ),
       ),
     );
@@ -521,36 +527,29 @@ async function build(root, ctx) {
   drawTheme();
 
   content.appendChild(
-    section('화면', h('span', { class: 'section-note' }, THEME_DESC[themeCtl?.pref || 'system']), themePick),
-  );
-
-  content.appendChild(
-    section(
-      '기록',
-      null,
-      list([
-        {
-          iconName: 'share',
-          title: '워치 기록 올리기',
-          sub: '애플워치 건강 내보내기(.gpx)를 올려 쿼터별 기록으로 나눕니다.',
-          onClick: () => openWatchUpload(ctx),
-        },
-        {
-          iconName: 'chart',
-          title: '내 기록 · 히트맵',
-          sub: '거리·최고 속도·쿼터별 히트맵',
-          onClick: () => {
-            window.location.hash = '#/records';
-          },
-        },
-      ]),
+    h(
+      'div',
+      { class: 'card v12-themerow' },
+      h(
+        'div',
+        { class: 'main' },
+        h('span', { class: 'ic' }, icon('sparkles', { size: 15 })),
+        h(
+          'div',
+          null,
+          h('b', null, '화면 설정'),
+          themeDesc,
+        ),
+      ),
+      themeToggle,
     ),
   );
 
+  // 기록 · 계정은 한 묶음으로 — 계정에 있는 목록이 위로(2026-12-14 요청).
   content.appendChild(
     section(
-      '계정',
-      null,
+      '계정 · 기록',
+      h('span', { class: 'section-note' }, '계정 먼저'),
       list([
         {
           iconName: 'user',
@@ -582,6 +581,23 @@ async function build(root, ctx) {
                 );
               },
             }),
+        },
+      ]),
+      h('div', { class: 'v12-groupsplit' }, h('span', null, '기록')),
+      list([
+        {
+          iconName: 'share',
+          title: '워치 기록 올리기',
+          sub: '애플워치 건강 내보내기(.gpx)를 올려 쿼터별 기록으로 나눕니다.',
+          onClick: () => openWatchUpload(ctx),
+        },
+        {
+          iconName: 'chart',
+          title: '내 기록 · 히트맵',
+          sub: '거리·최고 속도·쿼터별 히트맵',
+          onClick: () => {
+            window.location.hash = '#/records';
+          },
         },
       ]),
     ),

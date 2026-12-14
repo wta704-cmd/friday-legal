@@ -1,4 +1,4 @@
-// 팀 탭: 팀 배너(이름·종목·엠블럼·직책), 초대코드, 팀원 티어·포지션 필터, 팀원 목록과 관리.
+// 팀 탭: ① 팀 목록(+ 팀추가 · 공유하기) ② 팀 상세(팀 정보 + 팀원 · 라인업 · 지난경기 · 구장).
 // 직책은 회장·부회장·주장·코치·서기·선수(0018). 운영진은 팀원의 직책·티어·포지션을,
 // 선수는 자기 포지션만 고칠 수 있다. 팀 정보 수정은 회장·부회장만.
 
@@ -9,6 +9,7 @@ import {
   loadMembers,
   currentTeam,
   loadMatches,
+  selectTeam,
   myRole,
   canManage,
   canEditTeam,
@@ -39,10 +40,13 @@ import {
   sportOf,
   normalizeMode,
 } from '../lib/positions.js';
-import { h, crest, personAvatar, badge, button, icon, openSheet, confirmDialog, toast, section, list, spinner, mount } from '../ui.js';
+import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDialog, toast, section, list, spinner, mount, emptyState } from '../ui.js';
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
+import { splitMatches } from '../lib/homeFeed.js';
+import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
+import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
 
 async function copyInvite(team) {
   const code = String(team.invite_code || '');
@@ -531,23 +535,241 @@ function memberRow(member, { teamMode, manager, onChanged }) {
   );
 }
 
-async function build(root, ctx) {
-  const team = currentTeam();
-  const crew = canEditTeam();
-  const header = appHeader({
-    title: '팀',
-    subtitle: team ? `${team.name} · ${MODE_LABEL[team.mode] || team.mode}` : '팀을 만들거나 참여하세요',
-    onSubtitleTap: team ? () => openTeamSwitcher(() => ctx.render()) : null,
-    right: [
-      team && crew
-        ? iconButton('edit', '팀 수정', () => openEditTeam(team, { onDone: () => ctx.render() }))
-        : null,
-      iconButton('plus', '팀 만들기', () => openCreateTeam({ onDone: () => ctx.render() })),
-      iconButton('refresh', '새로고침', () => ctx.render()),
-    ],
+// ---------------------------------------------------------------------------
+// 팀 탭 — ① 팀 목록(+ 팀추가 · 공유하기) ② 팀 상세(팀원 · 라인업 · 지난경기 · 구장)
+// ---------------------------------------------------------------------------
+// 2026-12-14 요청: 팀 메뉴를 처음 누르면 `+ 팀추가` + 공유하기가 맨 위에 있고,
+// 그 아래에 내가 가입한 팀이 쭉 나온다. 팀을 눌러 들어가면 팀 정보와 함께
+// 팀원·라인업·지난경기·구장을 탭으로 본다(라인업·지난경기·구장은 홈에서 이리로
+// 옮겨 왔다 — 홈은 다가오는 경기·다른 팀 결과·게시판·스토어만 남았다).
+
+/** 팀 상세 해시. 팀 목록에서 이 주소로 들어가고, 홈의 '팀 탭에서 봅니다'도 같은 주소를 쓴다. */
+export function teamDetailHash(teamId, seg = 'members') {
+  return `#/team?team=${encodeURIComponent(teamId)}&seg=${seg}`;
+}
+
+/** 공유하기 — 초대 링크(1탭) · 초대 코드 · 공유 시트를 한 장에. */
+function openShareTeam(team) {
+  const code = String(team?.invite_code || '');
+  const link = inviteLink(team);
+  const text = [
+    `[${team?.name || '팀'}] JOKBAL.L에서 같이 뛰어요`,
+    '아래 링크를 누르면 초대코드 없이 바로 팀에 합류합니다.',
+    '',
+    link,
+    '',
+    `초대코드 ${code}`,
+  ].join('\n');
+
+  openSheet({
+    title: '팀 공유하기',
+    subtitle: team ? `${team.name} · ${MODE_LABEL[team.mode] || team.mode}` : null,
+    render: (body) => {
+      body.appendChild(
+        h(
+          'div',
+          { class: 'stack v12-share' },
+          h(
+            'div',
+            { class: 'v12-share-card' },
+            crest(team?.name || '팀', { size: 40, logoUrl: team?.logo_url, color: team?.crest_color }),
+            h(
+              'div',
+              { class: 'main' },
+              h('b', null, team?.name || '팀'),
+              h(
+                'span',
+                null,
+                `${MODE_LABEL[team?.mode] || '풋살'} · 멤버 ${state.members.filter((m) => m.status === 'active').length}명`,
+              ),
+            ),
+          ),
+          h(
+            'div',
+            { class: 'v12-share-code' },
+            h('span', null, '초대 코드'),
+            h('b', null, `${code.slice(0, 3)} ${code.slice(3)}`.trim() || '—'),
+            h(
+              'button',
+              { class: 'cp', type: 'button', onclick: () => copyText(code, '초대코드') },
+              icon('copy', { size: 12 }),
+              '복사',
+            ),
+          ),
+          h(
+            'button',
+            { class: 'v12-share-link', type: 'button', onclick: () => copyText(link, '1탭 초대 링크') },
+            icon('link', { size: 13 }),
+            h('span', { class: 'u' }, link.replace(/^https?:\/\//, '') || '초대 링크 없음'),
+            h('span', { class: 'arrow' }, icon('chevron', { size: 12 })),
+          ),
+          h(
+            'div',
+            { class: 'btn-row' },
+            button('링크 공유', {
+              block: true,
+              kind: 'primary',
+              iconName: 'share',
+              onClick: async () => {
+                const nav = navigator;
+                if (nav?.share) {
+                  try {
+                    await nav.share({ title: `${team?.name || '팀'} 초대`, text, url: link });
+                    return;
+                  } catch (error) {
+                    if (error?.name === 'AbortError') return;
+                  }
+                }
+                await copyText(text, '초대 문구');
+              },
+            }),
+            button('코드만 복사', {
+              block: true,
+              kind: 'ghost',
+              iconName: 'copy',
+              onClick: () => copyText(code, '초대코드'),
+            }),
+          ),
+          h(
+            'p',
+            { class: 'hint-box' },
+            '링크를 받은 팀원은 코드 입력 없이 열린 화면에서 [팀 참여]만 누르면 됩니다. 링크에는 팀 이름과 초대코드만 담기고 팀원 정보는 담기지 않습니다.',
+          ),
+        ),
+      );
+    },
   });
+}
+
+/** 팀 한 줄 — 목록에서 누르면 그 팀으로 바꾸고 상세로 들어간다. */
+function teamListRow(team, ctx) {
+  const members = team.id === state.teamId ? state.members.filter((m) => m.status === 'active').length : null;
+  return h(
+    'button',
+    {
+      class: `v12-teamrow${team.id === state.teamId ? ' is-current' : ''}`,
+      type: 'button',
+      onclick: () => {
+        if (team.id !== state.teamId) selectTeam(team.id);
+        window.location.hash = teamDetailHash(team.id, 'members');
+      },
+    },
+    crest(team.name, { size: 44, logoUrl: team.logo_url, color: team.crest_color }),
+    h(
+      'div',
+      { class: 'main' },
+      h(
+        'div',
+        { class: 'nm' },
+        h('b', null, team.name),
+        team.id === state.teamId ? h('span', { class: 'me-tag is-mine' }, '지금 팀') : null,
+      ),
+      h(
+        'span',
+        { class: 'sub' },
+        [
+          MODE_LABEL[team.mode] || team.mode,
+          PLAN_LABEL[team.plan] || team.plan || '무료',
+          members != null ? `팀원 ${members}명` : null,
+          team.invite_code ? `초대 ${team.invite_code}` : null,
+        ]
+          .filter(Boolean)
+          .join(' · '),
+      ),
+    ),
+    icon('chevron', { size: 17, className: 'chev' }),
+  );
+}
+
+/** ① 팀 목록 화면. */
+async function buildTeamList(root, ctx) {
+  const team = currentTeam();
   const content = h('div', { class: 'content' });
-  const screen = h('div', { class: 'screen' }, header, content);
+  const screen = h(
+    'div',
+    { class: 'screen' },
+    appHeader({
+      title: '팀',
+      subtitle: state.teams.length ? `가입한 팀 ${state.teams.length}개` : '팀을 만들거나 참여하세요',
+      right: [iconButton('refresh', '새로고침', () => ctx.render())],
+    }),
+    content,
+  );
+
+  // 맨 위: [+ 팀추가] 옆에 [공유하기].
+  content.appendChild(
+    h(
+      'div',
+      { class: 'v12-teambar' },
+      h(
+        'button',
+        {
+          class: 'v12-teambar-add',
+          type: 'button',
+          onclick: () =>
+            openSheet({
+              title: '팀 추가',
+              subtitle: '새 팀을 만들거나, 받은 초대코드로 참여합니다.',
+              render: (body) => {
+                body.appendChild(
+                  h(
+                    'div',
+                    { class: 'stack' },
+                    h(
+                      'button',
+                      {
+                        class: 'list-row',
+                        type: 'button',
+                        style: { borderRadius: '14px', border: '1px solid var(--line)' },
+                        onclick: () => openCreateTeam({ onDone: () => ctx.render() }),
+                      },
+                      h('span', { class: 'list-row-icon' }, icon('plus', { size: 17 })),
+                      h(
+                        'div',
+                        { class: 'list-row-main' },
+                        h('span', { class: 'list-row-title' }, '팀 만들기'),
+                        h('span', { class: 'list-row-sub' }, '이름과 종목만 정하면 6자리 초대코드가 생깁니다.'),
+                      ),
+                      icon('chevron', { size: 17, className: 'chev' }),
+                    ),
+                    h(
+                      'button',
+                      {
+                        class: 'list-row',
+                        type: 'button',
+                        style: { borderRadius: '14px', border: '1px solid var(--line)' },
+                        onclick: () => openJoinTeam({ onDone: () => ctx.render() }),
+                      },
+                      h('span', { class: 'list-row-icon' }, icon('key', { size: 17 })),
+                      h(
+                        'div',
+                        { class: 'list-row-main' },
+                        h('span', { class: 'list-row-title' }, '초대코드로 참여'),
+                        h('span', { class: 'list-row-sub' }, '링크를 받았다면 그 링크를 그대로 열어도 됩니다.'),
+                      ),
+                      icon('chevron', { size: 17, className: 'chev' }),
+                    ),
+                  ),
+                );
+              },
+            }),
+        },
+        icon('plus', { size: 17 }),
+        '팀추가',
+      ),
+      h(
+        'button',
+        {
+          class: 'v12-teambar-share',
+          type: 'button',
+          disabled: !team,
+          onclick: () => (team ? openShareTeam(team) : toast('공유할 팀이 없습니다. 팀을 먼저 만들어 주세요.')),
+        },
+        icon('share', { size: 16 }),
+        '공유하기',
+      ),
+    ),
+  );
 
   if (!state.teams.length) {
     content.appendChild(
@@ -561,28 +783,183 @@ async function build(root, ctx) {
     return screen;
   }
 
-  await loadMembers(team.id);
-  const manager = canManage();
-  const active = state.members.filter((member) => member.status === 'active');
+  content.appendChild(
+    h(
+      'div',
+      { class: 'v12-sec' },
+      h('div', { class: 'v3-sec' }, h('h3', null, '내 팀'), h('span', null, '눌러서 팀 정보')),
+      h('div', { class: 'list v12-teamlist' }, ...state.teams.map((item) => teamListRow(item, ctx))),
+    ),
+  );
 
-  // 팀 탭: 팀원 / 구장. 매칭·양도는 web-0.9.0에서 게시판 탭으로 나갔다.
-  const SEGMENTS = [
-    { id: 'members', label: '팀원' },
-    { id: 'venues', label: '구장' },
-  ];
-  let activeSeg = SEGMENTS.some((seg) => seg.id === ctx.route?.seg) ? ctx.route.seg : 'members';
-  const segBar = h('div', { class: 'v3-seg', role: 'tablist', 'aria-label': '팀 보기' });
+  content.appendChild(
+    h(
+      'p',
+      { class: 'foot-note' },
+      '팀을 누르면 그 팀으로 화면이 바뀌고, 팀원·라인업·지난경기·구장을 탭으로 봅니다. 다른 팀으로 돌아오려면 이 목록에서 다시 고르세요.',
+    ),
+  );
+
+  if (ctx.route?.code) {
+    const code = ctx.route.code;
+    openJoinTeam({ initialCode: code, onDone: () => ctx.render() });
+    if (history.replaceState) history.replaceState(null, '', '#/team');
+  }
+
+  return screen;
+}
+
+/** ② 팀 상세 화면 — 팀 정보 + 네 구역 탭. */
+async function buildTeamDetail(root, ctx, team) {
+  if (team.id !== state.teamId) selectTeam(team.id);
+  await Promise.all([loadMembers(team.id), loadMatches(team.id)]);
+
+  const active = state.members.filter((member) => member.status === 'active');
+  const content = h('div', { class: 'content' });
+  const screen = h(
+    'div',
+    { class: 'screen' },
+    h(
+      'header',
+      { class: 'appbar v12-appbar' },
+      h(
+        'div',
+        { class: 'appbar-main' },
+        h(
+          'button',
+          {
+            class: 'v12-back',
+            type: 'button',
+            'aria-label': '팀 목록',
+            onclick: () => {
+              window.location.hash = '#/team';
+            },
+          },
+          icon('back', { size: 18 }),
+          '팀',
+        ),
+        h('h1', { class: 'appbar-title' }, team.name),
+        h(
+          'p',
+          { class: 'appbar-sub' },
+          [
+            MODE_LABEL[team.mode] || team.mode,
+            `${PLAN_LABEL[team.plan] || team.plan || '무료'} 플랜`,
+            `팀원 ${active.length}명`,
+          ].join(' · '),
+        ),
+      ),
+      h(
+        'div',
+        { class: 'appbar-actions' },
+        iconButton('share', '팀 공유하기', () => openShareTeam(team)),
+        canEditTeam() ? iconButton('edit', '팀 수정', () => openEditTeam(team, { onDone: () => ctx.render() })) : null,
+      ),
+    ),
+    content,
+  );
+
+  // 팀 정보 카드: 엠블럼 · 초대코드 · 공유.
+  content.appendChild(
+    h(
+      'div',
+      { class: 'card v12-teamcard' },
+      crest(team.name, { size: 52, logoUrl: team.logo_url, color: team.crest_color }),
+      h(
+        'div',
+        { class: 'main' },
+        h('b', null, team.name),
+        h('span', null, `${MODE_LABEL[team.mode] || team.mode} · 팀원 ${active.length}명`),
+      ),
+      h(
+        'div',
+        { class: 'acts' },
+        button('공유', { kind: 'soft', size: 'sm', iconName: 'share', onClick: () => openShareTeam(team) }),
+      ),
+    ),
+  );
+
+  const activeSeg = TEAM_SEGMENTS.includes(ctx.route?.seg) ? ctx.route.seg : 'members';
+  const segBar = h('div', { class: 'v3-seg v12-teamseg', role: 'tablist', 'aria-label': '팀 상세 보기' });
   const body = h('div', { class: 'stack v3-seg-body' });
 
-  // 초대 코드를 받은 1탭 링크(#/join/CODE)로 들어오면 바로 가입 시트를 연다.
-  const joinCode = ctx.route?.code || null;
-  let joinOpened = false;
+  const zones = {
+    members: memberZone(team, ctx),
+    lineup: null,
+    past: null,
+    venues: null,
+  };
 
-  // ------------------------------------------------------------------ 팀원
-  const memberZone = h('div', { class: 'stack' });
+  function paintSeg() {
+    for (const seg of TEAM_SEGMENTS) {
+      const node = segBar.querySelector(`[data-seg="${seg}"]`);
+      node?.classList.toggle('is-active', seg === activeSegCurrent());
+      node?.setAttribute('aria-selected', seg === activeSegCurrent() ? 'true' : 'false');
+    }
+    const seg = activeSegCurrent();
+    if (seg === 'members') {
+      mount(body, zones.members);
+    } else if (seg === 'venues') {
+      zones.venues = zones.venues || venueZone(team, ctx);
+      mount(body, zones.venues);
+    } else if (seg === 'lineup') {
+      zones.lineup = zones.lineup || lineupZone(team, ctx);
+      mount(body, zones.lineup);
+    } else {
+      zones.past = zones.past || pastZone(team, ctx);
+      mount(body, zones.past);
+    }
+    if (history.replaceState) {
+      const hash = teamDetailHash(team.id, seg);
+      if (window.location.hash !== hash) history.replaceState(null, '', hash);
+    }
+  }
 
-  const invite = inviteCard(team);
+  let current = activeSeg;
+  function activeSegCurrent() {
+    return current;
+  }
 
+  mount(
+    segBar,
+    ...TEAM_SEGMENTS.map((seg) =>
+      h(
+        'button',
+        {
+          class: 'is-active',
+          type: 'button',
+          role: 'tab',
+          dataset: { seg },
+          onclick: () => {
+            current = seg;
+            paintSeg();
+          },
+        },
+        TEAM_SEGMENT_LABEL[seg] || seg,
+      ),
+    ),
+  );
+
+  content.appendChild(segBar);
+  content.appendChild(body);
+  paintSeg();
+
+  content.appendChild(
+    h(
+      'p',
+      { class: 'foot-note' },
+      '직책은 회장·부회장·주장·코치·서기·선수 순으로 표시됩니다. 운영진은 팀원을 눌러 직책·티어·포지션을 바꾸거나 내보낼 수 있고, 팀 이름·종목·엠블럼은 회장·부회장이 팀 수정에서 고칩니다.',
+    ),
+  );
+
+  return screen;
+}
+
+/** 팀원 구역 — 티어 필터 + 목록 + 팀 관리. */
+function memberZone(team, ctx) {
+  const manager = canManage();
+  const active = state.members.filter((member) => member.status === 'active');
+  const zone = h('div', { class: 'stack' });
   let filter = 'ALL';
   const chipRow = h('div', { class: 'chip-row' });
   const listHolder = h('div', { class: 'v3-member-list' });
@@ -650,8 +1027,7 @@ async function build(root, ctx) {
   drawChips();
   drawList();
 
-  memberZone.append(
-    invite,
+  zone.append(
     h(
       'div',
       { class: 'v3-sec' },
@@ -672,13 +1048,195 @@ async function build(root, ctx) {
         '\u00A0에서 확인합니다.',
       ),
     ),
+    manageSection(team, ctx),
   );
 
-  // ------------------------------------------------------------------ 구장
-  const venueZone = h('div', { class: 'stack' });
+  return zone;
+}
 
-  async function drawVenues() {
-    mount(venueZone, spinner('구장을 불러오는 중…'));
+/** 팀 관리 — 다른 팀 참여 · 팀 나가기. */
+function manageSection(team, ctx) {
+  const active = state.members.filter((member) => member.status === 'active');
+  const my = myMember();
+  const otherPresidents = active.filter(
+    (member) => normalizeRole(member.role) === 'president' && member.user_id !== state.profile?.id,
+  );
+  const leaveBlocked = normalizeRole(my?.role) === 'president' && otherPresidents.length === 0;
+
+  return section(
+    '팀 관리',
+    null,
+    list([
+      {
+        iconName: 'key',
+        title: '다른 팀 참여',
+        sub: '초대코드로 팀을 추가할 수 있습니다.',
+        onClick: () => openJoinTeam({ onDone: () => ctx.render() }),
+      },
+      {
+        iconName: 'logout',
+        tone: 'red',
+        title: '팀 나가기',
+        sub: leaveBlocked
+          ? '회장이 한 명뿐이라 바로 나갈 수 없습니다. 다른 팀원에게 회장을 넘긴 뒤 나가 주세요.'
+          : '기록은 팀에 남고, 이후 일정·투표에서 빠집니다.',
+        onClick: leaveBlocked
+          ? null
+          : async () => {
+              const ok = await confirmDialog({
+                title: `‘${team.name}’ 팀에서 나갈까요?`,
+                message: '되돌리려면 초대코드로 다시 참여해야 합니다.',
+                confirmLabel: '나가기',
+                danger: true,
+              });
+              if (!ok) return;
+              try {
+                await teamsApi.leave(team.id);
+                await loadTeams();
+                selectTeam(state.teams[0]?.id || null);
+                toast('팀에서 나왔습니다.', { kind: 'ok' });
+                window.location.hash = '#/team';
+                ctx.render();
+              } catch (error) {
+                toast(error.message, { kind: 'error', ms: 4000 });
+              }
+            },
+      },
+    ]),
+  );
+}
+
+/** 라인업 구역 — 홈에서 옮겨 온 전술판(경기를 골라 확인·수정). */
+function lineupZone(team, ctx) {
+  const zone = h('div', { class: 'stack' });
+  const matches = state.matches || [];
+  const { upcoming, past } = splitMatches(matches, Date.now(), { isMine: () => false });
+  const candidates = [...upcoming, ...past].slice(0, 8);
+
+  if (!candidates.length) {
+    mount(
+      zone,
+      emptyState({
+        iconName: 'users',
+        title: '라인업을 짤 경기가 없어요',
+        body: canManage()
+          ? '경기를 만들면 쿼터별 라인업을 짜고, 경기 시작 10분 전에 팀원에게 공개됩니다.'
+          : '운영진이 경기를 만들면 쿼터별 라인업이 여기에 공개됩니다.',
+        actionLabel: canManage() ? '경기 만들기' : null,
+        onAction: () => openCreateMatch(ctx),
+      }),
+    );
+    return zone;
+  }
+
+  let selectedId = candidates[0].id;
+  const chipRow = h('div', { class: 'chip-row' });
+  const holder = h('div', { class: 'stack' });
+
+  function selected() {
+    return candidates.find((match) => match.id === selectedId) || candidates[0];
+  }
+
+  function drawChips() {
+    chipRow.replaceChildren(
+      ...candidates.map((match) =>
+        chip(fmt.formatMonthDay(match.kickoff_at), {
+          active: match.id === selectedId,
+          onClick: () => {
+            selectedId = match.id;
+            drawChips();
+            void draw();
+          },
+        }),
+      ),
+    );
+  }
+
+  async function draw() {
+    const match = selected();
+    mount(holder, spinner('라인업을 불러오는 중…'));
+    let rows = [];
+    let saved = [];
+    try {
+      rows = (await loadRsvps(match.id, true)) || [];
+      saved = (await matchesApi.lineups(match.id)) || [];
+    } catch {
+      rows = rows || [];
+      saved = [];
+    }
+    mount(
+      holder,
+      h(
+        'div',
+        { class: 'stack' },
+        h(
+          'div',
+          { class: 'v3-sec' },
+          h('h3', null, match.title || '경기'),
+          h('span', null, `${fmt.formatKickoff(match.kickoff_at)} · ${match.quarter_count}쿼터`),
+        ),
+        lineupCard({ match, rows, saved, onSaved: () => void draw(), showTitle: false }),
+        button('경기 상세 열기', {
+          block: true,
+          kind: 'ghost',
+          iconName: 'arrowRight',
+          onClick: () => openMatchSheet(match, ctx),
+        }),
+      ),
+    );
+  }
+
+  drawChips();
+  void draw();
+  mount(zone, chipRow, holder);
+  return zone;
+}
+
+/** 지난경기 구역 — 지난 경기 목록 + 내가 뛴 거리. 누르면 경기 상세. */
+function pastZone(team, ctx) {
+  const zone = h('div', { class: 'stack' });
+  const { past } = splitMatches(state.matches || [], Date.now(), { isMine: () => false });
+
+  if (!past.length) {
+    mount(
+      zone,
+      emptyState({
+        iconName: 'calendar',
+        title: '지난 경기가 없어요',
+        body: '경기가 끝나면 결과와 내 기록이 여기에 쌓입니다.',
+      }),
+    );
+    return zone;
+  }
+
+  const holder = h('div', { class: 'list' });
+  mount(zone, h('div', { class: 'v3-sec' }, h('h3', null, '지난 경기'), h('span', null, `${past.length}건`)), holder);
+  holder.replaceChildren(...past.map((match) => matchRow(match, [], () => openMatchSheet(match, ctx), { past: true })));
+
+  // 거리(내 기록)는 한 번의 요청으로 모아 붙인다 — 늦게 도착하면 숫자만 채운다.
+  void matchDistances()
+    .then((distances) => {
+      if (!distances || !distances.size) return;
+      const rows = [...holder.children];
+      past.forEach((match, index) => {
+        const distance = distances.get(match.id);
+        if (!distance || !rows[index]) return;
+        const host = rows[index].classList.contains('member-row') ? rows[index] : rows[index];
+        if (host.querySelector('.mrow-km')) return;
+        host.appendChild(h('span', { class: 'mrow-km' }, fmt.formatNumber(Number(distance) / 1000, 1), h('i', null, 'km')));
+      });
+    })
+    .catch(() => undefined);
+
+  return zone;
+}
+
+/** 구역 — 팀 구장 4점 + 길찾기(홈에서 옮겨 옴). */
+function venueZone(team, ctx) {
+  const zone = h('div', { class: 'stack' });
+
+  async function draw() {
+    mount(zone, spinner('구장을 불러오는 중…'));
     let pitches = [];
     try {
       pitches = (await pitchesApi.list(team.id)) || [];
@@ -707,16 +1265,11 @@ async function build(root, ctx) {
     );
 
     mount(
-      venueZone,
+      zone,
       h(
         'div',
         { class: 'stack' },
-        h(
-          'div',
-          { class: 'v3-sec' },
-          h('h3', null, '팀 구장'),
-          h('span', null, `${pitches.length}곳`),
-        ),
+        h('div', { class: 'v3-sec' }, h('h3', null, '팀 구장'), h('span', null, `${pitches.length}곳`)),
         h(
           'div',
           { class: 'v3-venue-actions' },
@@ -782,12 +1335,7 @@ async function build(root, ctx) {
                         'ul',
                         { class: 'v3-venue-tips' },
                         ...tips.slice(0, 3).map((note) =>
-                          h(
-                            'li',
-                            null,
-                            icon('info', { size: 12 }),
-                            h('span', null, note.body),
-                          ),
+                          h('li', null, icon('info', { size: 12 }), h('span', null, note.body)),
                         ),
                       )
                     : venue
@@ -812,109 +1360,22 @@ async function build(root, ctx) {
     );
   }
 
-  // ------------------------------------------------------------------ 관리
-  const my = myMember();
-  const otherPresidents = active.filter(
-    (member) => normalizeRole(member.role) === 'president' && member.user_id !== state.profile?.id,
-  );
-  const leaveBlocked = normalizeRole(my?.role) === 'president' && otherPresidents.length === 0;
+  void draw();
+  return zone;
+}
 
-  const manage = section(
-    '팀 관리',
-    null,
-    list([
-      {
-        iconName: 'key',
-        title: '다른 팀 참여',
-        sub: '초대코드로 팀을 추가할 수 있습니다.',
-        onClick: () => openJoinTeam({ onDone: () => ctx.render() }),
-      },
-      {
-        iconName: 'logout',
-        tone: 'red',
-        title: '팀 나가기',
-        sub: leaveBlocked
-          ? '회장이 한 명뿐이라 바로 나갈 수 없습니다. 다른 팀원에게 회장을 넘긴 뒤 나가 주세요.'
-          : '기록은 팀에 남고, 이후 일정·투표에서 빠집니다.',
-        onClick: leaveBlocked
-          ? null
-          : async () => {
-              const ok = await confirmDialog({
-                title: `‘${team.name}’ 팀에서 나갈까요?`,
-                message: '되돌리려면 초대코드로 다시 참여해야 합니다.',
-                confirmLabel: '나가기',
-                danger: true,
-              });
-              if (!ok) return;
-              try {
-                await teamsApi.leave(team.id);
-                await loadTeams();
-                toast('팀에서 나왔습니다.', { kind: 'ok' });
-                ctx.render();
-              } catch (error) {
-                toast(error.message, { kind: 'error', ms: 4000 });
-              }
-            },
-      },
-    ]),
-  );
-
-  function paintSeg() {
-    for (const seg of SEGMENTS) {
-      const node = segBar.querySelector(`[data-seg="${seg.id}"]`);
-      node?.classList.toggle('is-active', seg.id === activeSeg);
-      node?.setAttribute('aria-selected', seg.id === activeSeg ? 'true' : 'false');
-    }
-    if (activeSeg === 'members') mount(body, memberZone, manage);
-    else {
-      mount(body, venueZone);
-      void drawVenues();
-    }
-    if (history.replaceState) {
-      const hash = activeSeg === 'members' ? '#/team' : `#/team?seg=${activeSeg}`;
-      if (window.location.hash !== hash) history.replaceState(null, '', hash);
-    }
+async function build(root, ctx) {
+  const wanted = ctx.route?.team || null;
+  if (wanted) {
+    const found = state.teams.find((item) => item.id === wanted);
+    if (found) return buildTeamDetail(root, ctx, found);
   }
-
-  mount(
-    segBar,
-    ...SEGMENTS.map((seg) =>
-      h(
-        'button',
-        {
-          class: 'is-active',
-          type: 'button',
-          role: 'tab',
-          dataset: { seg: seg.id },
-          onclick: () => {
-            activeSeg = seg.id;
-            paintSeg();
-          },
-        },
-        seg.label,
-      ),
-    ),
-  );
-
-  content.appendChild(segBar);
-  content.appendChild(body);
-  paintSeg();
-
-  content.appendChild(
-    h(
-      'p',
-      { class: 'foot-note' },
-      '직책은 회장·부회장·주장·코치·서기·선수 순으로 표시됩니다. 운영진은 팀원을 눌러 직책·티어·포지션을 바꾸거나 내보낼 수 있고, 팀 이름·종목·엠블럼은 회장·부회장이 팀 수정에서 고칩니다.',
-    ),
-  );
-
-  if (joinCode && !joinOpened) {
-    joinOpened = true;
-    openJoinTeam({ initialCode: joinCode, onDone: () => ctx.render() });
-    if (history.replaceState) history.replaceState(null, '', '#/team');
+  // `#/team?seg=venues` 처럼 팀 없이 구역만 오면 지금 팀의 상세를 연다.
+  // 초대 링크(#/join/CODE)는 목록 화면이 가입 시트를 열어야 하므로 목록으로 보낸다.
+  if (!ctx.route?.code && TEAM_SEGMENTS.includes(ctx.route?.seg) && currentTeam()) {
+    return buildTeamDetail(root, ctx, currentTeam());
   }
-
-  return screen;
+  return buildTeamList(root, ctx);
 }
 
 export async function renderTeam(root, ctx) {

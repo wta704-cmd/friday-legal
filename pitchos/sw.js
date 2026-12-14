@@ -9,7 +9,7 @@
 // visit instead of waiting for a background refresh that the browser's HTTP
 // cache (GitHub Pages sends max-age=600) may answer with the old copy.
 
-const CACHE = 'jokbal-shell-v42';
+const CACHE = 'jokbal-shell-v43';
 
 const SHELL = [
   './',
@@ -32,6 +32,10 @@ const SHELL = [
   './js/lib/recruit.js',
   './js/lib/crest.js',
   './js/lib/format.js',
+  './js/lib/homeAd.js',
+  './js/lib/homeFeed.js',
+  './js/lib/recordsFocus.js',
+  './js/lib/storeCatalog.js',
   './js/lib/gpx.js',
   './js/lib/heatmap.js',
   './js/lib/heatcard.js',

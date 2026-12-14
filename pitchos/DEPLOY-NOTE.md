@@ -106,3 +106,10 @@
   올라간 뒤 표시되고, 그 전에는 두 칸만 빼고 조회합니다. `index.html`에 OG 태그 추가, `js/lib/share.js` 신규,
   셸 캐시 `jokbal-shell-v42`. 카카오 키(`js/config.js`의 `KAKAO_JS_KEY`)가 비어 있으면 공유는 폴백으로 동작합니다.
   서버는 Supabase **0024**(시드 중복 구장 49쌍 병합)·**0025**(팀원 나이)가 맥에서 `supabase db push`로 적용되어야 합니다.
+- 2026-12-15 하위 탭 개편(web-0.12.0, pitch-os#96): 탭을 `홈·팀·기록·게시판·마이`로 바꾸고
+  홈을 4섹션(다가오는 경기·다른 팀 매치 결과·게시판 요약·스토어)으로 나눴다. 홈 맨 위에 광고 배너
+  슬롯(`#home-ad-slot`, 72~90px, `js/config.js`의 `HOME_AD_BANNER`), 팀 탭은 `+ 팀추가`+`공유하기` →
+  팀 목록 → 팀 상세(팀원·라인업·지난경기·구장) 탭, 기록 탭은 `어떤 경기를 선택하시겠습니까?`
+  (플랩·용병·기타 이름표), 마이는 작은 화면 설정 토글 + `계정 · 기록` 통합.
+  `js/lib/{homeFeed,homeAd,recordsFocus,storeCatalog}.js` 추가, 셸 캐시 `jokbal-shell-v43`,
+  DB는 마이그레이션 0026(`player_sessions.match_label`).
