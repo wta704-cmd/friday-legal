@@ -19,7 +19,7 @@
 // 기록은 넣지 않는다(투표는 링크를 연 팀원이 앱에서 직접 한다).
 
 import * as fmt from './format.js';
-import { kakaoLinks } from './venueLinks.js';
+import { naverLinks } from './venueLinks.js';
 
 /** 카카오 JS SDK 주소(2.x). 버전은 카카오 문서의 현재 배포본을 따른다. */
 export const KAKAO_SDK_URL = 'https://t1.kakaocdn.net/kakao_js_sdk/2.7.4/kakao.min.js';
@@ -75,15 +75,14 @@ export function matchShareUrl(baseUrl, matchId) {
   return `${base}?match=${encodeURIComponent(String(matchId ?? '').trim())}`;
 }
 
-/** 구장 길찾기 URL(카카오맵). 좌표가 있으면 그 지점으로, 없으면 이름 검색으로. */
+/** 구장 길찾기 URL(네이버지도 웹). 네이버는 웹 길찾기 형식이 공식 문서에 없어 구장 이름 검색으로 연다. */
 export function directionsUrl(venue, fallbackName = '') {
   const name = String(venue?.name || fallbackName || '').trim();
   const hasCoords =
     venue?.lat !== null && venue?.lat !== undefined && venue?.lng !== null && venue?.lng !== undefined &&
     Number.isFinite(Number(venue.lat)) && Number.isFinite(Number(venue.lng));
   if (!hasCoords && !name) return null;
-  const links = kakaoLinks(hasCoords ? venue : { name });
-  return links.web || links.view || null;
+  return naverLinks(hasCoords ? venue : { name }).web || null;
 }
 
 /** 공유 카드 제목: `[족발FS] 12.20 (토) 20:00 경기` */

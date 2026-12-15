@@ -114,3 +114,4 @@
   `js/lib/{homeFeed,homeAd,recordsFocus,storeCatalog}.js` 추가, 셸 캐시 `jokbal-shell-v43`,
   DB는 마이그레이션 0026(`player_sessions.match_label`).
 - 2026-12-15 카카오톡 공유 카드 켜기(pitch-os#99): `js/config.js` KAKAO_JS_KEY 입력(공개 값, 등록 도메인에서만 동작), 셸 캐시 `jokbal-shell-v44`.
+- 2026-12-15 공유 카드 [구장 길찾기]를 네이버지도로(pitch-os#100), 셸 캐시 `jokbal-shell-v45`.
