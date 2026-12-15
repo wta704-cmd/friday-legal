@@ -11,6 +11,7 @@
 
 import {
   matches as matchesApi,
+  teams as teamsApi,
   board as boardApi,
   pitches as pitchesApi,
   venues as venuesApi,
@@ -23,15 +24,26 @@ import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuart
 import { lineupReveal, countdownText } from '../lib/lineupReveal.js';
 import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js';
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
-import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl } from '../lib/share.js';
+import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl, copyToClipboard } from '../lib/share.js';
 import { calibrationPrefill, calibrationSummary } from '../lib/venueShare.js';
 import {
   buildTeams,
+  describeOverlap,
   describeSpread,
   hydrateTeams,
   normalizePlayers,
+  overlapSummary,
+  recentScrimmageTeams,
   swapPlayers,
 } from '../lib/scrimmage.js';
+import {
+  buildScrimmageRoster,
+  checkRosterFile,
+  downloadRosterTemplate,
+  planRosterUpdates,
+  readRosterFile,
+  summarizeRoster,
+} from '../lib/rosterImport.js';
 import { tierOf } from '../lib/positions.js';
 import { matchTiming } from '../lib/quarters.js';
 import {
@@ -2076,11 +2088,56 @@ function teamSummaryRow(team, { mine = false } = {}) {
   );
 }
 
+/** 최근 자체전 편성(전주·전전주) — 이 경기보다 먼저 열린 자체전만 본다. */
+function recentScrimmagesFor(match) {
+  return recentScrimmageTeams(state.matches, { matchId: match.id, kickoffAt: match.kickoff_at });
+}
+
+function rsvpStatusOf(rows, userId) {
+  return (rows || []).find((row) => row.user_id === userId)?.status || null;
+}
+
+/** '전주 대비 겹침 N쌍' 배지 문구 — 최근 기록이 없으면 빈 문자열. */
+function overlapHeadline(overlap) {
+  const first = overlap?.items?.[0];
+  return first ? `${first.label} 대비 겹침 ${first.count}쌍` : '';
+}
+
+function overlapLine(overlap) {
+  const text = describeOverlap(overlap);
+  return text ? h('p', { class: 'scrimmage-overlap' }, icon('refresh', { size: 14 }), h('span', null, text)) : null;
+}
+
+/** 팀 카드 안의 포지션 분포(GK 1 · DF 3 …). */
+function positionDistribution(team) {
+  const counts = team.counts || {};
+  const items = ['GK', 'DF', 'MF', 'FW']
+    .map((key) => ({ key, count: counts[key] || 0 }))
+    .filter((item) => item.count > 0);
+  if (!items.length) return null;
+  return h(
+    'div',
+    { class: 'scrimmage-dist' },
+    ...items.map((item) => h('span', { class: `scrimmage-dist-item is-${item.key.toLowerCase()}` }, `${item.key} ${item.count}`)),
+  );
+}
+
+/** 양식 CSV 내려받기 — 서버 요청 없이 브라우저가 만든 텍스트 한 장. */
+function downloadRosterTemplateFile() {
+  const result = downloadRosterTemplate();
+  toast(
+    result.ok ? '기본 양식(CSV)을 내려받았습니다. 엑셀·구글시트에서 열어 이름·티어·포지션을 채워 주세요.' : result.reason || '양식을 만들지 못했습니다.',
+    { kind: result.ok ? 'ok' : 'error', ms: 3600 },
+  );
+}
+
 /** 경기 상세의 자체전 팀 카드. 저장된 편성이 있으면 팀원 누구나 자기 조끼를 본다. */
 function scrimmageCard(match, rows, { onSaved } = {}) {
   const manager = canManage();
   const players = scrimmagePlayers(match, rows);
   const saved = hydrateTeams(match.scrimmage_teams, players);
+  const recent = recentScrimmagesFor(match);
+  const overlap = saved ? overlapSummary(saved.teams, recent) : null;
   const myId = state.profile?.id;
   const myTeam = saved?.teams.find((team) => team.members.some((member) => member.user_id === myId));
   // 자체전 팀도 '누가 어느 조끼를 입는가'라서 라인업과 같은 규칙으로 잠근다
@@ -2093,13 +2150,14 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
   });
   const hidden = !manager && reveal.locked;
   const revealText = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : '경기 시작 10분 전';
+  const headline = overlapHeadline(overlap);
 
   return card(
     h(
       'div',
       { class: 'card-head' },
       h('h3', { class: 'card-title' }, '자체전 팀'),
-      h('span', { class: 'card-sub' }, `${players.length}명 참석`),
+      h('span', { class: 'card-sub' }, recent.length ? `${players.length}명 참석 · ${recent[0].label} 이력 반영` : `${players.length}명 참석`),
     ),
     hidden
       ? h(
@@ -2112,14 +2170,19 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
       : saved
         ? h(
             'div',
-            { class: 'scrimmage-teams' },
-            ...saved.teams.map((team) => teamSummaryRow(team, { mine: team === myTeam })),
+            { class: 'stack' },
+            h(
+              'div',
+              { class: 'scrimmage-teams' },
+              ...saved.teams.map((team) => teamSummaryRow(team, { mine: team === myTeam })),
+            ),
+            overlapLine(overlap),
           )
         : h(
             'p',
             { class: 'hint-box' },
             manager
-              ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요.'
+              ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요. 엑셀 양식으로 명단을 올리면 용병까지 함께 짤 수 있어요.'
               : '운영진이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
           ),
     hidden ? null : myTeam
@@ -2131,6 +2194,18 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
           h('span', { class: 'my-team-sub' }, `내 팀 · ${myTeam.count}명`),
         )
       : null,
+    manager && !hidden
+      ? h(
+          'div',
+          { class: 'scrimmage-tools' },
+          button('양식 받기(CSV)', { kind: 'ghost', iconName: 'download', onClick: downloadRosterTemplateFile }),
+          button('명단 올리기(CSV)', {
+            kind: 'soft',
+            iconName: 'upload',
+            onClick: () => openRosterImportSheet(match, rows, { onSaved }),
+          }),
+        )
+      : null,
     manager
       ? button(saved ? '다시 짜기' : '자동 팀 짜기', {
           kind: saved ? 'ghost' : 'primary',
@@ -2140,15 +2215,174 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
           onClick: () => openScrimmageSheet(match, rows, { onSaved }),
         })
       : null,
+    manager ? (headline ? h('p', { class: 'field-hint' }, `${headline}. 팀원에게는 ${revealText}에 공개됩니다.`) : null) : null,
   );
 }
 
 /**
- * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 →
- * 이대로 저장. 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증).
+ * 명단 올리기(CSV) — 파일은 서버로 보내지 않고 브라우저에서만 읽는다.
+ * 미리보기(인원·티어·포지션·경고) → 확인하면 ① 팀원 티어·포지션 일괄 반영,
+ * ② 용병까지 포함한 자동 팀 짜기 시트를 바로 연다.
  */
-function openScrimmageSheet(match, rows, { onSaved } = {}) {
+function openRosterImportSheet(match, rows, { onSaved } = {}) {
+  const team = currentTeam();
+  const teamId = team?.id;
+  if (!teamId) return;
+  let parsed = null;
+  let plan = null;
+  let busy = false;
+  let sourceName = '';
+
+  const summary = h('div', { class: 'roster-summary' }, h('p', { class: 'field-hint' }, '아직 파일을 고르지 않았습니다.'));
+  const warnBox = h('div', { class: 'roster-warn' });
+  const applyButton = button('이 명단으로 팀 짜기', { block: true, size: 'lg', iconName: 'sparkles', disabled: true });
+  const fileInput = h('input', {
+    type: 'file',
+    accept: '.csv,.tsv,.txt,text/csv,text/plain,text/tab-separated-values',
+    hidden: true,
+    onchange: () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (file) void handleFile(file);
+    },
+  });
+
+  function tierText(tiers) {
+    const parts = ['S', 'A', 'B', 'C', 'rookie']
+      .filter((key) => tiers[key])
+      .map((key) => `${key === 'rookie' ? '루키' : key} ${tiers[key]}`);
+    if (tiers.none) parts.push(`미지정 ${tiers.none}`);
+    return parts.join(' · ') || '—';
+  }
+
+  function groupText(groups) {
+    const parts = ['GK', 'DF', 'MF', 'FW'].filter((key) => groups[key]).map((key) => `${key} ${groups[key]}`);
+    if (groups.none) parts.push(`미지정 ${groups.none}`);
+    return parts.join(' · ') || '—';
+  }
+
+  function drawPreview() {
+    if (!parsed) return;
+    const counts = summarizeRoster(parsed);
+    summary.replaceChildren(
+      ...[
+        h(
+          'div',
+          { class: 'roster-head' },
+          h('span', { class: 'roster-file' }, sourceName || '명단'),
+          h('span', { class: `badge ${counts.errors ? 'badge-bad' : 'badge-ok'}` }, `${counts.total}명`),
+        ),
+        h('p', { class: 'roster-line' }, `티어 ${tierText(counts.tiers)}`),
+        h('p', { class: 'roster-line' }, `포지션 ${groupText(counts.groups)}`),
+        plan
+          ? h(
+              'p',
+              { class: 'roster-line' },
+              `팀원 ${plan.matchedCount}명과 이름이 맞았고, 새 이름 ${plan.mercenaryCount}명은 용병으로 함께 짭니다.`,
+            )
+          : null,
+        plan && plan.changedCount
+          ? h('p', { class: 'roster-line is-ok' }, `티어·포지션을 새로 반영할 팀원 ${plan.changedCount}명`)
+          : null,
+      ].filter(Boolean),
+    );
+    const messages = [...parsed.errors.map((item) => `${item.line}행: ${item.message}`), ...parsed.warnings.map((item) => `${item.line}행: ${item.message}`)];
+    warnBox.replaceChildren(
+      ...(messages.length
+        ? [
+            h('p', { class: 'roster-warn-title' }, `확인이 필요한 줄 ${messages.length}개`),
+            ...messages.slice(0, 6).map((message) => h('p', { class: 'roster-warn-item' }, message)),
+            messages.length > 6 ? h('p', { class: 'roster-warn-item' }, `외 ${messages.length - 6}개`) : null,
+          ].filter(Boolean)
+        : []),
+    );
+    applyButton.disabled = busy || !parsed.validCount;
+  }
+
+  async function handleFile(file) {
+    const check = checkRosterFile(file);
+    if (!check.ok) {
+      toast(check.message, { kind: 'error', ms: 4400 });
+      return;
+    }
+    sourceName = file.name;
+    try {
+      parsed = await readRosterFile(file);
+    } catch (error) {
+      toast(error.message, { kind: 'error', ms: 4400 });
+      return;
+    }
+    plan = planRosterUpdates(parsed, state.members, { mode: team?.mode });
+    if (!parsed.validCount) toast(parsed.errors[0]?.message || '읽을 수 있는 명단이 없습니다.', { kind: 'error', ms: 4400 });
+    drawPreview();
+  }
+
+  applyButton.addEventListener('click', async () => {
+    if (busy || !parsed || !plan) return;
+    busy = true;
+    applyButton.disabled = true;
+    applyButton.textContent = '반영 중…';
+    try {
+      const targets = canManage() ? plan.updates.filter((update) => update.changed) : [];
+      for (const update of targets) {
+        await teamsApi.setProfile(teamId, update.user_id, { tier: update.tier, soccer: update.soccer, futsal: update.futsal });
+      }
+      if (targets.length) await loadMembers(teamId);
+      const players = buildScrimmageRoster(plan, { statusOf: (userId) => rsvpStatusOf(rows, userId) });
+      sheet.close();
+      openScrimmageSheet(match, rows, { onSaved, imported: players });
+      toast(
+        targets.length
+          ? `${targets.length}명의 티어·포지션을 반영했습니다. 이 명단으로 팀을 짜세요.`
+          : '명단을 읽었습니다. 이 명단으로 팀을 짰습니다.',
+        { kind: 'ok', ms: 3600 },
+      );
+    } catch (error) {
+      toast(error.message, { kind: 'error', ms: 4400 });
+      busy = false;
+      applyButton.textContent = '이 명단으로 팀 짜기';
+      drawPreview();
+    }
+  });
+
+  const sheet = openSheet({
+    title: '📋 명단 올리기(CSV)',
+    subtitle: `${match.title} · ${team?.name || '팀'} 명단`,
+    footer: applyButton,
+    render: (body) => {
+      body.appendChild(
+        h(
+          'div',
+          { class: 'stack roster-import' },
+          h(
+            'div',
+            { class: 'roster-drop' },
+            h('p', { class: 'roster-drop-title' }, '엑셀에서 [다른 이름으로 저장 → CSV]로 저장한 명단을 올려 주세요.'),
+            h('p', { class: 'roster-drop-sub' }, '.csv · .tsv · .txt만 됩니다(매크로·실행 파일 차단, 최대 1MB·200명). 파일은 서버로 보내지 않고 이 브라우저 안에서만 읽습니다.'),
+            h(
+              'div',
+              { class: 'roster-drop-actions' },
+              button('파일 선택', { kind: 'soft', iconName: 'upload', onClick: () => fileInput.click() }),
+              button('양식 받기', { kind: 'ghost', iconName: 'download', onClick: downloadRosterTemplateFile }),
+            ),
+            fileInput,
+          ),
+          summary,
+          warnBox,
+        ),
+      );
+    },
+  });
+}
+
+/**
+ * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 → 이대로 저장.
+ * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증). 최근 자체전 편성이 있으면
+ * 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
+ */
+function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
   const all = scrimmagePlayers(match, rows);
+  const recent = recentScrimmagesFor(match);
   const savedPayload = match.scrimmage_teams || null;
   let includeLate = savedPayload?.includeLate !== false;
   let teamCount = Number(savedPayload?.teamCount) === 3 ? 3 : 2;
@@ -2157,7 +2391,22 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
   let saving = false;
 
   function roster() {
+    if (imported) return imported;
     return includeLate ? all : all.filter((player) => player.status === 'going');
+  }
+
+  function split() {
+    return buildTeams(roster(), { teamCount, variant, recentTeams: recent });
+  }
+
+  /** 저장 제한 사유 — 서버는 참석(참석·지각) 투표한 팀원만 편성에 넣는다. */
+  function saveBlockReason() {
+    const list = roster();
+    if (list.some((player) => player.guest)) return '명단에 미가입 용병이 있어 서버에는 저장할 수 없어요. 참석 투표한 팀원만 저장되니, 이 편성은 화면으로 공유해 주세요.';
+    if (list.some((player) => player.status !== 'going' && player.status !== 'late')) {
+      return '참석 투표하지 않은 팀원이 있어 저장할 수 없어요. 투표를 받은 뒤 이대로 저장해 주세요.';
+    }
+    return '';
   }
 
   /** 저장된 편성이 지금 참석자와 정확히 같으면 그대로 이어서 보여 준다. */
@@ -2173,24 +2422,46 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
       teamCount: saved.teams.length,
       playerCount: savedIds.size,
       spread: totals.length ? Math.max(...totals) - Math.min(...totals) : 0,
+      overlap: overlapSummary(saved.teams, recent),
+      overlapCount: overlapSummary(saved.teams, recent).total,
     };
   }
 
-  let result = restoredSplit() || buildTeams(roster(), { teamCount, variant });
+  let result = restoredSplit() || split();
   teamCount = result.teams.length;
   const grid = h('div', { class: 'scrimmage-grid' });
   const summaryLabel = h('span', { class: 'section-note' });
+  const overlapLabel = h('div', { class: 'scrimmage-overlap-row' });
   const notice = h('p', { class: 'scrimmage-notice' });
   const saveButton = button('이대로 저장', { block: true, size: 'lg', iconName: 'check' });
+  const copyButton = button('편성 복사', { kind: 'ghost', iconName: 'copy' });
   const againButton = button('다시 짜기', {
     kind: 'ghost',
     iconName: 'refresh',
     onClick: () => {
       variant += 1;
       selection = null;
-      result = buildTeams(roster(), { teamCount, variant });
+      result = split();
       draw(true);
     },
+  });
+  copyButton.hidden = true;
+  copyButton.addEventListener('click', async () => {
+    const text = [
+      `[자체전 팀] ${match.title}`,
+      ...result.teams.map(
+        (team) => `${team.name}: ${team.members.map((member) => `${member.name}(${member.position !== '—' ? member.position + ' ' : ''}${member.score})`).join(', ')}`,
+      ),
+      describeOverlap(result.overlap) || null,
+    ]
+      .filter(Boolean)
+      .join('\n');
+    try {
+      await copyToClipboard(text);
+      toast('팀 편성을 복사했습니다. 단톡방에 붙여 넣으세요.', { kind: 'ok' });
+    } catch {
+      toast('복사하지 못했습니다. 화면을 캡처해 공유해 주세요.', { kind: 'error' });
+    }
   });
 
   function sameSelection(teamIndex, player) {
@@ -2210,10 +2481,13 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
     }
     const teams = swapPlayers(result.teams, selection, { teamIndex, userId: player.user_id });
     const totals = teams.map((team) => team.total);
+    const overlap = overlapSummary(teams, recent);
     result = {
       ...result,
       teams,
       spread: totals.length ? Math.max(...totals) - Math.min(...totals) : 0,
+      overlap,
+      overlapCount: overlap.total,
     };
     selection = null;
     draw();
@@ -2238,6 +2512,7 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
         h('span', { class: 'scrimmage-team-stat' }, `평균 ${team.avg}`),
         h('span', { class: 'scrimmage-team-count' }, `${team.count}명`),
       ),
+      positionDistribution(team),
       h(
         'div',
         { class: 'scrimmage-members' },
@@ -2251,11 +2526,13 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
                   'aria-pressed': sameSelection(teamIndex, player) ? 'true' : 'false',
                   onclick: () => pick(teamIndex, player),
                 },
-                personAvatar(player.row, { size: 32 }),
+                player.row
+                  ? personAvatar(player.row, { size: 32 })
+                  : h('span', { class: 'scrimmage-guest-dot', 'aria-hidden': 'true' }, icon('user', { size: 16 })),
                 h(
                   'span',
                   { class: 'scrimmage-player-main' },
-                  h('span', { class: 'scrimmage-player-name' }, player.name),
+                  h('span', { class: 'scrimmage-player-name' }, player.name, player.guest ? h('span', { class: 'me-badge is-guest' }, '용병') : null),
                   h('span', { class: 'scrimmage-player-meta' }, `${player.position} · ${player.score}점`),
                 ),
                 tierBadge(player),
@@ -2269,19 +2546,31 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
   function draw(animate = false) {
     summaryLabel.textContent = `${result.playerCount}명 · ${result.teams.length}팀 · ${describeSpread(result.teams)}`;
     const emptyTeam = result.teams.some((team) => team.count === 0);
+    const blockReason = saveBlockReason();
+    overlapLabel.replaceChildren(
+      ...(result.overlap?.items?.length
+        ? [
+            h('span', { class: 'scrimmage-overlap-badge' }, icon('refresh', { size: 14 }), overlapHeadline(result.overlap)),
+            result.overlap.items.length > 1
+              ? h('span', { class: 'scrimmage-overlap-sub' }, describeOverlap(result.overlap))
+              : null,
+          ].filter(Boolean)
+        : []),
+    );
     notice.textContent = selection
       ? '바꿀 상대 선수를 다른 팀에서 탭하세요.'
       : emptyTeam
         ? '팀마다 최소 1명이 필요해요. 팀 수를 줄이거나 참석 인원을 더 모아 주세요.'
-        : '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
-    notice.classList.toggle('is-warn', emptyTeam && !selection);
+        : blockReason || '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
+    notice.classList.toggle('is-warn', (emptyTeam || Boolean(blockReason)) && !selection);
     grid.replaceChildren(...result.teams.map((team, index) => teamCard(team, index)));
     if (animate) {
       grid.classList.remove('is-fresh');
       void grid.offsetWidth;
       grid.classList.add('is-fresh');
     }
-    saveButton.disabled = saving || result.playerCount < 2 || result.teams.some((team) => team.count === 0);
+    saveButton.disabled = saving || result.playerCount < 2 || emptyTeam || Boolean(blockReason);
+    copyButton.hidden = !blockReason;
     againButton.disabled = result.playerCount < 2;
   }
 
@@ -2325,15 +2614,15 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
       teamCount = Number(value) === 3 ? 3 : 2;
       variant = 0;
       selection = null;
-      result = buildTeams(roster(), { teamCount, variant });
+      result = split();
       draw(true);
     },
   );
 
   const sheet = openSheet({
     title: '⚽ 자동 팀 짜기',
-    subtitle: `${match.title} · ${all.length}명 참석`,
-    footer: h('div', { class: 'scrimmage-footer' }, againButton, saveButton),
+    subtitle: `${match.title} · ${all.length}명 참석${imported ? ` · 올린 명단 ${imported.length}명` : ''}`,
+    footer: h('div', { class: 'scrimmage-footer' }, copyButton, againButton, saveButton),
     render: (body) => {
       body.appendChild(
         h(
@@ -2343,29 +2632,32 @@ function openScrimmageSheet(match, rows, { onSaved } = {}) {
             'div',
             { class: 'scrimmage-controls' },
             teamSegment.el,
-            h(
-              'div',
-              { class: 'share-row' },
-              h(
-                'div',
-                { class: 'share-row-main' },
-                h('span', { class: 'share-title' }, '지각 포함'),
-                h('span', { class: 'share-sub' }, '지각 투표한 팀원도 팀에 넣습니다.'),
-              ),
-              switchToggle({
-                checked: includeLate,
-                label: '지각 포함',
-                onChange: (next) => {
-                  includeLate = next;
-                  variant = 0;
-                  selection = null;
-                  result = buildTeams(roster(), { teamCount, variant });
-                  draw(true);
-                },
-              }),
-            ),
+            imported
+              ? h('p', { class: 'field-hint' }, `올린 명단 ${imported.length}명으로 짜고 있어요. 참석 투표 명단으로 돌아가려면 시트를 닫고 [자동 팀 짜기]를 누르세요.`)
+              : h(
+                  'div',
+                  { class: 'share-row' },
+                  h(
+                    'div',
+                    { class: 'share-row-main' },
+                    h('span', { class: 'share-title' }, '지각 포함'),
+                    h('span', { class: 'share-sub' }, '지각 투표한 팀원도 팀에 넣습니다.'),
+                  ),
+                  switchToggle({
+                    checked: includeLate,
+                    label: '지각 포함',
+                    onChange: (next) => {
+                      includeLate = next;
+                      variant = 0;
+                      selection = null;
+                      result = split();
+                      draw(true);
+                    },
+                  }),
+                ),
           ),
           h('div', { class: 'section-head-row' }, h('h3', { class: 'card-title' }, '편성'), summaryLabel),
+          overlapLabel,
           grid,
           notice,
         ),

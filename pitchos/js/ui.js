@@ -113,6 +113,8 @@ const ICONS = {
   flag: 'M6 21V4M6 5h11l-1.8 3.5L17 12H6',
   board: 'M5 4.5h14v15H5zM8.5 9h7M8.5 12.5h7M8.5 16h4',
   megaphone: 'M4 10.5v3a1.5 1.5 0 0 0 1.5 1.5H8l6.5 3.5V6L8 9.5H5.5A1.5 1.5 0 0 0 4 11M18 9.5a3.5 3.5 0 0 1 0 5',
+  download: 'M12 4.5v10.5m0 0 4-4m-4 4-4-4M5 19.5h14',
+  upload: 'M12 15.5V5m0 0 4 4M12 5 8 9M5 19.5h14',
 };
 
 export function icon(name, { size = 22, className = '', strokeWidth = 1.8 } = {}) {

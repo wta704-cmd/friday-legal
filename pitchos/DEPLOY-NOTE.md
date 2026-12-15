@@ -115,3 +115,12 @@
   DB는 마이그레이션 0026(`player_sessions.match_label`).
 - 2026-12-15 카카오톡 공유 카드 켜기(pitch-os#99): `js/config.js` KAKAO_JS_KEY 입력(공개 값, 등록 도메인에서만 동작), 셸 캐시 `jokbal-shell-v44`.
 - 2026-12-15 공유 카드 [구장 길찾기]를 네이버지도로(pitch-os#100), 셸 캐시 `jokbal-shell-v45`.
+- 2026-12-15 자체전 엑셀 명단·전주 중복 최소화(web-0.13.0, pitch-os#101): 자체전 팀 카드에
+  **[양식 받기(CSV)]**·**[명단 올리기(CSV)]**를 붙였습니다. 양식은 서버에서 받지 않고 브라우저가 `Blob`으로
+  만든 UTF-8 BOM CSV(`이름,티어,포지션`, `jokbal-roster-template.csv`)이고, 업로드는 `.csv/.tsv/.txt`만
+  (1MB·200명, `.xlsm`·`.xls`·`.exe`·`.js`·`.html` 차단), 브라우저 안에서만 읽으며(UTF-8 → EUC-KR 폴백)
+  수식 인젝션(`=`,`+`,`-`,`@`,탭,CR)을 벗겨 냅니다. 익명 확인 시 팀원 티어·포지션 일괄 반영(`set_member_profile`) +
+  용병 포함 자동 편성. `js/lib/scrimmage.js`는 직전 자체전 2건(`matches.scrimmage_teams`)을 받아 전주(가중치 3)·
+  전전주(1.5) 같은 팀 쌍을 줄이고, 시트에 "전주 대비 겹침 N쌍" 배지와 팀별 포지션 분포를 보여 줍니다.
+  `js/lib/rosterImport.js` 추가, `js/ui.js`(download/upload 아이콘), `v9.css`, 셸 캐시 `jokbal-shell-v46`.
+  DB 변경 없음(기존 0017 `matches.scrimmage_teams`·0013 `set_member_profile` 그대로). 단위 테스트 411건.

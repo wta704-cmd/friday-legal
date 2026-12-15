@@ -3380,3 +3380,274 @@ html[data-theme='dark'] .v12-pick .main b .tag.is-mine {
   overflow: hidden;
   background: var(--card);
 }
+
+/* ------------------------------------------------------------------ 자체전 명단(CSV) · 전주 겹침 */
+/* 2026-12-15: 자체전 팀 짜기에 엑셀(CSV) 명단 올리기와 전주·전전주 중복 최소화를 붙이며 추가. */
+
+.scrimmage-tools {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.scrimmage-tools .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0 10px;
+  font-size: 13px;
+}
+
+.scrimmage-overlap {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.35;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.scrimmage-overlap-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scrimmage-overlap-row:empty {
+  display: none;
+}
+
+.scrimmage-overlap-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+  font-size: 11.5px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.scrimmage-overlap-sub {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.scrimmage-dist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: -2px 0 2px;
+}
+
+.scrimmage-dist-item {
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 7px;
+  background: rgba(17, 24, 39, 0.06);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+.scrimmage-dist-item.is-gk {
+  background: rgba(245, 158, 11, 0.16);
+  color: #92400e;
+}
+
+.scrimmage-guest-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.me-badge.is-guest {
+  margin-left: 5px;
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+/* 명단 올리기 시트 */
+
+.roster-import {
+  gap: 12px;
+}
+
+.roster-drop {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px dashed var(--line-strong);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.roster-drop-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.roster-drop-sub {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.roster-drop-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.roster-drop-actions .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
+}
+
+.roster-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: 13px;
+  background: var(--surface-2);
+}
+
+.roster-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.roster-file {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 750;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.roster-line {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.roster-line.is-ok {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.roster-warn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.roster-warn:empty {
+  display: none;
+}
+
+.roster-warn-title {
+  margin: 0;
+  color: #b45309;
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.roster-warn-item {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+html[data-theme='dark'] .scrimmage-dist-item {
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--ink-2);
+}
+
+html[data-theme='dark'] .scrimmage-dist-item.is-gk {
+  background: rgba(245, 158, 11, 0.2);
+  color: #fcd34d;
+}
+
+html[data-theme='dark'] .scrimmage-overlap,
+html[data-theme='dark'] .scrimmage-overlap-badge {
+  background: var(--brand-soft);
+  color: #7ee2a8;
+}
+
+html[data-theme='dark'] .roster-warn-title {
+  color: #fbbf24;
+}
+
+html[data-theme='dark'] .scrimmage-guest-dot {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}
+
+/* 시트 하단 3버튼(복사·다시 짜기·저장)이 390px에서 한 줄에 들어오게 */
+.scrimmage-footer {
+  flex-wrap: nowrap;
+}
+
+.scrimmage-footer .btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 12.5px;
+  white-space: nowrap;
+}
+
+.scrimmage-footer .btn .icon {
+  flex: 0 0 auto;
+}
+
+/* 다크: 팀 카드 배경은 화면 코드가 색을 인라인으로 칠하므로(밝은 팀 색) 토큰으로 되돌린다. */
+html[data-theme='dark'] .scrimmage-team {
+  background: var(--surface-2) !important;
+  border: 1px solid #222b38;
+}
