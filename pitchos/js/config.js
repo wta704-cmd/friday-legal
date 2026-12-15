@@ -27,7 +27,7 @@ export const BASE = new URL('../', import.meta.url).pathname;
 //     https://wta704-cmd.github.io 등록
 //   · [앱] > [제품 링크 관리] > 웹 도메인 등록 + 기본 웹 도메인 지정
 // (카카오톡 공유는 카카오 로그인·사용 권한 신청 없이 쓸 수 있다.)
-export const KAKAO_JS_KEY = '';
+export const KAKAO_JS_KEY = 'dd202a33ec81e2be753109bae392255c';
 
 // ---------------------------------------------------------------------------
 // 홈 상단 광고 배너
