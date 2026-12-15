@@ -134,3 +134,4 @@
   **서버는 Supabase 0027(`0027_team_dues.sql`: `teams.monthly_dues_amount`·`team_dues_entries`·RLS·
   `set_team_monthly_dues`)이 필요합니다.** 0027 전에는 회비 탭이 "서버 준비(0027) 후" 안내 카드만 그리고
   나머지 화면은 그대로 동작합니다. 0024·0025·0026도 아직이면 맥에서 `supabase db push`로 함께 올려 주세요.
+- 2026-12-15 pitch-os#103 반영: 계정 삭제 안내 페이지(legal/delete-account.html)
