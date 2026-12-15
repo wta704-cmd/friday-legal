@@ -44,6 +44,7 @@ import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDi
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
+import { duesZone } from './dues.js';
 import { splitMatches } from '../lib/homeFeed.js';
 import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
 import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
@@ -888,6 +889,7 @@ async function buildTeamDetail(root, ctx, team) {
     lineup: null,
     past: null,
     venues: null,
+    dues: null,
   };
 
   function paintSeg() {
@@ -905,6 +907,9 @@ async function buildTeamDetail(root, ctx, team) {
     } else if (seg === 'lineup') {
       zones.lineup = zones.lineup || lineupZone(team, ctx);
       mount(body, zones.lineup);
+    } else if (seg === 'dues') {
+      zones.dues = zones.dues || duesZone(team, ctx);
+      mount(body, zones.dues);
     } else {
       zones.past = zones.past || pastZone(team, ctx);
       mount(body, zones.past);

@@ -39,13 +39,14 @@ export const BOARD_SEGMENTS = ['recruit', 'market', 'free'];
  * 팀 상세의 네 구역 — 홈에서 빠진 라인업·지난경기가 여기로 왔다.
  * `#/team`은 팀 목록, `#/team?seg=members`(또는 team=…)는 팀 상세다.
  */
-export const TEAM_SEGMENTS = ['members', 'lineup', 'past', 'venues'];
+export const TEAM_SEGMENTS = ['members', 'lineup', 'past', 'venues', 'dues'];
 
 export const TEAM_SEGMENT_LABEL = {
   members: '팀원',
   lineup: '라인업',
   past: '지난경기',
   venues: '구장',
+  dues: '회비',
 };
 
 export function boardSegment(value) {

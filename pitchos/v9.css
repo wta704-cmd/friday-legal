@@ -2810,15 +2810,17 @@ html[data-theme='dark'] .v12-ad-sponsor {
   gap: 6px;
 }
 
-/* 팀 상세의 네 구역 — 좁은 화면에서도 한 줄에 다 들어가게 균등 분할. */
+/* 팀 상세의 다섯 구역(팀원·라인업·지난경기·구장·회비) — 좁은 화면에서도 한 줄에. */
 .v12-teamseg {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 .v12-teamseg button {
-  font-size: 12.5px;
-  letter-spacing: -0.03em;
+  font-size: 12px;
+  letter-spacing: -0.04em;
+  padding: 0 2px;
+  white-space: nowrap;
 }
 
 /* ------------------------------------------------------- 팀 공유하기 시트 */
@@ -3650,4 +3652,336 @@ html[data-theme='dark'] .scrimmage-guest-dot {
 html[data-theme='dark'] .scrimmage-team {
   background: var(--surface-2) !important;
   border: 1px solid #222b38;
+}
+
+/* ------------------------------------------------------------------ 회비 (0027) */
+/* 팀 상세 > 회비 — 잔액·납부율·팀원별 납부·확인 필요·입출금 내역. */
+
+.dues-summary {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.dues-month-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dues-month {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.dues-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.dues-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+
+.dues-stat-label {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.dues-stat-value {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.dues-stat-value.is-in {
+  color: var(--brand-ink);
+}
+
+.dues-stat-value.is-out {
+  color: #b91c1c;
+}
+
+.dues-rate {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dues-rate-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dues-rate-amount {
+  color: var(--ink-3);
+  font-weight: 600;
+}
+
+.dues-rate-amount.is-empty {
+  color: #b45309;
+}
+
+.dues-bar {
+  display: flex;
+  gap: 2px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.dues-bar i {
+  display: block;
+  height: 100%;
+}
+
+.dues-bar i.is-paid {
+  background: var(--brand);
+}
+
+.dues-bar i.is-partial {
+  background: #f59e0b;
+}
+
+.dues-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+}
+
+.dues-member {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 8px;
+  border-radius: 11px;
+}
+
+.dues-member-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dues-member-name {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dues-member-sub {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.dues-review {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 8px;
+  border-radius: 11px;
+  flex-wrap: wrap;
+}
+
+.dues-review-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 110px;
+}
+
+.dues-review-main b {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.dues-review-main span {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.dues-select {
+  height: 36px;
+  min-width: 0;
+  flex: 1 1 120px;
+  padding: 0 8px;
+  border: 1px solid var(--line-strong);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.dues-input {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.dues-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dues-kind {
+  display: flex;
+  gap: 8px;
+}
+
+.dues-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dues-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.dues-actions-row .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.dues-history {
+  display: flex;
+  flex-direction: column;
+  padding: 4px;
+}
+
+.dues-row-wrap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 11px;
+}
+
+.dues-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 9px 8px;
+}
+
+.dues-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.dues-row-main b {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dues-row-main span {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dues-row-amount {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex: 0 0 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.dues-row-amount b {
+  font-size: 13.5px;
+  font-weight: 800;
+}
+
+.dues-row-amount span {
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.dues-row-amount.is-in b {
+  color: var(--brand-ink);
+}
+
+.dues-row-amount.is-out b {
+  color: #b91c1c;
+}
+
+.dues-row-del {
+  flex: 0 0 auto;
+  margin-right: 4px;
+}
+
+html[data-theme='dark'] .dues-stat-value.is-out,
+html[data-theme='dark'] .dues-row-amount.is-out b {
+  color: #fca5a5;
+}
+
+html[data-theme='dark'] .dues-stat-value.is-in,
+html[data-theme='dark'] .dues-row-amount.is-in b {
+  color: #7ee2a8;
+}
+
+html[data-theme='dark'] .dues-rate-amount.is-empty {
+  color: #fbbf24;
+}
+
+html[data-theme='dark'] .roster-line.is-warn {
+  color: #fbbf24;
 }

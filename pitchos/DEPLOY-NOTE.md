@@ -124,3 +124,13 @@
   전전주(1.5) 같은 팀 쌍을 줄이고, 시트에 "전주 대비 겹침 N쌍" 배지와 팀별 포지션 분포를 보여 줍니다.
   `js/lib/rosterImport.js` 추가, `js/ui.js`(download/upload 아이콘), `v9.css`, 셸 캐시 `jokbal-shell-v46`.
   DB 변경 없음(기존 0017 `matches.scrimmage_teams`·0013 `set_member_profile` 그대로). 단위 테스트 411건.
+- 2026-12-15 팀 상세 회비 탭(web-0.14.0, pitch-os#102): 카카오뱅크 모임통장 거래내역(CSV)을 올려
+  통장 잔액·이번 달 입출금·팀원별 납부/미납·확인 필요 입금을 정리합니다. 팀 상세 구역이 다섯으로 늘었습니다
+  (`팀원 · 라인업 · 지난경기 · 구장 · 회비`, `#/team?team=<id>&seg=dues`). 원칙은 명단 올리기와 같습니다 —
+  `.csv/.tsv/.txt`만(1MB·500건), 브라우저 안에서만 읽고(UTF-8 → EUC-KR), 수식 인젝션 무력화, 같은 거래는
+  `external_key`로 두 번 저장하지 않음. 입금자명은 `김민수님`·`김민수(회비)`·`김*수`까지 같은 사람으로 보고,
+  동명이인은 확인 필요로 남깁니다. `js/lib/duesImport.js`·`js/views/dues.js` 추가, `js/api.js`(dues),
+  `js/lib/tabs.js`, `js/views/team.js`, `v9.css`, 셸 캐시 `jokbal-shell-v47`.
+  **서버는 Supabase 0027(`0027_team_dues.sql`: `teams.monthly_dues_amount`·`team_dues_entries`·RLS·
+  `set_team_monthly_dues`)이 필요합니다.** 0027 전에는 회비 탭이 "서버 준비(0027) 후" 안내 카드만 그리고
+  나머지 화면은 그대로 동작합니다. 0024·0025·0026도 아직이면 맥에서 `supabase db push`로 함께 올려 주세요.

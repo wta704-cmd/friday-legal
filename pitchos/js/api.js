@@ -1869,6 +1869,115 @@ export const ops = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 회비(0027) — 팀 모임통장 입출금·월 회비
+// ---------------------------------------------------------------------------
+//
+// 0027이 아직 운영 서버에 없으면 teams.monthly_dues_amount 열과 team_dues_entries
+// 테이블이 없다. 그때는 화면이 "서버 준비(0027) 후" 안내 카드를 그리도록
+// `code: 'dues_unavailable'`인 ApiError로 바꿔 던진다(앱은 죽지 않는다).
+
+const DUES_COLUMNS =
+  'id,team_id,entry_date,entry_time,kind,amount,balance_after,counterparty_name,memo,matched_user_id,billing_month,source,external_key,created_at';
+let duesSettingsColumn = true;
+
+function duesUnavailable(error) {
+  return new ApiError('회비 기능은 서버 준비(0027) 후에 쓸 수 있습니다.', {
+    status: 409,
+    code: 'dues_unavailable',
+    body: error?.body || null,
+  });
+}
+
+export const dues = {
+  /** 팀 월 회비 금액. 열이 없으면(0027 전) available: false. */
+  settings(teamId) {
+    const load = () =>
+      request(`/teams${qs({ id: `eq.${teamId}`, select: 'id,monthly_dues_amount', limit: 1 })}`).then((rows) => {
+        const value = Array.isArray(rows) ? rows[0]?.monthly_dues_amount : null;
+        return { available: true, monthlyAmount: Number.isFinite(value) ? value : null };
+      });
+    if (!duesSettingsColumn) return Promise.resolve({ available: false, monthlyAmount: null });
+    return load().catch((error) => {
+      if (isMissingColumn(error, 'monthly_dues_amount')) {
+        duesSettingsColumn = false;
+        return { available: false, monthlyAmount: null };
+      }
+      throw error;
+    });
+  },
+
+  /** 입출금 내역. 테이블이 없으면 dues_unavailable. */
+  list(teamId, { limit = 300 } = {}) {
+    return request(
+      `/team_dues_entries${qs({
+        team_id: `eq.${teamId}`,
+        select: DUES_COLUMNS,
+        order: 'entry_date.desc,entry_time.desc,created_at.desc',
+        limit,
+      })}`,
+    ).catch((error) => {
+      if (isMissingRelation(error, 'team_dues_entries')) throw duesUnavailable(error);
+      throw error;
+    });
+  },
+
+  insertMany(rows) {
+    if (!rows?.length) return Promise.resolve([]);
+    const send = (body) =>
+      request(`/team_dues_entries${qs({ select: DUES_COLUMNS })}`, {
+        method: 'POST',
+        body,
+        prefer: 'return=representation',
+      });
+    // 한 묶음으로 보내되, 같은 거래 키가 이미 있으면(23505) 한 줄씩 다시 보내
+    // 나머지 줄까지 통째로 실패하지 않게 한다.
+    return send(rows).catch(async (error) => {
+      if (isMissingRelation(error, 'team_dues_entries')) throw duesUnavailable(error);
+      if (error?.status !== 409 || !/duplicate key|unique/i.test(String(error?.body?.message || error?.message || ''))) throw error;
+      const saved = [];
+      for (const row of rows) {
+        try {
+          const result = await send([row]);
+          if (Array.isArray(result)) saved.push(...result);
+        } catch (rowError) {
+          if (rowError?.status !== 409) throw rowError;
+        }
+      }
+      return saved;
+    });
+  },
+
+  update(id, patch) {
+    return request(`/team_dues_entries${qs({ id: `eq.${id}`, select: DUES_COLUMNS })}`, {
+      method: 'PATCH',
+      body: patch,
+      prefer: 'return=representation',
+    }).catch((error) => {
+      if (isMissingRelation(error, 'team_dues_entries')) throw duesUnavailable(error);
+      throw error;
+    });
+  },
+
+  remove(id) {
+    return request(`/team_dues_entries${qs({ id: `eq.${id}` })}`, { method: 'DELETE' }).catch((error) => {
+      if (isMissingRelation(error, 'team_dues_entries')) throw duesUnavailable(error);
+      throw error;
+    });
+  },
+
+  /** 월 회비 금액 저장(운영진만 — RPC가 판정). */
+  setMonthly(teamId, amount) {
+    return request('/rpc/set_team_monthly_dues', {
+      method: 'POST',
+      body: { p_team: teamId, p_amount: amount },
+    }).catch((error) => {
+      if (isMissingFunction(error, 'set_team_monthly_dues')) throw duesUnavailable(error);
+      throw error;
+    });
+  },
+};
+
 export const account = {
   async remove() {
     let data;
