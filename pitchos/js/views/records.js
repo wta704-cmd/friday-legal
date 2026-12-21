@@ -94,6 +94,13 @@ function sessionSub(session) {
 // 보간해 칠한다. `전체` 칩은 쿼터 그리드를 합친 값이다.
 
 const NO_HEATMAP_TEXT = '좌표 저장 전에 올린 기록이라 히트맵이 없습니다. GPX를 다시 올리면 표시됩니다.';
+// 실내·지붕 구장처럼 GPS 좌표가 없어 쿼터 시간·심박만 저장한 워치 기록(애플워치).
+const NO_GPS_HEATMAP_TEXT = 'GPS 좌표 없이 기록한 세션이라 히트맵이 없습니다. 쿼터 시간(과 심박)만 저장했습니다.';
+
+/** 좌표 없이 시간·쿼터만 저장된 세션인지 (실내 모드 또는 좌표 0개). */
+function isDurationOnlySession(session) {
+  return Boolean(session?.is_indoor) || !(Number(session?.point_count) > 0);
+}
 
 // 2D/3D 선택은 기기별 취향이라 localStorage에 남긴다. v3부터 기본은 3D다.
 function readHeatView() {
@@ -558,11 +565,27 @@ function openSessionSheet(session, quarters, onChange) {
           h(
             'div',
             { class: 'kpi-grid' },
-            statTile({ label: '이동 거리', value: fmt.formatMeters(totals.distance_m), iconName: 'activity' }),
-            statTile({ label: '쿼터', value: fmt.formatQuarterSpan(quarters) || '-', iconName: 'flag', tone: 'green' }),
-            statTile({ label: '최고 속도', value: fmt.formatNumber(totals.top_speed_kmh, 1), unit: 'km/h', iconName: 'clock' }),
-            statTile({ label: '스프린트', value: fmt.formatNumber(totals.sprint_count), unit: '회', iconName: 'trophy', tone: 'amber' }),
+            // 실내·지붕 구장처럼 GPS 없이 저장된 기록은 거리 0을 수치로 보여 주지 않고
+            // 실제로 기록된 시간과 쿼터만 보여 준다.
+            ...(isDurationOnlySession(session)
+              ? [
+                  statTile({ label: '기록 시간', value: fmt.formatDuration(totals.active_seconds), iconName: 'heart', tone: 'red' }),
+                  statTile({ label: '쿼터', value: fmt.formatQuarterSpan(quarters) || '-', iconName: 'flag', tone: 'green' }),
+                ]
+              : [
+                  statTile({ label: '이동 거리', value: fmt.formatMeters(totals.distance_m), iconName: 'activity' }),
+                  statTile({ label: '쿼터', value: fmt.formatQuarterSpan(quarters) || '-', iconName: 'flag', tone: 'green' }),
+                  statTile({ label: '최고 속도', value: fmt.formatNumber(totals.top_speed_kmh, 1), unit: 'km/h', iconName: 'clock' }),
+                  statTile({ label: '스프린트', value: fmt.formatNumber(totals.sprint_count), unit: '회', iconName: 'trophy', tone: 'amber' }),
+                ]),
           ),
+          isDurationOnlySession(session)
+            ? h(
+                'p',
+                { class: 'hint-box' },
+                'GPS 좌표 없이 쿼터 시간만으로 저장된 기록입니다(실내·지붕 구장). 거리·속도·히트맵은 표시하지 않습니다.',
+              )
+            : null,
           h(
             'div',
             { class: 'card card-flush' },
@@ -587,17 +610,20 @@ function openSessionSheet(session, quarters, onChange) {
             null,
             heatmapPanel({
               quarters,
+              emptyText: isDurationOnlySession(session) ? NO_GPS_HEATMAP_TEXT : NO_HEATMAP_TEXT,
               share: {
                 title: matchTitle(session.match_id),
                 subtitle: fmt.formatDateTime(session.started_at),
               },
             }),
           ),
-          h(
-            'p',
-            { class: 'hint-box' },
-            '좌표 원본은 워치에서 내보낸 GPX에만 있고, 서버에는 어느 칸에 얼마나 머물렀는지(히트맵 그리드)만 저장됩니다.',
-          ),
+          isDurationOnlySession(session)
+            ? null
+            : h(
+                'p',
+                { class: 'hint-box' },
+                '좌표 원본은 워치에서 내보낸 GPX에만 있고, 서버에는 어느 칸에 얼마나 머물렀는지(히트맵 그리드)만 저장됩니다.',
+              ),
         ),
       );
     },
