@@ -24,6 +24,7 @@ import {
 } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 import { openAvatarSheet } from './avatarSheet.js';
+import { praiseBoardCard } from './reviewPraise.js';
 
 // ---------------------------------------------------------------------------
 // Q&A (offline, same 15 answers as the native help screen)
@@ -491,6 +492,10 @@ async function build(root, ctx) {
       ),
     ),
   );
+
+  // 내가 받은 칭찬 카드(0031) — 배지별 누적 횟수와 최근 받은 한마디.
+  // 서버에 0031이 아직 없으면 카드가 스스로 숨는다(나머지 화면은 그대로).
+  content.appendChild(praiseBoardCard());
 
   // 화면 설정 — 작게, 한 줄 토글로(2026-12-14 요청). 고른 값은 이 기기에 남는다.
   // 세 칸(라이트 · 다크 · 시스템)이 곧 토글이다: 지금 값이 왼쪽에 붙은 알약으로 보이고,

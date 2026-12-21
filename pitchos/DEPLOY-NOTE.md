@@ -143,3 +143,13 @@
   자체전 팀 짜기, GPX 업로드 단계, 구장 고르기 탭, 스위치 꺼짐 트랙), 회비 탭 글자 `null` 제거,
   '구장 고르기' 버튼 한 줄 고정. 팀 공유 기록(섹션·공유 토글·API)과 쿼터 타이머(홈 도크·기록 탭
   타이머 카드·GPX 타이머 시간표·quarterTimer 모듈·qt-* CSS) 제거. 셸 캐시 `jokbal-shell-v49`.
+- 2026-12-22 경기 리뷰 · 칭찬 카드(web-0.15.0, pitch-os#119): 경기 상세에 **[경기 리뷰]**와 **[칭찬 카드]** 두 카드를
+  넣었습니다. 경기 리뷰는 팀원 누구나 별점(1~5) + 한 줄 의견을 남기고 수정하며, **운영진에게만 공개** 토글(기본 켜짐 —
+  켜면 회장·부회장·주장·코치·서기와 본인만, 끄면 팀원 전체)을 고릅니다. 칭찬 카드는 팀원에게 배지 6종(패스 장인·
+  무한 체력·결정력 최고·든든한 수비·분위기 메이커·매너 킹)과 짧은 한마디를 **익명**으로 보내고, 경기 상세의
+  "이 경기에서 내가 받은 칭찬"과 마이 화면 맨 위 **내가 받은 칭찬 카드** 보드(6칸 누적)에서 받은 카드를 봅니다.
+  `js/lib/reviewPraise.js`·`js/views/reviewPraise.js` 추가, `js/api.js`(matchReviews·matchPraises), `js/views/home.js`·
+  `js/views/my.js`·`js/ui.js`(star·award 아이콘)·`v9.css`, 셸 캐시 `jokbal-shell-v50`.
+  **서버는 Supabase 0031(`0031_match_reviews_and_praises.sql`: `match_reviews`·`match_review_feed`·`match_praises`와
+  SECURITY DEFINER RPC 5개)이 필요합니다.** 0031 전에는 두 카드가 "서버 준비(0031) 후" 안내만 그리고, 마이 화면
+  칭찬 보드는 스스로 숨깁니다(나머지 화면은 그대로).

@@ -89,6 +89,7 @@ import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } fr
 import { openCreateTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser, venueCard, venuePicker, courtVisual } from './venues.js';
 import { openWatchUpload } from './records.js';
+import { matchReviewCard, matchPraiseCard } from './reviewPraise.js';
 
 const rsvpCache = new Map();
 
@@ -1114,6 +1115,10 @@ export async function openMatchSheet(match, ctx) {
                   },
                 })
               : null,
+            // 경기 리뷰(별점 + 한줄 의견, 운영진 전용 토글) · 칭찬 카드(익명 배지 + 내가 받은 칭찬).
+            // 둘 다 서버 0031이 없으면 "서버 준비(0031) 후" 안내만 그리고 나머지는 그대로 쓴다.
+            matchReviewCard(match),
+            matchPraiseCard(match),
             section(
               '투표 현황',
               h('span', { class: 'section-note' }, `${rsvps.length}명`),

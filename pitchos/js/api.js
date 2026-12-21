@@ -1116,6 +1116,138 @@ export const matches = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 경기 리뷰 · 칭찬 카드 (0031 match_reviews · match_praises)
+// ---------------------------------------------------------------------------
+// 0031이 아직 운영 서버에 없으면 아래가 PGRST205(테이블·뷰 없음) / PGRST202(함수
+// 없음)를 돌려준다. 화면은 그 오류를 `reviews_unavailable` / `praises_unavailable`로
+// 바꿔 "서버 준비(0031) 후" 안내만 그리고 나머지 화면은 그대로 쓴다.
+
+const REVIEW_FEED_COLUMNS =
+  'id,match_id,user_id,display_name,avatar_path,avatar_preset,rating,comment,staff_only,is_mine,created_at,updated_at';
+const REVIEW_TABLE_COLUMNS = 'id,match_id,user_id,rating,comment,staff_only,created_at,updated_at';
+let reviewSchemaMissing = false;
+let praiseSchemaMissing = false;
+
+function reviewsUnavailable(error) {
+  return new ApiError('경기 리뷰는 서버 준비(0031) 후에 쓸 수 있습니다.', {
+    status: 409,
+    code: 'reviews_unavailable',
+    body: error?.body || null,
+  });
+}
+
+function praisesUnavailable(error) {
+  return new ApiError('칭찬 카드는 서버 준비(0031) 후에 쓸 수 있습니다.', {
+    status: 409,
+    code: 'praises_unavailable',
+    body: error?.body || null,
+  });
+}
+
+function mapReviewError(error) {
+  if (isMissingRelation(error, 'match_review') || isMissingColumn(error, 'staff_only')) {
+    reviewSchemaMissing = true;
+    throw reviewsUnavailable(error);
+  }
+  throw error;
+}
+
+function mapPraiseError(error, fnName) {
+  if (isMissingFunction(error, fnName) || isMissingRelation(error, 'match_praises')) {
+    praiseSchemaMissing = true;
+    throw praisesUnavailable(error);
+  }
+  throw error;
+}
+
+export const matchReviews = {
+  /** 경기 리뷰 목록 — RLS가 운영진 전용 행을 본인·운영진 외에는 이미 빼 준다. */
+  list(matchId) {
+    if (reviewSchemaMissing) return Promise.reject(reviewsUnavailable());
+    return request(
+      `/match_review_feed${qs({
+        select: REVIEW_FEED_COLUMNS,
+        match_id: `eq.${matchId}`,
+        order: 'updated_at.desc',
+      })}`,
+    ).catch(mapReviewError);
+  },
+
+  /**
+   * 내 리뷰 저장(없으면 새로, 있으면 수정). match_id·user_id 유니크에 upsert한다.
+   * RLS가 본인 이름(user_id = auth.uid())과 팀원 여부를 확인한다.
+   */
+  async save(matchId, { userId, rating, comment = '', staffOnly = true }) {
+    const body = {
+      match_id: matchId,
+      user_id: userId,
+      rating: Number(rating),
+      comment: String(comment ?? '').slice(0, 200),
+      staff_only: Boolean(staffOnly),
+    };
+    const rows = await request(`/match_reviews${qs({ on_conflict: 'match_id,user_id', select: REVIEW_TABLE_COLUMNS })}`, {
+      method: 'POST',
+      body,
+      prefer: 'resolution=merge-duplicates,return=representation',
+    }).catch(mapReviewError);
+    return Array.isArray(rows) ? rows[0] || null : rows || null;
+  },
+
+  /** 내 리뷰 삭제. */
+  remove(matchId, userId) {
+    return request(`/match_reviews${qs({ match_id: `eq.${matchId}`, user_id: `eq.${userId}` })}`, {
+      method: 'DELETE',
+      prefer: 'return=minimal',
+    }).catch(mapReviewError);
+  },
+};
+
+// 칭찬 카드는 테이블에 직접 붙지 않는다 — 전부 SECURITY DEFINER RPC다.
+// 그래야 받는 사람이 어느 쿼리로도 보낸 사람(from_user_id)을 알 수 없다.
+export const matchPraises = {
+  /** 칭찬 카드 보내기(익명). 같은 경기·같은 사람·같은 배지는 한 번, 다시 부르면 한마디만 바뀐다. */
+  send(matchId, { toUserId, badge, note = '' }) {
+    if (praiseSchemaMissing) return Promise.reject(praisesUnavailable());
+    return request('/rpc/send_praise', {
+      method: 'POST',
+      body: { p_match: matchId, p_to: toUserId, p_badge: badge, p_note: note },
+    }).catch((error) => mapPraiseError(error, 'send_praise'));
+  },
+
+  /** 보낸 카드 거두기. */
+  remove(matchId, { toUserId, badge }) {
+    return request('/rpc/remove_praise', {
+      method: 'POST',
+      body: { p_match: matchId, p_to: toUserId, p_badge: badge },
+    }).catch((error) => mapPraiseError(error, 'remove_praise'));
+  },
+
+  /** 이 경기에서 내가 보낸 카드 — '보냄' 표시용. */
+  sent(matchId) {
+    if (praiseSchemaMissing) return Promise.reject(praisesUnavailable());
+    return request('/rpc/my_sent_praises', { method: 'POST', body: { p_match: matchId } }).catch((error) =>
+      mapPraiseError(error, 'my_sent_praises'),
+    );
+  },
+
+  /** 이 경기에서 내가 받은 칭찬 — 배지별 횟수 + 최근 한마디(보낸 사람 없음). */
+  receivedForMatch(matchId) {
+    if (praiseSchemaMissing) return Promise.reject(praisesUnavailable());
+    return request('/rpc/my_match_praises', { method: 'POST', body: { p_match: matchId } }).catch((error) =>
+      mapPraiseError(error, 'my_match_praises'),
+    );
+  },
+
+  /** 내가 지금까지 받은 칭찬 누적 — 마이 화면 보드용. */
+  receivedSummary() {
+    if (praiseSchemaMissing) return Promise.reject(praisesUnavailable());
+    return request('/rpc/my_praise_summary', { method: 'POST', body: {} }).catch((error) =>
+      mapPraiseError(error, 'my_praise_summary'),
+    );
+  },
+};
+
 const BOARD_COLUMNS =
   'id,author_id,author_name,author_avatar,author_preset,category,sport,region_sido,region_sigungu,match_date,start_time,venue_name,venue_address,price,title,body,contact_info,status,created_at,updated_at';
 

@@ -3985,3 +3985,626 @@ html[data-theme='dark'] .dues-rate-amount.is-empty {
 html[data-theme='dark'] .roster-line.is-warn {
   color: #fbbf24;
 }
+
+/* ------------------------------------------------------------------ 경기 리뷰 · 칭찬 카드 (0031) */
+
+.rv-card,
+.pr-card {
+  gap: 12px;
+}
+
+.rv-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rv-head-note {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rv-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.rv-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--field);
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.rv-notice.is-error {
+  background: var(--warn-bg);
+  color: var(--warn);
+}
+
+.rv-retry {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  text-decoration: underline;
+}
+
+/* 평균 별점 요약 */
+.rv-summary {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.rv-score {
+  color: var(--ink-hi);
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.rv-summary-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rv-summary-count {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* 별 */
+.rv-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.rv-stars svg {
+  display: block;
+}
+
+.rv-star-on path {
+  fill: currentColor;
+}
+
+.rv-stars.is-static .rv-star-on {
+  color: #f59e0b;
+}
+
+.rv-stars.is-static .rv-star-off {
+  color: var(--ink-4);
+}
+
+.rv-star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ink-4);
+}
+
+.rv-star.is-on {
+  color: #f59e0b;
+}
+
+.rv-star.is-on .rv-star-on path {
+  fill: currentColor;
+}
+
+html[data-theme='dark'] .rv-stars.is-static .rv-star-on,
+html[data-theme='dark'] .rv-star.is-on {
+  color: #fbbf24;
+}
+
+/* 내 리뷰 편집 */
+.rv-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.rv-editor-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.rv-editor-label {
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.rv-comment-input {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid var(--card-line);
+  border-radius: 11px;
+  background: var(--card);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.rv-comment-input::placeholder {
+  color: var(--ink-4);
+  font-weight: 500;
+}
+
+.rv-comment-input:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.rv-visibility {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--card-line);
+  border-radius: 11px;
+  background: var(--card);
+}
+
+.rv-visibility-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.rv-visibility-main b {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.rv-vis-text {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.rv-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.rv-actions .btn {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.rv-actions .rv-delete {
+  flex: 0 0 auto;
+  padding: 0 14px;
+}
+
+/* 리뷰 목록 */
+.rv-list {
+  display: flex;
+  flex-direction: column;
+  border-top: 1px solid var(--card-line);
+}
+
+.rv-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 2px;
+  border-bottom: 1px solid var(--card-line);
+}
+
+.rv-item:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.rv-item-avatar {
+  flex: 0 0 auto;
+}
+
+.rv-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.rv-item-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rv-item-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.rv-item-date {
+  margin-left: auto;
+  flex: 0 0 auto;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.rv-item-comment {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.45;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.rv-item-comment.is-empty {
+  color: var(--ink-4);
+}
+
+.rv-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.rv-empty {
+  margin: 0;
+  padding: 4px 2px;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 칭찬 카드 */
+.pr-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pr-sub {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.pr-empty {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.pr-rec-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pr-rec {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--brand-line);
+  border-radius: 13px;
+  background: var(--brand-soft);
+}
+
+.pr-rec-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  margin-top: 1px;
+  color: var(--brand-ink);
+}
+
+.pr-rec-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pr-rec-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pr-rec-label {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.pr-rec-count {
+  color: var(--brand-ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.pr-rec-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.pr-rec-note.is-empty {
+  color: var(--ink-4);
+}
+
+.pr-people {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pr-person {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 12px 0 6px;
+  border: 1px solid var(--card-line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.pr-person.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+.pr-badges {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.pr-badge {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 9px 10px;
+  border: 1px solid var(--card-line);
+  border-radius: 13px;
+  background: var(--card);
+  color: var(--ink-2);
+  text-align: left;
+}
+
+.pr-badge-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  color: var(--ink-3);
+}
+
+.pr-badge-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.pr-badge-text b {
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pr-badge-text span {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pr-badge.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+}
+
+.pr-badge.is-active .pr-badge-icon,
+.pr-badge.is-active .pr-badge-text b {
+  color: var(--brand-ink);
+}
+
+.pr-badge-sent {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--brand);
+  color: #fff;
+}
+
+.pr-sent-hint {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+/* 마이 화면 — 내가 받은 칭찬 카드 보드 */
+.pb-total {
+  flex: 0 0 auto;
+  color: var(--brand-ink);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pb-empty {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.pb-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.pb-tile {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 10px 11px;
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.pb-tile.is-on {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+}
+
+.pb-tile-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  margin-top: 1px;
+  color: var(--ink-4);
+}
+
+.pb-tile.is-on .pb-tile-icon {
+  color: var(--brand-ink);
+}
+
+.pb-tile-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.pb-tile-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.pb-tile-label {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.pb-tile.is-on .pb-tile-label {
+  color: var(--ink);
+}
+
+.pb-tile-count {
+  flex: 0 0 auto;
+  color: var(--ink-4);
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.pb-tile.is-on .pb-tile-count {
+  color: var(--brand-ink);
+}
+
+.pb-tile-note {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.pb-tile-note.is-empty {
+  color: var(--ink-3);
+}
+
+.pb-tile-note.is-off {
+  color: var(--ink-4);
+}
+
+.pr-hidden {
+  display: none !important;
+}

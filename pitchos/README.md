@@ -276,6 +276,26 @@ HTTPS여야 서비스워커와 "홈 화면에 추가"가 동작합니다.
 이론값 검증: 10명을 5:5로 나누면 겹침 8쌍이 최소, 9명을 3팀으로 나누면 0쌍 — 테스트가 그 값을 확인합니다
 (`tests/scrimmage.test.js`, `tests/rosterImport.test.js`).
 
+## 경기 리뷰 · 칭찬 카드 (web-0.15.0, 0031)
+
+- **경기 리뷰** (`match_reviews`): 경기 상세에서 팀원 누구나 **별점(1~5) + 한 줄 의견**을 남기고
+  다시 저장해 수정합니다(한 사람 한 경기 한 줄, `unique (match_id, user_id)`).
+  **운영진에게만 공개** 토글(기본 켜짐)이 켜져 있으면 운영진(회장·부회장·주장·코치·서기 =
+  `is_match_manager`)과 본인만 보고, 끄면 그 팀 팀원 전체가 봅니다. 목록은 `match_review_feed`
+  뷰가 작성자 닉네임·아바타와 함께 주며, 공개 범위를 뷰 안에서도 다시 확인합니다.
+- **칭찬 카드** (`match_praises`): 경기 후 팀원에게 배지 6종(`패스 장인`·`무한 체력`·`결정력 최고`·
+  `든든한 수비`·`분위기 메이커`·`매너 킹`)과 짧은 한마디(선택, 60자)를 익명으로 보냅니다.
+  테이블은 `authenticated` 권한을 모두 회수하고 SECURITY DEFINER RPC(`send_praise`·`remove_praise`·
+  `my_sent_praises`·`my_match_praises`·`my_praise_summary`)만 열어, 받는 사람은 어느 쿼리로도
+  보낸 사람을 알 수 없습니다. 같은 경기·같은 사람·같은 배지는 한 번이며 다시 보내면 한마디만 바뀝니다.
+- **내가 받은 칭찬 카드**: 경기 상세의 [칭찬 카드]에 이 경기에서 받은 칭찬(배지별 횟수 + 최근 한마디),
+  **마이** 화면 맨 위에 지금까지 받은 누적 보드(6칸)가 나옵니다.
+- 서버는 Supabase **0031**(`0031_match_reviews_and_praises.sql`)이 필요합니다. 적용 전에는 두 카드가
+  "서버 준비(0031) 후" 안내만 그리고 마이 보드는 스스로 숨습니다(나머지 화면은 그대로).
+- 순수 규칙 `js/lib/reviewPraise.js`(테스트 `tests/reviewPraise.test.js`), 화면 조각
+  `js/views/reviewPraise.js`, API `matchReviews`·`matchPraises`(`js/api.js`).
+  셸 캐시 `jokbal-shell-v50`.
+
 ## 화면 개편 (web-0.12.0, 2026-12-14 요청)
 
 - **하단 탭**: `홈` → `팀` → `기록` → `게시판` → `마이`.
