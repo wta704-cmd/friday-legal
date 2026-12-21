@@ -21,6 +21,7 @@ import {
   spinner,
   section,
   chip,
+  setChildren,
 } from '../ui.js';
 import * as fmt from '../lib/format.js';
 import {
@@ -231,7 +232,9 @@ export function duesZone(team, ctx = {}) {
       return;
     }
     if (view.unavailable) {
-      wrap.replaceChildren(
+      // 조건부(null) 항목은 setChildren이 건너뛴다 — replaceChildren에 null을 넘기면 'null' 글자가 찍힌다.
+      setChildren(
+        wrap,
         h(
           'div',
           { class: 'hint-box' },
@@ -263,7 +266,8 @@ export function duesZone(team, ctx = {}) {
       month: view.month,
     });
 
-    wrap.replaceChildren(
+    setChildren(
+      wrap,
       summaryCard(summary),
       section(
         '팀원 납부 현황',

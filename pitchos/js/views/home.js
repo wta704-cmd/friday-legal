@@ -485,7 +485,7 @@ function heroCard(
   );
 }
 
-/** v3 빠른 실행 4칸 — 경기 만들기 · 쿼터 타이머 · 워치 올리기 · 팀 초대. */
+/** v3 빠른 실행 3칸 — 경기 만들기 · 워치 올리기 · 팀 초대. */
 function quickDock(ctx) {
   const go = (hash) => {
     window.location.hash = hash;
@@ -503,7 +503,6 @@ function quickDock(ctx) {
       tile('calendar'),
       '경기 만들기',
     ),
-    h('button', { type: 'button', onclick: () => go('#/records?seg=dashboard') }, tile('clock'), '쿼터 타이머'),
     h('button', { type: 'button', onclick: () => openWatchUpload(ctx) }, tile('share'), '워치 올리기'),
     h('button', { type: 'button', onclick: () => go('#/team') }, tile('users'), '팀 초대'),
   );
@@ -1387,7 +1386,7 @@ function segmentField(label, options, value, onChange) {
         h(
           'button',
           {
-            class: `vote-btn${current === option.value ? ' is-active vote-muted' : ''}`,
+            class: `vote-btn${current === option.value ? ' is-active' : ''}`,
             type: 'button',
             'aria-pressed': current === option.value ? 'true' : 'false',
             style: { height: '44px', flexDirection: 'row', gap: '5px' },

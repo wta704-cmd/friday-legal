@@ -1549,7 +1549,7 @@ export const venues = {
 };
 
 const SESSION_COLUMNS_BASE =
-  'id,match_id,user_id,client_session_uuid,is_indoor,share_with_team,started_at,ended_at,point_count,record_source,sync_policy,platform,device_model';
+  'id,match_id,user_id,client_session_uuid,is_indoor,started_at,ended_at,point_count,record_source,sync_policy,platform,device_model';
 // 0026(등록되지 않은 경기의 이름표)이 더하는 한 칸. 플랩·용병·직접 입력으로 남긴
 // 기록을 경기 대신 이름표로 묶는 데 쓴다. 아직 없는 서버(PGRST204)에서는 이 칸만
 // 빼고 다시 읽는다 — 기록 목록은 지금처럼 보이고 이름표만 빠진다(30분 기억).
@@ -1680,23 +1680,6 @@ export const sessions = {
     );
   },
 
-  setShare(sessionId, share) {
-    return request(`/player_sessions${qs({ id: `eq.${sessionId}`, select: 'id,share_with_team' })}`, {
-      method: 'PATCH',
-      body: { share_with_team: Boolean(share) },
-      prefer: 'return=representation',
-    });
-  },
-
-  /** RLS returns the caller's own sessions plus teammates' shared ones. */
-  forMatch(matchId) {
-    return readSessions({
-      match_id: `eq.${matchId}`,
-      order: 'started_at.asc',
-      limit: 60,
-    });
-  },
-
   /**
    * 애플워치·건강 앱에서 내보낸 GPX를 요약해 세션 1행 + 쿼터 N행으로 저장한다.
    * (RLS: player_sessions.user_id / quarter_stats.user_id = auth.uid())
@@ -1706,7 +1689,7 @@ export const sessions = {
    * 100 m 미만 기록은 저장하지 않는다(`isRecordTooShort`).
    *
    * @param {{matchId?: string|null, matchLabel?: string|null, analysis: object, deviceModel?: string,
-   *          shareWithTeam?: boolean, clientSessionUuid?: string}} input
+   *          clientSessionUuid?: string}} input
    *        matchLabel은 등록된 경기가 아닌 기록(플랩·용병·기타)의 이름표다(0026).
    */
   async uploadWatch({
@@ -1714,7 +1697,6 @@ export const sessions = {
     matchLabel = null,
     analysis,
     deviceModel = 'Apple Watch',
-    shareWithTeam = false,
     clientSessionUuid = null,
   }) {
     const uid = currentUser()?.id;
@@ -1741,7 +1723,6 @@ export const sessions = {
         platform: 'apple',
         device_model: String(deviceModel || 'Apple Watch').slice(0, 80),
         is_indoor: false,
-        share_with_team: Boolean(shareWithTeam),
         sample_rate_hz: sampleRate,
         started_at: startedAt,
         ended_at: endedAt,

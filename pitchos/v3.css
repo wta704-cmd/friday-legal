@@ -502,7 +502,7 @@ html[data-theme='dark'] .hero.hero-v3 {
 
 .v3-dock {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 8px 6px 7px;
   border: 1px solid var(--line);
@@ -1621,9 +1621,6 @@ html[data-theme='dark'] .vote-btn,
 html[data-theme='dark'] .quarter-step,
 html[data-theme='dark'] .scrimmage-row,
 html[data-theme='dark'] .scrimmage-team,
-html[data-theme='dark'] .qt-test,
-html[data-theme='dark'] .qt-row.is-rest,
-html[data-theme='dark'] .qt-clear,
 html[data-theme='dark'] .venue-picker-empty,
 html[data-theme='dark'] .venue-picker-card,
 html[data-theme='dark'] .venue-candidate,
@@ -1652,7 +1649,6 @@ html[data-theme='dark'] .board-tag.t-closed {
 html[data-theme='dark'] .kpi.tone-green .kpi-icon,
 html[data-theme='dark'] .scrimmage-row.is-mine,
 html[data-theme='dark'] .my-team-banner,
-html[data-theme='dark'] .qt-alert,
 html[data-theme='dark'] .venue-current,
 html[data-theme='dark'] .venue-access,
 html[data-theme='dark'] .venue-picker-icon,
@@ -1662,8 +1658,6 @@ html[data-theme='dark'] .board-tag.t-open {
 }
 
 html[data-theme='dark'] .kpi.tone-amber .kpi-icon,
-html[data-theme='dark'] .qt-rest.is-on,
-html[data-theme='dark'] .qt-sheet-rest,
 html[data-theme='dark'] .hint-box.is-warn,
 html[data-theme='dark'] .venue-warn,
 html[data-theme='dark'] .board-card .date-block.is-transfer,
@@ -1785,4 +1779,54 @@ html[data-theme='dark'] .heat-3d-hint {
 .v3-invite .linkrow .u {
   flex: 1 1 auto;
   min-width: 0;
+}
+
+/* ------------------------------------------------------------------ 선택 상태 다크 보정 (2026-12-22)
+ *
+ * 다크 테마의 기본 면 규칙(html[data-theme='dark'] .X — 특이도 0,2,1 이상)이 라이트의
+ * 선택 규칙(.X.is-active — 0,2,0)보다 세서, 고른 항목이 비활성과 똑같이 보이던 곳을 되돌린다.
+ *   · 경기 만들기·수정 시트의 종류·경기 구분 (.seg-field .vote-btn)
+ *   · 팀원 시트의 티어 칩·포지션, 프로필 사진 시트의 캐릭터 타일
+ *   · 자체전 팀 짜기의 고른 선수, GPX 업로드 단계, 구장 고르기 탭, 스위치 꺼짐 트랙
+ */
+
+html[data-theme='dark'] .seg-field .vote-btn.is-active,
+html[data-theme='dark'] .seg-field .vote-btn.is-active:active {
+  background: #e9eef5;
+  color: #0b0f14;
+}
+
+html[data-theme='dark'] .tier-chip.is-active {
+  border-color: var(--brand-strong);
+  background: var(--brand);
+  color: #fff;
+}
+
+html[data-theme='dark'] .pos-option.is-active {
+  border-color: var(--brand-strong);
+  background: var(--brand-soft);
+}
+
+html[data-theme='dark'] .avatar-tile.is-active {
+  border-color: var(--brand-strong);
+  background: var(--brand-soft);
+}
+
+html[data-theme='dark'] .scrimmage-player.is-picked {
+  background: rgba(34, 197, 94, 0.16);
+}
+
+html[data-theme='dark'] .step-pill.is-on {
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+html[data-theme='dark'] .venue-tab.is-active {
+  background: var(--v3-seg-on);
+  color: var(--ink-hi);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+html[data-theme='dark'] .switch:not(.is-on) {
+  background: var(--line-strong);
 }

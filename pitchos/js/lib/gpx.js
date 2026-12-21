@@ -11,10 +11,8 @@
 //  - 스프린트: 창 속도가 5.5 m/s(19.8 km/h) 이상인 구간이 1초 이상 이어질 때 1회.
 //  - 멈춤: 두 점 사이가 30초를 넘으면 쉬는 시간으로 보고 거리·속도 계산에서 뺀다.
 //  - GPS 튐: 15 m/s(54 km/h)를 넘는 구간은 좌표 오류로 보고 버린다.
-//  - 쿼터: 기본은 녹음 전체 시간을 쿼터 수로 균등 분할한다(쉬는 시간도 녹음에
+//  - 쿼터: 녹음 전체 시간을 쿼터 수로 균등 분할한다(쉬는 시간도 녹음에
 //    포함되므로 각 쿼터는 실제 플레이+휴식 구간을 함께 담는다).
-//    `quarterRanges`(웹 쿼터 타이머가 남긴 실제 시작·종료 시각)를 주면 그 구간에
-//    속한 포인트만으로 계산해, 쉬는 시간이 쿼터에 섞이지 않는다.
 //  - 히트맵: 쿼터마다 그 구간의 좌표를 피치 정규화 그리드(기본 28×18)로 만든다.
 //    구장 4점(`heatmap.corners`)을 주면 그 보정으로, 없으면 주축 자동 정렬로.
 //    자세한 계산은 `lib/heatmap.js`.
@@ -136,42 +134,6 @@ export function parseGpx(xml) {
 function round(value, digits = 2) {
   const factor = 10 ** digits;
   return Math.round((Number(value) || 0) * factor) / factor;
-}
-
-function epochMs(value) {
-  if (value instanceof Date) return Number.isFinite(value.getTime()) ? value.getTime() : null;
-  if (typeof value === 'number') return Number.isFinite(value) && value > 0 ? value : null;
-  if (typeof value === 'string' && value.trim()) {
-    const parsed = Date.parse(value.trim());
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-}
-
-/**
- * 쿼터 타이머 시간표를 분석용으로 정리한다.
- * `startedAtMs`/`endedAtMs`(epoch ms)를 우선 쓰고, ISO 문자열(`startedAt`/`endedAt`)도 받는다.
- * 시작이 빠른 순으로 정렬해 1..N으로 다시 번호를 매기고, 끝이 시작보다 앞서거나 같으면 버린다.
- * @returns {Array<{quarter:number, startedAtMs:number, endedAtMs:number, isRest:boolean}>|null}
- */
-export function normalizeQuarterRanges(ranges) {
-  if (!Array.isArray(ranges) || !ranges.length) return null;
-  const rows = [];
-  for (const row of ranges) {
-    if (!row || typeof row !== 'object') continue;
-    const startedAtMs = epochMs(row.startedAtMs ?? row.startedAt);
-    const endedAtMs = epochMs(row.endedAtMs ?? row.endedAt);
-    if (startedAtMs === null || endedAtMs === null || endedAtMs <= startedAtMs) continue;
-    rows.push({ startedAtMs, endedAtMs, isRest: Boolean(row.isRest) });
-  }
-  if (!rows.length) return null;
-  rows.sort((a, b) => a.startedAtMs - b.startedAtMs);
-  return rows.slice(0, MAX_QUARTERS).map((row, index) => ({
-    quarter: index + 1,
-    startedAtMs: row.startedAtMs,
-    endedAtMs: row.endedAtMs,
-    isRest: row.isRest,
-  }));
 }
 
 /**
@@ -300,78 +262,13 @@ function quarterHeatmap(points, options) {
 }
 
 /**
- * 쿼터 타이머 시간표로 나눈다: 각 구간 [startedAtMs, endedAtMs]에 속한 포인트만 쓴다.
- * 구간에 포인트가 2개 미만이면 거리·속도는 0으로 두고 실제 경과 시간만 남긴다.
- */
-function analyzeByRanges(points, ranges, options = {}) {
-  const timed = points.filter((point) => point.time !== null);
-  const inRange = (point, range) => point.time >= range.startedAtMs && point.time <= range.endedAtMs;
-
-  // 쿼터마다 따로 계산하고, 전체 요약은 그 쿼터들의 합으로 만든다.
-  // (구간 사이를 가로지르는 짧은 구간이 전체에만 더해져 쿼터 합과 달라지는 일을 막는다.)
-  const details = ranges.map((range) => {
-    const subset = timed.filter((point) => inRange(point, range));
-    return { range, subset, summary: subset.length >= 2 ? summarizePoints(subset) : null };
-  });
-
-  const quarters = details.map(({ range, subset, summary }) =>
-    quarterRow({
-      quarter: range.quarter,
-      isRest: range.isRest,
-      startedAt: range.startedAtMs,
-      endedAt: range.endedAtMs,
-      elapsedSeconds: (range.endedAtMs - range.startedAtMs) / 1000,
-      pointCount: subset.length,
-      summary,
-      heatmap: quarterHeatmap(subset, options),
-    }),
-  );
-
-  const heartRates = details.flatMap(({ subset, summary }) =>
-    summary ? summary.heartRates : subset.map((point) => point.hr).filter((hr) => Number.isFinite(hr) && hr > 0),
-  );
-  let firstTime = null;
-  let lastTime = null;
-  for (const { subset } of details) {
-    for (const point of subset) {
-      if (firstTime === null || point.time < firstTime) firstTime = point.time;
-      if (lastTime === null || point.time > lastTime) lastTime = point.time;
-    }
-  }
-
-  return {
-    mode: 'ranges',
-    rangeApplied: true,
-    pointCount: details.reduce((sum, detail) => sum + detail.subset.length, 0),
-    startedAt: firstTime ?? ranges[0].startedAtMs,
-    endedAt: lastTime ?? ranges[ranges.length - 1].endedAtMs,
-    distanceM: round(details.reduce((sum, detail) => sum + (detail.summary ? detail.summary.distanceM : 0), 0)),
-    activeSeconds: round(details.reduce((sum, detail) => sum + (detail.summary ? detail.summary.activeSeconds : 0), 0)),
-    topSpeedKmh: round(
-      details.reduce((top, detail) => Math.max(top, detail.summary ? detail.summary.topSpeedMs : 0), 0) * 3.6,
-      1,
-    ),
-    sprintCount: details.reduce((sum, detail) => sum + (detail.summary ? detail.summary.sprints.length : 0), 0),
-    avgHeartRate: heartRates.length
-      ? Math.round(heartRates.reduce((sum, hr) => sum + hr, 0) / heartRates.length)
-      : null,
-    maxHeartRate: heartRates.length ? Math.max(...heartRates) : null,
-    quarters,
-    heatmap: mergeGrids(quarters.map((quarter) => quarter.heatmap)),
-  };
-}
-
-/**
  * 좌표 목록 → 요약 + 쿼터별 지표.
  * @param {Array<{lat:number, lon:number, time:number|null, hr:number|null}>} points
  * @param {{quarterCount?:number,
- *          quarterRanges?:Array<{quarter?:number, startedAtMs:number, endedAtMs:number, isRest?:boolean}>,
  *          heatmap?:{corners?:Array|object|null, cols?:number, rows?:number}}} options
  */
-export function analyzePoints(points, { quarterCount = null, quarterRanges = null, heatmap = null } = {}) {
+export function analyzePoints(points, { quarterCount = null, heatmap = null } = {}) {
   const options = { heatmap };
-  const ranges = normalizeQuarterRanges(quarterRanges);
-  if (ranges) return analyzeByRanges(points, ranges, options);
 
   const summary = summarizePoints(points);
   const { segments, sprints, distanceM, topSpeedMs, heartRates } = summary;
@@ -416,8 +313,6 @@ export function analyzePoints(points, { quarterCount = null, quarterRanges = nul
 
   const heatmaps = quarters.map((quarter) => quarterHeatmap(quarter.points, options));
   return {
-    mode: 'even',
-    rangeApplied: false,
     pointCount: points.length,
     startedAt,
     endedAt,
