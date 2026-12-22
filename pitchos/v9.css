@@ -4608,3 +4608,84 @@ html[data-theme='dark'] .rv-star.is-on {
 .pr-hidden {
   display: none !important;
 }
+
+/* ==========================================================================
+ * 가입 전 팀원 명단 (0032 team_pre_members)
+ * ========================================================================== */
+
+.premem {
+  gap: 8px;
+}
+
+.premem-head {
+  margin-top: 4px;
+}
+
+.v3-sec .premem-count {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.premem-desc {
+  margin: 0 2px 2px;
+  word-break: keep-all;
+}
+
+.premem-row {
+  cursor: default;
+}
+
+button.premem-row {
+  cursor: pointer;
+}
+
+.premem-row .sub {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.premem-row .crest,
+.premem-row svg {
+  flex: 0 0 auto;
+}
+
+.premem-actions {
+  margin-top: 2px;
+}
+
+.premem-loading {
+  padding: 4px 0;
+}
+
+.premem-form {
+  gap: 14px;
+}
+
+.field.premem-link {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--card-line);
+}
+
+.premem-link-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.premem-link-actions .btn {
+  flex: 1 1 0;
+}
+
+.premem-delete {
+  margin-top: 4px;
+}
+
+.premem-error {
+  margin: 0;
+  color: var(--red, #c62c2c);
+}

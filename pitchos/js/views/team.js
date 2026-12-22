@@ -45,6 +45,7 @@ import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } fr
 import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
 import { duesZone } from './dues.js';
+import { preMembersSection } from './preMembers.js';
 import { splitMatches } from '../lib/homeFeed.js';
 import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
 import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
@@ -1053,6 +1054,9 @@ function memberZone(team, ctx) {
         '\u00A0에서 확인합니다.',
       ),
     ),
+    // 가입 전 팀원 명단(0032) — 아직 계정이 없는 팀원은 이름·나이로만 둔다.
+    // 같은 팀 팀원은 누구나 보고, 추가·수정·연결은 운영진만 한다.
+    preMembersSection(team, { manager, getMembers: () => state.members }),
     manageSection(team, ctx),
   );
 

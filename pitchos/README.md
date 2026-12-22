@@ -276,6 +276,26 @@ HTTPS여야 서비스워커와 "홈 화면에 추가"가 동작합니다.
 이론값 검증: 10명을 5:5로 나누면 겹침 8쌍이 최소, 9명을 3팀으로 나누면 0쌍 — 테스트가 그 값을 확인합니다
 (`tests/scrimmage.test.js`, `tests/rosterImport.test.js`).
 
+## 가입 전 팀원 명단 (web-0.16.0, 0032)
+
+- 아직 앱에 가입하지 않아 계정(`user_id`)이 없는 팀원은 가짜 계정을 만들지 않고 **`team_pre_members`**에
+  **이름 + 출생연도(`birth_year`)**만으로 둡니다. 나이는 숫자로 저장하지 않고 화면에서
+  `new Date().getFullYear() - birth_year`로 계산해 보여 줍니다(출생연도 CHECK 1940~2020).
+- 팀 상세 > **팀원** 구역 아래 **[가입 전 팀원]** 목록에 각 줄이 **이름 · `가입 전` 배지 · 나이**로 나옵니다.
+  같은 팀의 활동 팀원이면 누구나 보고, **추가·수정·삭제는 운영진**(`is_team_manager` =
+  회장·부회장·주장·코치·서기)만 합니다(RLS가 서버에서 최종 판단).
+- 본인이 팀에 가입하면 운영진이 시트에서 **계정을 직접 골라 연결**합니다(`linked_user_id`,
+  RPC `link_pre_member`·`unlink_pre_member`, 가드 트리거). **이름만으로 자동 연결하지 않습니다.**
+  연결된 계정이 지금 활동 팀원이면 `연결됨` 배지와 계정 이름이 보이고, 아니면 다시 `가입 전`으로 보입니다.
+- 같은 팀·같은 이름·같은 출생연도는 한 번만 들어가고(`unique (team_id, name, birth_year)`),
+  한 계정은 한 명단 항목에만 연결됩니다(부분 unique index). 이미 가입한 활동 팀원과 이름이 같으면
+  추가 전에 한 번 더 확인합니다.
+- 서버는 Supabase **0032**(`0032_team_pre_members.sql`)가 필요합니다. 적용 전에는 운영진에게
+  "서버 준비(0032) 후" 안내만 보이고 일반 팀원에게는 이 구역이 숨습니다(나머지 팀 화면은 그대로).
+- 순수 규칙 `js/lib/preMembers.js`(테스트 `tests/preMembers.test.js`), 화면 조각
+  `js/views/preMembers.js`, API `teamPreMembers`(`js/api.js`), 팀 화면 `js/views/team.js`, `v9.css`.
+  셸 캐시 `jokbal-shell-v51`.
+
 ## 경기 리뷰 · 칭찬 카드 (web-0.15.0, 0031)
 
 - **경기 리뷰** (`match_reviews`): 경기 상세에서 팀원 누구나 **별점(1~5) + 한 줄 의견**을 남기고

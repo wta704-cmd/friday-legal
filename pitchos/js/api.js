@@ -195,6 +195,12 @@ const MESSAGE_MAP = [
   ['unknown rsvp status', '투표 값을 확인해 주세요.'],
   ['permission denied', '이 작업을 할 권한이 없습니다.'],
   ['bucket not found', '파일 저장소를 찾지 못했습니다.'],
+  ['운영진만 명단과 계정을 연결할 수 있습니다.', '운영진만 명단과 계정을 연결할 수 있습니다.'],
+  ['이 팀에 가입한 활동 팀원만 연결할 수 있습니다.', '이 팀에 가입한 활동 팀원만 연결할 수 있습니다.'],
+  ['이 계정은 이미 다른 가입 전 명단 항목에 연결되어 있습니다.', '이 계정은 이미 다른 가입 전 명단 항목에 연결되어 있습니다.'],
+  ['가입한 활동 팀원만 연결할 수 있습니다.', '이 팀에 가입한 활동 팀원만 연결할 수 있습니다.'],
+  ['가입 전 명단에서 이 사람을 찾을 수 없습니다.', '가입 전 명단에서 이 사람을 찾지 못했습니다. 새로고침 후 다시 시도해 주세요.'],
+  ['연결할 팀원 계정을 골라 주세요.', '연결할 팀원 계정을 골라 주세요.'],
 ];
 
 function describe(status, data) {
@@ -1245,6 +1251,116 @@ export const matchPraises = {
     return request('/rpc/my_praise_summary', { method: 'POST', body: {} }).catch((error) =>
       mapPraiseError(error, 'my_praise_summary'),
     );
+  },
+};
+
+// ---------------------------------------------------------------------------
+// 가입 전 팀원 명단 (0032 team_pre_members)
+// ---------------------------------------------------------------------------
+// 아직 앱에 가입하지 않은 팀원은 계정(user_id)이 없다. 가짜 계정을 만들지 않고
+// 이름 + 출생연도(birth_year)만으로 명단에 둔다. 보기는 같은 팀 팀원 전체,
+// 추가·수정·삭제는 운영진만(RLS), 연결은 운영진이 고른 계정으로만 수동 연결(RPC).
+//
+// 0032가 아직 운영 서버에 없으면 PGRST205(테이블 없음) / PGRST202(함수 없음)가
+// 돌아온다. 화면은 그 오류를 `pre_members_unavailable`로 바꿔 "서버 준비(0032)
+// 후" 안내만 그리고 나머지 팀 화면은 그대로 쓴다.
+
+const PRE_MEMBER_COLUMNS = 'id,team_id,name,birth_year,linked_user_id,created_at,updated_at';
+let preMemberSchemaMissing = false;
+
+function preMembersUnavailable(error) {
+  return new ApiError('가입 전 명단은 서버 준비(0032) 후에 쓸 수 있습니다.', {
+    status: 409,
+    code: 'pre_members_unavailable',
+    body: error?.body || null,
+  });
+}
+
+function mapPreMemberError(error, fnName = null) {
+  if (isMissingRelation(error, 'team_pre_members') || (fnName && isMissingFunction(error, fnName))) {
+    preMemberSchemaMissing = true;
+    throw preMembersUnavailable(error);
+  }
+  const message = String(error?.body?.message || error?.message || '');
+  if (error?.code === '23505' || (error?.status === 409 && /duplicate key|unique/i.test(message))) {
+    if (/linked/i.test(message)) {
+      throw new ApiError('이 계정은 이미 다른 가입 전 명단 항목에 연결되어 있습니다.', {
+        status: 409,
+        code: 'pre_member_already_linked',
+        body: error.body || null,
+      });
+    }
+    throw new ApiError('이미 같은 이름·출생연도의 팀원이 명단에 있습니다.', {
+      status: 409,
+      code: 'pre_member_duplicate',
+      body: error.body || null,
+    });
+  }
+  throw error;
+}
+
+export const teamPreMembers = {
+  /** 가입 전 명단 — RLS가 같은 팀 팀원에게만 내려준다. */
+  list(teamId) {
+    if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
+    return request(
+      `/team_pre_members${qs({
+        team_id: `eq.${teamId}`,
+        select: PRE_MEMBER_COLUMNS,
+        order: 'name.asc,birth_year.asc',
+      })}`,
+    ).catch((error) => mapPreMemberError(error));
+  },
+
+  /** 운영진만 — 한 명 추가(이름 + 출생연도). */
+  add(teamId, { name, birthYear }) {
+    if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
+    return request(`/team_pre_members${qs({ select: PRE_MEMBER_COLUMNS })}`, {
+      method: 'POST',
+      body: { team_id: teamId, name, birth_year: Number(birthYear) },
+      prefer: 'return=representation',
+    })
+      .then((rows) => (Array.isArray(rows) ? rows[0] || null : rows || null))
+      .catch((error) => mapPreMemberError(error));
+  },
+
+  /** 운영진만 — 이름·출생연도 수정. */
+  update(id, { name, birthYear }) {
+    if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
+    return request(`/team_pre_members${qs({ id: `eq.${id}`, select: PRE_MEMBER_COLUMNS })}`, {
+      method: 'PATCH',
+      body: { name, birth_year: Number(birthYear) },
+      prefer: 'return=representation',
+    })
+      .then((rows) => (Array.isArray(rows) ? rows[0] || null : rows || null))
+      .catch((error) => mapPreMemberError(error));
+  },
+
+  /** 운영진만 — 명단에서 삭제. */
+  remove(id) {
+    if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
+    return request(`/team_pre_members${qs({ id: `eq.${id}` })}`, {
+      method: 'DELETE',
+      prefer: 'return=minimal',
+    }).catch((error) => mapPreMemberError(error));
+  },
+
+  /** 운영진만 — 고른 팀원 계정과 수동 연결(이름으로 자동 연결하지 않는다). */
+  link(id, userId) {
+    if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
+    return request('/rpc/link_pre_member', {
+      method: 'POST',
+      body: { p_pre_member: id, p_user: userId },
+    }).catch((error) => mapPreMemberError(error, 'link_pre_member'));
+  },
+
+  /** 운영진만 — 계정 연결 해제. */
+  unlink(id) {
+    if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
+    return request('/rpc/unlink_pre_member', {
+      method: 'POST',
+      body: { p_pre_member: id },
+    }).catch((error) => mapPreMemberError(error, 'unlink_pre_member'));
   },
 };
 
