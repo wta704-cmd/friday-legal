@@ -1,7 +1,8 @@
 // 마이 탭 > 프로필 사진 시트.
 //
 // 두 가지를 한 시트에서 한다.
-//   1) 캐릭터 — 족발 캐릭터 10종(자세 5 + 클로즈업·앵글·공·장갑·축구화 5)을 탭 한 번으로.
+//   1) 기본 + 캐릭터 — 기본 축구 필드 이미지와 족발 캐릭터 9종(자세 4 + 클로즈업·앵글·공·장갑·축구화 5)을
+//      탭 한 번으로.
 //   2) 내 사진 — 파일을 고르면 원형 크롭 위에서 끌어 위치를, 슬라이더로 확대를 맞추고
 //      256×256 JPEG로 저장한다(원 안에 보이는 구도 그대로).
 // 저장은 profiles.avatar_path / avatar_preset 두 값만 바꾼다(0015, 0016).
@@ -21,6 +22,7 @@ import {
   cropLayout,
   hasPhoto,
   presetOf,
+  presetSrc,
 } from '../lib/avatar.js';
 
 export function openAvatarSheet({ onSaved } = {}) {
@@ -35,7 +37,7 @@ export function openAvatarSheet({ onSaved } = {}) {
 
   // 지금 아바타(맨 위 미리보기) — 선택에 따라 그림과 설명이 바로 바뀐다.
   const previewSlot = h('div', { class: 'avatar-current-slot' });
-  const previewNote = h('span', { class: 'avatar-current-note' }, '캐릭터를 고르거나 내 사진을 올립니다.');
+  const previewNote = h('span', { class: 'avatar-current-note' }, '기본 축구 필드·캐릭터를 고르거나 내 사진을 올립니다.');
   const previewName = h('b', { class: 'avatar-current-title' }, profile.display_name || '내 프로필');
 
   function setPreview(src, note) {
@@ -103,11 +105,11 @@ export function openAvatarSheet({ onSaved } = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // 1) 캐릭터 10종
+  // 1) 기본 축구 필드 + 캐릭터 9종
   // -------------------------------------------------------------------------
   function characterPanel() {
     const tiles = AVATAR_PRESETS.map((meta) => {
-      const art = h('img', { src: `./icons/${meta.file}`, alt: '', loading: 'lazy', decoding: 'async' });
+      const art = h('img', { src: presetSrc(meta.key), alt: '', loading: 'lazy', decoding: 'async' });
       const tile = h(
         'button',
         {
@@ -124,7 +126,7 @@ export function openAvatarSheet({ onSaved } = {}) {
               node.classList.toggle('is-active', on);
               node.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
-            setPreview(`./icons/${meta.file}`, `${meta.label} · ${meta.sub}`);
+            setPreview(presetSrc(meta.key), `${meta.label} · ${meta.sub}`);
             await save({ presetKey: meta.key, photoPath: null, dropOldPhoto: profile.avatar_path || null });
           },
         },
@@ -138,9 +140,9 @@ export function openAvatarSheet({ onSaved } = {}) {
     return h(
       'div',
       { class: 'stack' },
-      h('p', { class: 'avatar-hint' }, '캐릭터 10종 중 하나를 고르면 바로 저장됩니다.'),
+      h('p', { class: 'avatar-hint' }, '기본 축구 필드나 캐릭터 9종 중 하나를 고르면 바로 저장됩니다.'),
       grid,
-      h('p', { class: 'hint-box' }, '사진을 올리지 않으면 이 캐릭터가 팀원 목록·참석자·게시판 작성자 자리에 함께 보입니다.'),
+      h('p', { class: 'hint-box' }, '사진을 올리지 않으면 기본 축구 필드나 고른 캐릭터가 팀원 목록·참석자·게시판 작성자 자리에 함께 보입니다.'),
     );
   }
 
@@ -369,7 +371,7 @@ export function openAvatarSheet({ onSaved } = {}) {
   function render() {
     previewNote.textContent = hasPhoto(state.profile || profile)
       ? '지금은 내 사진을 쓰고 있습니다.'
-      : '캐릭터를 고르거나 내 사진을 올립니다.';
+      : '기본 축구 필드·캐릭터를 고르거나 내 사진을 올립니다.';
     setChildren(panel, tab === 'character' ? characterPanel() : photoPanel());
   }
 
@@ -378,7 +380,7 @@ export function openAvatarSheet({ onSaved } = {}) {
 
   sheet = openSheet({
     title: '프로필 사진',
-    subtitle: '캐릭터를 고르거나, 내 사진을 원형으로 잘라 쓸 수 있습니다.',
+    subtitle: '기본 축구 필드·캐릭터를 고르거나, 내 사진을 원형으로 잘라 쓸 수 있습니다.',
     render: (target) => target.appendChild(body),
   });
   return sheet;

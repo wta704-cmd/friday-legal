@@ -161,3 +161,18 @@ export function preMemberSummary(rows, members) {
   }
   return { total: list.length, pending: list.length - linked, linked };
 }
+
+/**
+ * 팀원 목록에 합쳐 보여 줄 '계정 미연결' 인원.
+ * 이미 활동 팀원 계정과 연결된 항목(linked)은 그 계정이 팀원 목록에 이미 있으므로 뺀다
+ * (연결된 계정이 팀에서 나갔으면 다시 pending으로 돌아와 목록에 보인다).
+ */
+export function pendingPreMembers(rows, members) {
+  return sortPreMembers((rows || []).filter((row) => preMemberStatus(row, members) !== 'linked'));
+}
+
+/** 팀원 목록 총 인원 — 활동 팀원 수 + 계정 미연결 인원 수. */
+export function rosterCount(members, rows) {
+  const active = (members || []).filter((member) => (member?.status || 'active') === 'active').length;
+  return active + pendingPreMembers(rows, members).length;
+}

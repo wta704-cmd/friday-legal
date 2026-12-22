@@ -1,34 +1,34 @@
 // 가입 전 팀원 명단 화면 조각 (DB 0032 team_pre_members).
 //
-//   · preMembersSection(team, { manager, getMembers })
-//       팀 상세 > 팀원 구역의 [가입 전 팀원] 목록. 같은 팀 팀원이면 누구나 보고,
-//       운영진(회장·부회장·주장·코치·서기)은 추가·수정·삭제·수동 연결을 한다.
-//       운영진이 아니면 읽기 전용이다.
-//       각 줄은 "이름, 가입 전(또는 연결됨) 배지, 나이(올해 - birth_year)".
+//   · createPreMembersLoader(team, { getMembers, onChange })
+//       팀 상세 > 팀원 구역이 team_pre_members를 읽어 일반 팀원 목록에 합쳐 보여 준다.
+//       같은 팀 팀원이면 누구나 보고, 운영진(회장·부회장·주장·코치·서기)은
+//       추가·수정·삭제·수동 연결을 한다.
+//   · preMemberRow(row, { manager, onOpen })
+//       목록 한 줄 — 일반 팀원(.v3-member)과 같은 카드 스타일. 배지 없이 이름·나이만.
 //   · openPreMemberSheet(...)
-//       운영진용 시트: 이름·출생연도 저장, 가입한 계정과 수동 연결/해제, 삭제.
-//       이름만으로 자동 연결하지 않는다 — 운영진이 계정을 직접 고른다.
+//       운영진용 상세 시트: 계정 미연결 안내, 이름·출생연도 저장,
+//       가입한 계정과 수동 연결/해제, 삭제. 이름만으로 자동 연결하지 않는다.
 //
 // 0032가 아직 운영 서버에 없으면(코드 pre_members_unavailable)
 //   · 운영진에게는 "서버 준비(0032) 후" 안내만 보여 주고
-//   · 일반 팀원에게는 이 구역 자체를 숨긴다(빈 카드를 남기지 않는다).
-// 나머지 팀 화면은 그대로 쓴다.
+//   · 일반 팀원에게는 아무것도 남기지 않는다.
+//
+// 가짜 auth.users 계정은 만들지 않는다 — 실제 가입자가 들어오면 운영진이 link로 잇는다.
 
 import { teamPreMembers } from '../api.js';
-import { h, icon, crest, button, input, select, openSheet, confirmDialog, toast, spinner } from '../ui.js';
+import { h, icon, personAvatar, button, input, select, openSheet, confirmDialog, toast } from '../ui.js';
 import { roleLabel } from '../lib/roles.js';
 import {
   PRE_MEMBER_NAME_MAX,
   PRE_MEMBER_BIRTH_YEAR_MIN,
   PRE_MEMBER_BIRTH_YEAR_MAX,
   normalizePreMemberName,
-  sortPreMembers,
   validatePreMember,
   findDuplicatePreMember,
   activeMemberWithName,
   preMemberBadge,
-  preMemberMeta,
-  preMemberSummary,
+  preMemberAgeText,
   linkCandidates,
 } from '../lib/preMembers.js';
 
@@ -36,7 +36,7 @@ import {
 // 운영진용 시트 — 추가/수정 · 수동 연결/해제 · 삭제
 // ---------------------------------------------------------------------------
 
-function openPreMemberSheet({ team, getMembers, rows, row = null, onChanged }) {
+export function openPreMemberSheet({ team, getMembers, rows, row = null, onChanged }) {
   const isEdit = Boolean(row);
   const members = getMembers() || [];
   const candidates = isEdit ? linkCandidates(members, rows, row.id) : [];
@@ -190,13 +190,14 @@ function openPreMemberSheet({ team, getMembers, rows, row = null, onChanged }) {
   }
 
   const badgeInfo = isEdit ? preMemberBadge(row, members) : null;
+  const linkedState = badgeInfo?.tone === 'ok';
 
   sheet = openSheet({
     title: isEdit ? row.name : '가입 전 팀원 추가',
     subtitle: isEdit
-      ? badgeInfo.label === '연결됨'
-        ? '연결됨 · 가입한 계정과 이어져 있습니다'
-        : '가입 전 · 아직 계정과 연결되지 않았습니다'
+      ? linkedState
+        ? '계정 연결됨 · 가입한 계정과 이어져 있습니다'
+        : '계정 미연결 · 실제 가입 시 계정 연결'
       : '이름과 출생연도만으로 명단에 둡니다',
     footer: saveButton,
     render: (body) => {
@@ -204,6 +205,20 @@ function openPreMemberSheet({ team, getMembers, rows, row = null, onChanged }) {
         h(
           'div',
           { class: 'stack premem-form' },
+          isEdit
+            ? h(
+                'div',
+                { class: `premem-state${linkedState ? ' is-linked' : ''}` },
+                h('b', null, linkedState ? '계정 연결됨' : '계정 미연결 · 실제 가입 시 계정 연결'),
+                h(
+                  'span',
+                  null,
+                  linkedState
+                    ? `${linked?.display_name ? `${linked.display_name} 계정과 이어져 있습니다.` : '가입한 계정과 이어져 있습니다.'} 연결을 풀으면 계정 미연결 상태로 돌아갑니다.`
+                    : '아직 앱에 가입하지 않은 팀원입니다. 본인이 가입해 팀에 들어오면 아래 [가입한 계정과 연결]에서 그 계정을 골라 연결합니다.',
+                ),
+              )
+            : null,
           nameField.el,
           yearField.el,
           h(
@@ -259,152 +274,76 @@ function openPreMemberSheet({ team, getMembers, rows, row = null, onChanged }) {
 }
 
 // ---------------------------------------------------------------------------
-// 팀원 구역의 [가입 전 팀원] 목록
+// 팀원 목록에 합쳐 보여 주는 가입 전 팀원
 // ---------------------------------------------------------------------------
 
 /**
- * @param {object}   team           팀 행(id 포함)
+ * 가입 전 팀원 명단 로더 — 팀 상세 '팀원' 목록이 일반 팀원과 합쳐 그린다.
+ *   · view.rows        team_pre_members 원본(이름·출생연도·연결)
+ *   · view.loading     첫 로딩 중
+ *   · view.unavailable 0032가 서버에 아직 없음(pre_members_unavailable)
+ *   · load()           다시 불러오기(추가·수정·연결·삭제 뒤 onChanged로 호출)
+ *   · openSheet(row)   운영진용 상세 시트(추가할 때는 row 없이)
+ *
+ * @param {object}   team
  * @param {object}   options
- * @param {boolean}  options.manager    운영진이면 true(추가·수정·연결·삭제 버튼 노출)
  * @param {() => Array} options.getMembers  지금 팀원 목록을 돌려주는 함수(연결 대상·계정 이름 표시용)
+ * @param {() => void}  options.onChange   명단을 다시 읽을 때마다(로딩 끝) 부르는 콜백
  */
-export function preMembersSection(team, { manager = false, getMembers = () => [] } = {}) {
-  const wrap = h('div', { class: 'stack premem' });
+export function createPreMembersLoader(team, { getMembers = () => [], onChange = null } = {}) {
   const view = { loading: true, unavailable: false, error: null, rows: [] };
-
-  function openSheet(row = null) {
-    openPreMemberSheet({
-      team,
-      getMembers,
-      rows: view.rows,
-      row,
-      onChanged: load,
-    });
-  }
-
-  function rowNode(row, members) {
-    const badgeInfo = preMemberBadge(row, members);
-    const meta = preMemberMeta(row, members);
-    const tag = manager ? 'button' : 'div';
-    return h(
-      tag,
-      {
-        class: 'v3-member premem-row',
-        type: manager ? 'button' : null,
-        onclick: manager ? () => openSheet(row) : null,
-      },
-      crest(row.name || '?', { size: 36 }),
-      h(
-        'div',
-        { class: 'm' },
-        h(
-          'div',
-          { class: 'nmline' },
-          h('b', null, row.name),
-          h('span', { class: `badge badge-${badgeInfo.tone}` }, badgeInfo.label),
-        ),
-        h('div', { class: 'sub' }, meta),
-      ),
-      manager ? icon('chevron', { size: 16, className: 'chev' }) : null,
-    );
-  }
-
-  function draw() {
-    if (view.loading) {
-      wrap.replaceChildren(h('div', { class: 'premem-loading' }, spinner('가입 전 명단을 불러오는 중…')));
-      return;
-    }
-    if (view.unavailable) {
-      wrap.classList.remove('pr-hidden');
-      if (!manager) {
-        // 0032 전: 일반 팀원에게는 빈 카드를 보여 주지 않는다.
-        wrap.classList.add('pr-hidden');
-        wrap.replaceChildren();
-        return;
-      }
-      wrap.replaceChildren(
-        h(
-          'div',
-          { class: 'hint-box' },
-          h('b', null, '가입 전 명단은 서버 준비(0032) 후에 쓸 수 있어요.'),
-          h('br'),
-          '서버에 0032_team_pre_members.sql이 올라가면 이 자리에서 가입 전 팀원을 추가하고 가입한 계정과 연결할 수 있습니다.',
-        ),
-      );
-      return;
-    }
-    wrap.classList.remove('pr-hidden');
-    if (view.error) {
-      wrap.replaceChildren(
-        h('p', { class: 'field-hint premem-error' }, view.error),
-        button('다시 시도', { kind: 'soft', block: true, onClick: () => void load() }),
-      );
-      return;
-    }
-
-    const members = getMembers() || [];
-    const rows = sortPreMembers(view.rows);
-    const summary = preMemberSummary(rows, members);
-
-    wrap.replaceChildren(
-      h(
-        'div',
-        { class: 'v3-sec premem-head' },
-        h('h3', null, '가입 전 팀원'),
-        h(
-          'span',
-          { class: 'premem-count' },
-          summary.total ? `${summary.total}명 · 가입 전 ${summary.pending} · 연결됨 ${summary.linked}` : '0명',
-        ),
-      ),
-      h(
-        'p',
-        { class: 'field-hint premem-desc' },
-        '아직 앱에 가입하지 않은 팀원입니다. 이름과 나이만으로 명단에 두고, 본인이 가입하면 운영진이 그 계정을 직접 연결합니다.',
-      ),
-      rows.length
-        ? h(
-            'div',
-            { class: 'v3-member-list premem-list' },
-            ...rows.map((row) => rowNode(row, members)),
-          )
-        : h(
-            'p',
-            { class: 'muted small pad premem-empty' },
-            manager ? '가입 전 팀원이 없습니다. 아래 [가입 전 팀원 추가]로 이름과 출생연도를 등록해 보세요.' : '가입 전 팀원이 없습니다.',
-          ),
-      manager
-        ? h(
-            'div',
-            { class: 'premem-actions' },
-            button('가입 전 팀원 추가', {
-              kind: 'soft',
-              block: true,
-              iconName: 'plus',
-              onClick: () => openSheet(null),
-            }),
-          )
-        : null,
-    );
-  }
 
   async function load() {
     view.loading = true;
     view.error = null;
-    draw();
     try {
       const rows = await teamPreMembers.list(team.id);
       view.rows = Array.isArray(rows) ? rows : [];
       view.unavailable = false;
     } catch (error) {
-      if (error?.code === 'pre_members_unavailable') view.unavailable = true;
-      else view.error = error?.message || '가입 전 명단을 불러오지 못했습니다.';
+      if (error?.code === 'pre_members_unavailable') {
+        view.unavailable = true;
+        view.rows = [];
+      } else {
+        view.error = error?.message || '팀원 명단을 불러오지 못했습니다.';
+      }
     } finally {
       view.loading = false;
-      draw();
+      onChange?.();
     }
   }
 
-  void load();
-  return wrap;
+  function openSheet(row = null) {
+    return openPreMemberSheet({ team, getMembers, rows: view.rows, row, onChanged: load });
+  }
+
+  return { view, load, openSheet };
+}
+
+/**
+ * 팀원 목록 안에 합쳐 보여 주는 가입 전 팀원 한 줄.
+ * 일반 팀원(.v3-member)과 같은 카드 안 같은 줄 스타일이고, 목록에는 배지를 붙이지 않는다.
+ * 계정이 없어 사진도 캐릭터도 없으므로 기본 축구 필드 프로필이 함께 보인다 —
+ * 이름은 옆에 그대로 선명하게 표시한다.
+ * 운영진만 눌러 상세 시트(계정 미연결 안내 · 연결 · 수정 · 삭제)를 연다.
+ */
+export function preMemberRow(row, { manager = false, onOpen = null } = {}) {
+  const meta = preMemberAgeText(row?.birth_year);
+  const tag = manager ? 'button' : 'div';
+  return h(
+    tag,
+    {
+      class: 'v3-member premem-row',
+      type: manager ? 'button' : null,
+      onclick: manager ? () => onOpen?.(row) : null,
+    },
+    personAvatar(row, { size: 40 }),
+    h(
+      'div',
+      { class: 'm' },
+      h('div', { class: 'nmline' }, h('b', null, row?.name || '')),
+      h('div', { class: 'sub' }, meta),
+    ),
+    manager ? icon('chevron', { size: 16, className: 'chev' }) : null,
+  );
 }

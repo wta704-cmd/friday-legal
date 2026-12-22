@@ -1,0 +1,99 @@
+/* JOKBAL.L — 기본 배경: 축구 필드(전술 피치)
+ *
+ * 앱의 모든 화면 뒤에 깔리는 기본 바탕을 단색 대신 "전술판 피치"로 바꾼다.
+ *   · 잔디: 아주 옅은 잔디 결(세로 잔디 줄무늬) + 위에서 떨어지는 은은한 조명
+ *   · 라인: 터치라인·하프라인·센터서클·페널티 박스·페널티 아크·코너 아크
+ *   · 라이트: 밝은 세이지·화이트 잔디 / 다크: 짙은 네이비-딥그린 잔디
+ *
+ * 불변 규칙
+ *   1. 외부 이미지 없이 CSS 그라디언트 + 인라인 SVG 데이터 URI만 쓴다.
+ *   2. 라인·잔디 대비는 아주 낮게(라인 stroke-opacity ~0.15, 줄무늬 ~0.03~0.42) 둔다.
+ *      카드(var(--card))는 불투명 그대로라 목록·본문 가독성은 그대로다.
+ *   3. 바탕 위에 바로 놓이는 보조 글자(--ink-4)도 4.5:1 이상을 지키도록
+ *      두 테마의 --ink-4를 한 단계씩 조정한다(라이트 5.3:1 / 다크 5.1:1 이상).
+ *
+ * 레이어는 body 바로 아래 `.pitch-bg`(position: fixed)가 화면에 고정으로 깔리고,
+ * 콘텐츠(.app-frame → #app)는 그 위를 스크롤한다. `.app-frame`은 투명으로 둔다.
+ * index.html → v9.css 다음 순서로 로드한다. 캐시는 sw.js CACHE 버전으로 올린다.
+ */
+
+/* ------------------------------------------------------------------ tokens */
+
+html[data-theme='light'] {
+  /* 잔디 바탕: 밝은 세이지 → 화이트 세이지 */
+  --pitch-base: linear-gradient(180deg, #f3f7f2 0%, #edf3ee 48%, #e6efe8 100%);
+  /* 상단에서 비치는 은은한 조명 */
+  --pitch-glow: radial-gradient(112% 46% at 50% -7%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0) 70%);
+  /* 잔디 결 — 세로 24px 줄무늬 */
+  --pitch-stripes: repeating-linear-gradient(
+    90deg,
+    rgba(255, 255, 255, 0.44) 0 24px,
+    rgba(255, 255, 255, 0) 24px 48px
+  );
+  /* 전술 피치 라인(390×844 기준, vector-effect로 굵기 고정) */
+  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%23166534'%20stroke-opacity='0.16'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%23166534'%20fill-opacity='0.22'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
+
+  /* 바탕 위 보조 글자도 4.5:1 이상 (기존 #68717e → 한 단계 진하게) */
+  --ink-4: #5e6774;
+}
+
+html[data-theme='dark'] {
+  /* 짙은 네이비 → 딥그린 잔디 */
+  --pitch-base: linear-gradient(180deg, #0b161b 0%, #0a1713 48%, #07110f 100%);
+  /* 상단 조명 — 초록빛이 아주 은은하게 */
+  --pitch-glow: radial-gradient(112% 46% at 50% -7%, rgba(45, 212, 143, 0.13) 0%, rgba(45, 212, 143, 0) 70%);
+  /* 잔디 결 — 세로 24px 줄무늬 */
+  --pitch-stripes: repeating-linear-gradient(
+    90deg,
+    rgba(160, 235, 190, 0.032) 0 24px,
+    rgba(160, 235, 190, 0) 24px 48px
+  );
+  /* 전술 피치 라인(빛이 살짝 도는 민트 화이트) */
+  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%238fe3b0'%20stroke-opacity='0.15'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%238fe3b0'%20fill-opacity='0.22'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
+
+  /* 바탕 위 보조 글자도 4.5:1 이상 (기존 #6b7280 → 한 단계 밝게) */
+  --ink-4: #8791a0;
+}
+
+/* ------------------------------------------------------------------ layer */
+
+/* body 바로 아래 고정 레이어. .app-frame(최대 430px, 가운데 정렬)과 같은 폭·위치. */
+.pitch-bg {
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  z-index: 0;
+  width: 100%;
+  max-width: 430px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background-image: var(--pitch-lines), var(--pitch-glow), var(--pitch-stripes), var(--pitch-base);
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+}
+
+/* 앱 껍데기는 투명 — 피치 레이어가 그대로 비친다. (v3.css의 다크 테마 규칙보다 우선) */
+html[data-theme='light'] .app-frame,
+html[data-theme='dark'] .app-frame {
+  background: transparent;
+}
+
+/* 카드·시트·탭바는 자기 불투명 면을 그대로 쓴다(가독성 유지). */
+
+/* 프레임 바깥(넓은 화면·당겨서 넘길 때)은 잔디 바탕과 같은 톤. */
+html[data-theme='light'] body {
+  background: #e6efe8;
+}
+
+html[data-theme='dark'] body {
+  background: #07110f;
+}
+
+/* 로그인·부팅 화면도 같은 피치 바탕 위에 올린다(자체 불투명 배경 제거). */
+html[data-theme='light'] .app.auth-screen,
+html[data-theme='dark'] .app.auth-screen,
+html[data-theme='light'] .boot,
+html[data-theme='dark'] .boot {
+  background: transparent;
+}

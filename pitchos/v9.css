@@ -4610,28 +4610,10 @@ html[data-theme='dark'] .rv-star.is-on {
 }
 
 /* ==========================================================================
- * 가입 전 팀원 명단 (0032 team_pre_members)
+ * 팀원 명단에 합쳐진 가입 전 팀원 (0032 team_pre_members)
+ *   목록에서는 일반 팀원(.v3-member)과 같은 줄로 보이고,
+ *   운영진이 눌러 연 상세 시트 안에서만 계정 미연결 안내·연결·수정·삭제를 본다.
  * ========================================================================== */
-
-.premem {
-  gap: 8px;
-}
-
-.premem-head {
-  margin-top: 4px;
-}
-
-.v3-sec .premem-count {
-  color: var(--ink-3);
-  font-size: 11.5px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.premem-desc {
-  margin: 0 2px 2px;
-  word-break: keep-all;
-}
 
 .premem-row {
   cursor: default;
@@ -4664,6 +4646,41 @@ button.premem-row {
   gap: 14px;
 }
 
+/* 상세 시트 맨 위 — 계정 미연결 · 실제 가입 시 계정 연결 안내 */
+.premem-state {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 11px 13px;
+  border: 1px solid var(--card-line);
+  border-radius: 14px;
+  background: var(--field);
+}
+
+.premem-state b {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.premem-state span {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.premem-state.is-linked {
+  border-color: var(--brand-line);
+  background: var(--brand-soft);
+}
+
+.premem-state.is-linked b {
+  color: var(--brand-ink);
+}
+
 .field.premem-link {
   display: flex;
   flex-direction: column;
@@ -4688,4 +4705,14 @@ button.premem-row {
 .premem-error {
   margin: 0;
   color: var(--red, #c62c2c);
+}
+
+/* ==========================================================================
+ * 하단 탭바 가림 여백
+ *   마지막 버튼([가입 전 팀원 추가] 등)이 탭바 + 홈 인디케이터(safe-area)에
+ *   반쯤 걸리지 않도록 safe-area 몫까지 더한다.
+ * ========================================================================== */
+
+.content {
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 30px);
 }

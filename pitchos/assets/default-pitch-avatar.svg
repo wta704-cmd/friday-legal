@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320" role="img" aria-label="축구 필드 기본 프로필 이미지">
+  <defs>
+    <linearGradient id="pitch-grass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#14924f"/>
+      <stop offset="0.5" stop-color="#0d763e"/>
+      <stop offset="1" stop-color="#08572d"/>
+    </linearGradient>
+    <radialGradient id="pitch-light" cx="0.5" cy="0.06" r="0.96">
+      <stop offset="0" stop-color="#d8ffe8" stop-opacity="0.34"/>
+      <stop offset="0.46" stop-color="#d8ffe8" stop-opacity="0.07"/>
+      <stop offset="1" stop-color="#03170c" stop-opacity="0.34"/>
+    </radialGradient>
+    <pattern id="pitch-mow" width="40" height="320" patternUnits="userSpaceOnUse">
+      <rect width="20" height="320" fill="#ffffff" fill-opacity="0.085"/>
+      <rect x="20" width="20" height="320" fill="#000000" fill-opacity="0.055"/>
+    </pattern>
+    <pattern id="pitch-grain" width="12" height="12" patternUnits="userSpaceOnUse">
+      <path d="M1 3l2-2M7 9l2-2M3 11l1.5-1.5M9 2l1.5-1.5" fill="none" stroke="#ffffff" stroke-opacity="0.09" stroke-width="0.9" stroke-linecap="round"/>
+      <path d="M4 6l1.5-1.5M10 11l1-1" fill="none" stroke="#000000" stroke-opacity="0.10" stroke-width="0.9" stroke-linecap="round"/>
+    </pattern>
+  </defs>
+  <rect width="320" height="320" fill="url(#pitch-grass)"/>
+  <rect width="320" height="320" fill="url(#pitch-mow)"/>
+  <rect width="320" height="320" fill="url(#pitch-grain)"/>
+  <rect width="320" height="320" fill="url(#pitch-light)"/>
+  <g fill="none" stroke="#ffffff" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" stroke-opacity="0.94">
+    <rect x="22" y="22" width="276" height="276" rx="4"/>
+    <path d="M22 160h276"/>
+    <circle cx="160" cy="160" r="44"/>
+    <rect x="92" y="22" width="136" height="70"/>
+    <rect x="126" y="22" width="68" height="28"/>
+    <rect x="92" y="228" width="136" height="70"/>
+    <rect x="126" y="270" width="68" height="28"/>
+    <path d="M129.6 92A40 40 0 0 0 190.4 92"/>
+    <path d="M129.6 228A40 40 0 0 1 190.4 228"/>
+    <path d="M36 22A14 14 0 0 1 22 36"/>
+    <path d="M298 36A14 14 0 0 1 284 22"/>
+    <path d="M284 298A14 14 0 0 1 298 284"/>
+    <path d="M22 284A14 14 0 0 1 36 298"/>
+  </g>
+  <g fill="#ffffff" fill-opacity="0.96">
+    <circle cx="160" cy="160" r="4.6"/>
+    <circle cx="160" cy="66" r="3.4"/>
+    <circle cx="160" cy="254" r="3.4"/>
+  </g>
+</svg>

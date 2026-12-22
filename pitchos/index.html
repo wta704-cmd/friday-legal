@@ -65,6 +65,7 @@
     <link rel="stylesheet" href="./refine.css" />
     <link rel="stylesheet" href="./v3.css" />
     <link rel="stylesheet" href="./v9.css" />
+    <link rel="stylesheet" href="./pitch-bg.css" />
     <style>
       /* 인트로 — 03 Night Stadium Floodlight (2.05초).
          확정 로고 02C만으로 만든 모션그래픽이고, 이미지 자산 없이 벡터(SVG)·CSS·rAF만 쓴다.
@@ -332,6 +333,9 @@
         <div class="intro-layer intro-appout"></div>
       </div>
     </div>
+
+    <!-- 기본 배경: 축구 필드(전술 피치). 고정 레이어라 콘텐츠만 그 위를 스크롤한다. -->
+    <div class="pitch-bg" aria-hidden="true"></div>
 
     <div class="app-frame">
       <main id="app" class="app"></main>

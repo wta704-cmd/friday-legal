@@ -172,9 +172,9 @@ export function crest(name, { size = 44, logoUrl = null, tone = 'crest', color =
 }
 
 /**
- * 사람 아바타: 내 사진 → 고른 캐릭터 자세 → 기본 족발 캐릭터 순으로 그린다.
+ * 사람 아바타: 내 사진 → 고른 캐릭터 자세 → 기본 축구 필드 순으로 그린다.
  * 이미지를 못 받으면(오프라인·파일 삭제) 이름 첫 글자 아바타로 대신한다.
- * 팀 엠블럼(crest)과 달리 사람은 원형이다 — 캐릭터 그림이 원 안에 그려져 있다.
+ * 팀 엠블럼(crest)과 달리 사람은 원형이다 — 캐릭터 그림·축구 필드가 원 안에 그려져 있다.
  */
 export function personAvatar(row, { size = 40, className = '' } = {}) {
   const name = row?.display_name || row?.name || 'P';

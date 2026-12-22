@@ -45,7 +45,8 @@ import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } fr
 import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
 import { duesZone } from './dues.js';
-import { preMembersSection } from './preMembers.js';
+import { createPreMembersLoader, preMemberRow } from './preMembers.js';
+import { pendingPreMembers, rosterCount } from '../lib/preMembers.js';
 import { splitMatches } from '../lib/homeFeed.js';
 import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
 import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
@@ -817,6 +818,16 @@ async function buildTeamDetail(root, ctx, team) {
   await Promise.all([loadMembers(team.id), loadMatches(team.id)]);
 
   const active = state.members.filter((member) => member.status === 'active');
+  // 팀원 수는 '팀원' 탭에서 가입 전 팀원(team_pre_members)까지 합쳐 다시 계산한다.
+  const subText = (total) =>
+    [MODE_LABEL[team.mode] || team.mode, `${PLAN_LABEL[team.plan] || team.plan || '무료'} 플랜`, `팀원 ${total}명`].join(' · ');
+  const cardText = (total) => `${MODE_LABEL[team.mode] || team.mode} · 팀원 ${total}명`;
+  const appbarSubEl = h('p', { class: 'appbar-sub' }, subText(active.length));
+  const cardSubEl = h('span', null, cardText(active.length));
+  const setRosterCount = (total) => {
+    appbarSubEl.textContent = subText(total);
+    cardSubEl.textContent = cardText(total);
+  };
   const content = h('div', { class: 'content' });
   const screen = h(
     'div',
@@ -841,15 +852,7 @@ async function buildTeamDetail(root, ctx, team) {
           '팀',
         ),
         h('h1', { class: 'appbar-title' }, team.name),
-        h(
-          'p',
-          { class: 'appbar-sub' },
-          [
-            MODE_LABEL[team.mode] || team.mode,
-            `${PLAN_LABEL[team.plan] || team.plan || '무료'} 플랜`,
-            `팀원 ${active.length}명`,
-          ].join(' · '),
-        ),
+        appbarSubEl,
       ),
       h(
         'div',
@@ -871,7 +874,7 @@ async function buildTeamDetail(root, ctx, team) {
         'div',
         { class: 'main' },
         h('b', null, team.name),
-        h('span', null, `${MODE_LABEL[team.mode] || team.mode} · 팀원 ${active.length}명`),
+        cardSubEl,
       ),
       h(
         'div',
@@ -886,7 +889,7 @@ async function buildTeamDetail(root, ctx, team) {
   const body = h('div', { class: 'stack v3-seg-body' });
 
   const zones = {
-    members: memberZone(team, ctx),
+    members: memberZone(team, ctx, setRosterCount),
     lineup: null,
     past: null,
     venues: null,
@@ -961,24 +964,53 @@ async function buildTeamDetail(root, ctx, team) {
   return screen;
 }
 
-/** 팀원 구역 — 티어 필터 + 목록 + 팀 관리. */
-function memberZone(team, ctx) {
+/** 팀원 구역 — 티어 필터 + 일반 팀원·가입 전 팀원을 합친 목록 + 팀 관리. */
+function memberZone(team, ctx, onRosterCount = null) {
   const manager = canManage();
-  const active = state.members.filter((member) => member.status === 'active');
   const zone = h('div', { class: 'stack' });
   let filter = 'ALL';
+  const headCount = h('h3', null, '팀원');
   const chipRow = h('div', { class: 'chip-row' });
   const listHolder = h('div', { class: 'v3-member-list' });
+  const preAction = h('div', { class: 'premem-actions pr-hidden' });
+
+  // 가입 전 팀원(team_pre_members, 0032) — 별도 박스 대신 일반 팀원 목록에 합쳐 보여 준다.
+  const pre = createPreMembersLoader(team, {
+    getMembers: () => state.members,
+    onChange: () => {
+      drawChips();
+      drawList();
+      drawPreAction();
+    },
+  });
+
+  function activeMembers() {
+    return state.members.filter((member) => member.status === 'active');
+  }
+
+  // 계정 미연결 인원 — 활동 계정과 이미 연결된 항목은 그 계정 줄이 목록에 있으므로 뺀다.
+  function preList() {
+    return pendingPreMembers(pre.view.rows, state.members);
+  }
 
   function tierOfMember(member) {
     return tierOf(member.tier)?.value || null;
   }
 
   function drawChips() {
-    const pools = { ALL: active.length, NONE: active.filter((member) => !tierOfMember(member)).length };
+    const active = activeMembers();
+    const preCount = preList().length;
+    const pools = {
+      ALL: active.length + preCount,
+      NONE: active.filter((member) => !tierOfMember(member)).length + preCount,
+    };
     for (const option of TIERS) {
       pools[option.value] = active.filter((member) => tierOfMember(member) === option.value).length;
     }
+    // 총 인원 = 활동 팀원 + 계정 미연결(가입 전) 팀원
+    const total = rosterCount(state.members, pre.view.rows);
+    headCount.textContent = `팀원 ${total}명`;
+    onRosterCount?.(total);
     const entries = [
       ['ALL', '전체'],
       ...TIERS.map((option) => [option.value, option.label]),
@@ -1005,43 +1037,96 @@ function memberZone(team, ctx) {
   }
 
   function drawList() {
-    const rows = state.members.filter((member) => {
+    const memberRows = state.members.filter((member) => {
       if (filter === 'ALL') return true;
       if (member.status !== 'active') return false;
       if (filter === 'NONE') return !tierOfMember(member);
       return tierOfMember(member) === filter;
     });
+    const rows = sortMembersByRole(memberRows).map((member) =>
+      memberRow(member, {
+        teamMode: team.mode,
+        manager,
+        onChanged: async () => {
+          await loadMembers(team.id);
+          drawChips();
+          drawList();
+          drawPreAction();
+        },
+      }),
+    );
+    // 가입 전 팀원은 티어가 없으므로 '전체'와 '미지정'에만 함께 세운다.
+    if (filter === 'ALL' || filter === 'NONE') {
+      for (const row of preList()) {
+        rows.push(preMemberRow(row, { manager, onOpen: (picked) => pre.openSheet(picked) }));
+      }
+    }
     const emptyLabel =
       filter === 'ALL' ? '팀원이 없습니다.' : filter === 'NONE' ? '티어가 미지정인 팀원이 없습니다.' : '이 티어인 팀원이 없습니다.';
     listHolder.replaceChildren(
-      ...(rows.length
-        ? sortMembersByRole(rows).map((member) =>
-            memberRow(member, {
-              teamMode: team.mode,
-              manager,
-              onChanged: async () => {
-                await loadMembers(team.id);
-                drawChips();
-                drawList();
-              },
-            }),
-          )
-        : [h('p', { class: 'muted small pad' }, emptyLabel)]),
+      ...(rows.length ? rows : [h('p', { class: 'muted small pad' }, emptyLabel)]),
+    );
+  }
+
+  // 목록 아래 운영진 전용 [가입 전 팀원 추가] 버튼(또는 0032 미적용·오류 안내).
+  function drawPreAction() {
+    if (!manager) {
+      preAction.classList.add('pr-hidden');
+      preAction.replaceChildren();
+      return;
+    }
+    if (pre.view.unavailable) {
+      preAction.classList.remove('pr-hidden');
+      preAction.replaceChildren(
+        h(
+          'div',
+          { class: 'hint-box' },
+          h('b', null, '가입 전 명단은 서버 준비(0032) 후에 쓸 수 있어요.'),
+          h('br'),
+          '서버에 0032_team_pre_members.sql이 올라가면 이 자리에서 가입 전 팀원을 추가하고 가입한 계정과 연결할 수 있습니다.',
+        ),
+      );
+      return;
+    }
+    if (pre.view.error) {
+      preAction.classList.remove('pr-hidden');
+      preAction.replaceChildren(
+        h('p', { class: 'field-hint premem-error' }, pre.view.error),
+        button('다시 시도', { kind: 'soft', block: true, onClick: () => void pre.load() }),
+      );
+      return;
+    }
+    if (pre.view.loading) {
+      preAction.classList.add('pr-hidden');
+      preAction.replaceChildren();
+      return;
+    }
+    preAction.classList.remove('pr-hidden');
+    preAction.replaceChildren(
+      button('가입 전 팀원 추가', {
+        kind: 'soft',
+        block: true,
+        iconName: 'plus',
+        onClick: () => pre.openSheet(null),
+      }),
     );
   }
 
   drawChips();
   drawList();
+  drawPreAction();
+  void pre.load();
 
   zone.append(
     h(
       'div',
       { class: 'v3-sec' },
-      h('h3', null, `팀원 ${active.length}명`),
+      headCount,
       manager ? h('span', null, '눌러서 직책·포지션·출석') : h('span', null, '눌러서 출석 보기'),
     ),
     chipRow,
     listHolder,
+    preAction,
     h(
       'div',
       { class: 'v3-note' },
@@ -1054,9 +1139,6 @@ function memberZone(team, ctx) {
         '\u00A0에서 확인합니다.',
       ),
     ),
-    // 가입 전 팀원 명단(0032) — 아직 계정이 없는 팀원은 이름·나이로만 둔다.
-    // 같은 팀 팀원은 누구나 보고, 추가·수정·연결은 운영진만 한다.
-    preMembersSection(team, { manager, getMembers: () => state.members }),
     manageSection(team, ctx),
   );
 

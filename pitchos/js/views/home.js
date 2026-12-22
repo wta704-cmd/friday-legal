@@ -739,7 +739,7 @@ export function lineupCard({ match, rows, saved, onSaved, onReveal, showTitle = 
           return h(
             'div',
             { class: `lu-row${row.user_id === meId ? ' is-me' : ''}` },
-            person ? personAvatar(person, { size: 28 }) : crest(nameOf(row.user_id), { size: 28, tone: 'avatar' }),
+            personAvatar(person || { display_name: nameOf(row.user_id) }, { size: 28 }),
             h(
               'span',
               { class: 'lu-name' },
