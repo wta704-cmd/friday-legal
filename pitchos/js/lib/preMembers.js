@@ -1,14 +1,126 @@
-// 가입 전 팀원 명단(team_pre_members, 0032) — 화면이 쓰는 순수 규칙.
+// 가입 전 팀원 명단(team_pre_members, 0032 · 상세정보 0034) — 화면이 쓰는 순수 규칙.
 //
 // 아직 앱에 가입하지 않은 팀원은 계정(user_id)이 없다. 가짜 계정을 만들지 않고
-// 이름 + 출생연도(birth_year)만으로 명단에 둔다. 나이는 저장하지 않는다 —
+// 이름 + 출생연도(birth_year)로 명단에 둔다. 나이는 저장하지 않는다 —
 // 화면에서만 new Date().getFullYear() - birth_year 로 계산한다.
+// 0034부터는 일반 팀원(team_members)처럼 티어(S/A/B/C/rookie)·축구/풋살 상세 포지션·
+// 표시용 직책(주장·코치·서기·선수)·등번호(0~99)를 함께 수정할 수 있다.
 // 이름만으로 가입 계정을 자동 연결하지 않는다: 연결은 운영진이 직접 고른다.
 // DOM·네트워크 없이 여기 있는 함수만 web/tests에서 그대로 불러 검증한다.
+
+import { TIERS, tierOf, primaryPosition } from './positions.js';
 
 export const PRE_MEMBER_NAME_MAX = 24;
 export const PRE_MEMBER_BIRTH_YEAR_MIN = 1940;
 export const PRE_MEMBER_BIRTH_YEAR_MAX = 2020;
+
+// 0034 — 가입 전 팀원이 고를 수 있는 직책. 회장·부회장은 계정과 권한이 붙는
+// 직책이라 여기서는 두지 않는다(가입 후 팀원 화면에서 지정).
+export const PRE_MEMBER_ROLE_CODES = ['captain', 'coach', 'secretary', 'player'];
+export const PRE_MEMBER_JERSEY_MIN = 0;
+export const PRE_MEMBER_JERSEY_MAX = 99;
+
+const SOCCER_POSITION_CODES = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
+const FUTSAL_POSITION_CODES = ['GK', 'FIXO', 'ALA', 'PIVO'];
+
+// 아래 값들은 DB CHECK 제약(0034)과 같은 목록이어야 한다.
+
+/** 티어 문자열 → TIERS의 value(S/A/B/C/rookie) 또는 null(미지정·모르는 값). */
+export function normalizePreMemberTier(value) {
+  const key = String(value ?? '').trim().toLowerCase();
+  if (!key) return null;
+  return TIERS.find((tier) => tier.value.toLowerCase() === key)?.value || null;
+}
+
+/** 직책 → 허용된 4종 중 하나. 비었거나 모르는 값은 선수(player). */
+export function normalizePreMemberRole(value) {
+  const key = String(value ?? '').trim().toLowerCase();
+  return PRE_MEMBER_ROLE_CODES.includes(key) ? key : 'player';
+}
+
+/**
+ * 상세정보 입력 검증 — 티어·직책·축구/풋살 포지션·등번호.
+ * 모두 선택 사항이라 비워 두면 null(직책은 'player')로 저장된다.
+ * @returns {{ ok: true, value: { tier: string|null, role: string, positionSoccer: string|null, positionFutsal: string|null, jerseyNumber: number|null } } | { ok: false, code: string, message: string }}
+ */
+export function validatePreMemberDetails({ tier = null, role = null, soccer = null, futsal = null, jerseyNumber = null } = {}) {
+  const tierText = String(tier ?? '').trim();
+  const cleanTier = normalizePreMemberTier(tierText);
+  if (tierText && !cleanTier) {
+    return { ok: false, code: 'tier', message: '티어는 S·A·B·C·루키 중에서 골라 주세요.' };
+  }
+
+  const roleText = String(role ?? '').trim().toLowerCase();
+  if (roleText && !PRE_MEMBER_ROLE_CODES.includes(roleText)) {
+    return { ok: false, code: 'role', message: '직책은 주장·코치·서기·선수 중에서 골라 주세요.' };
+  }
+  const cleanRole = roleText || 'player';
+
+  const cleanSoccer = String(soccer ?? '').trim().toUpperCase() || null;
+  if (cleanSoccer && !SOCCER_POSITION_CODES.includes(cleanSoccer)) {
+    return { ok: false, code: 'position_soccer', message: '축구 포지션이 올바르지 않습니다.' };
+  }
+  const cleanFutsal = String(futsal ?? '').trim().toUpperCase() || null;
+  if (cleanFutsal && !FUTSAL_POSITION_CODES.includes(cleanFutsal)) {
+    return { ok: false, code: 'position_futsal', message: '풋살 포지션이 올바르지 않습니다.' };
+  }
+
+  const jerseyText = String(jerseyNumber ?? '').trim();
+  let cleanJersey = null;
+  if (jerseyText !== '') {
+    if (
+      !/^\d{1,2}$/.test(jerseyText) ||
+      Number(jerseyText) < PRE_MEMBER_JERSEY_MIN ||
+      Number(jerseyText) > PRE_MEMBER_JERSEY_MAX
+    ) {
+      return {
+        ok: false,
+        code: 'jersey_number',
+        message: `등번호는 ${PRE_MEMBER_JERSEY_MIN}~${PRE_MEMBER_JERSEY_MAX} 사이 숫자로 입력해 주세요. (비워 두면 없음)`,
+      };
+    }
+    cleanJersey = Number(jerseyText);
+  }
+
+  return {
+    ok: true,
+    value: {
+      tier: cleanTier,
+      role: cleanRole,
+      positionSoccer: cleanSoccer,
+      positionFutsal: cleanFutsal,
+      jerseyNumber: cleanJersey,
+    },
+  };
+}
+
+/** 명단 행의 티어 값(S/A/B/C/rookie) 또는 null(미지정). */
+export function preMemberTier(row) {
+  return tierOf(row?.tier)?.value || null;
+}
+
+/** 명단 행의 직책(허용 4종, 비었으면 player). */
+export function preMemberRole(row) {
+  return normalizePreMemberRole(row?.role);
+}
+
+/** 티어 칩 필터 — 'ALL'(전체) / 'NONE'(미지정) / 'S'·'A'·'B'·'C'·'rookie'. */
+export function preMemberMatchesTier(row, filter = 'ALL') {
+  if (filter === 'ALL') return true;
+  const tier = preMemberTier(row);
+  if (filter === 'NONE') return !tier;
+  return tier === filter;
+}
+
+/**
+ * 목록 카드 둘째 줄 — 일반 팀원(memberRow)과 같은 모양: "CB · 41세".
+ * 포지션이 없으면 "포지션 미지정", 나이를 계산할 수 없으면 나이만 뺀다.
+ */
+export function preMemberCardMeta(row, teamMode, now = new Date()) {
+  const primary = primaryPosition(row, teamMode);
+  const age = preMemberAgeText(row?.birth_year, now);
+  return [primary ? primary.code : '포지션 미지정', age].filter(Boolean).join(' · ');
+}
 
 /** 이름 다듬기 — 줄바꿈·연속 공백을 한 칸으로, 앞뒤 공백 제거. */
 export function normalizePreMemberName(value) {

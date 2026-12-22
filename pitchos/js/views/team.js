@@ -28,7 +28,7 @@ import {
   roleChoicesFor,
   canRemoveMember,
   handsOverPresidency,
-  sortMembersByRole,
+  roleRank,
 } from '../lib/roles.js';
 import {
   TIERS,
@@ -46,7 +46,13 @@ import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
 import { duesZone } from './dues.js';
 import { createPreMembersLoader, preMemberRow } from './preMembers.js';
-import { pendingPreMembers, rosterCount } from '../lib/preMembers.js';
+import {
+  pendingPreMembers,
+  rosterCount,
+  preMemberTier,
+  preMemberMatchesTier,
+  normalizePreMemberRole,
+} from '../lib/preMembers.js';
 import { splitMatches } from '../lib/homeFeed.js';
 import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
 import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
@@ -982,6 +988,9 @@ function memberZone(team, ctx, onRosterCount = null) {
       drawList();
       drawPreAction();
     },
+    // 계정을 연결하면 link_pre_member가 미리 넣은 티어·포지션·등번호를 계정에 옮긴다.
+    // 연결한 팀원 줄에도 그 값이 바로 보이도록 팀원 목록을 다시 읽는다.
+    reloadMembers: () => loadMembers(team.id),
   });
 
   function activeMembers() {
@@ -999,13 +1008,18 @@ function memberZone(team, ctx, onRosterCount = null) {
 
   function drawChips() {
     const active = activeMembers();
-    const preCount = preList().length;
+    const preRows = preList();
+    // 티어 칩 인원 — 일반 팀원과 가입 전 팀원(0034 상세정보)을 함께 센다.
     const pools = {
-      ALL: active.length + preCount,
-      NONE: active.filter((member) => !tierOfMember(member)).length + preCount,
+      ALL: active.length + preRows.length,
+      NONE:
+        active.filter((member) => !tierOfMember(member)).length +
+        preRows.filter((row) => !preMemberTier(row)).length,
     };
     for (const option of TIERS) {
-      pools[option.value] = active.filter((member) => tierOfMember(member) === option.value).length;
+      pools[option.value] =
+        active.filter((member) => tierOfMember(member) === option.value).length +
+        preRows.filter((row) => preMemberTier(row) === option.value).length;
     }
     // 총 인원 = 활동 팀원 + 계정 미연결(가입 전) 팀원
     const total = rosterCount(state.members, pre.view.rows);
@@ -1043,24 +1057,42 @@ function memberZone(team, ctx, onRosterCount = null) {
       if (filter === 'NONE') return !tierOfMember(member);
       return tierOfMember(member) === filter;
     });
-    const rows = sortMembersByRole(memberRows).map((member) =>
-      memberRow(member, {
-        teamMode: team.mode,
-        manager,
-        onChanged: async () => {
-          await loadMembers(team.id);
-          drawChips();
-          drawList();
-          drawPreAction();
-        },
-      }),
+    // 가입 전 팀원도 같은 티어 칩 필터를 그대로 탄다(미지정은 'NONE'에만).
+    const preRows = preList().filter((row) => preMemberMatchesTier(row, filter));
+    // 일반 팀원과 가입 전 팀원을 직책 순(회장→선수) → 이름 순으로 한 목록에 합친다.
+    const entries = [
+      ...memberRows.map((member) => ({
+        role: normalizeRole(member.role),
+        name: String(member.display_name || ''),
+        birthYear: Number(member.birth_year) || 0,
+        node: memberRow(member, {
+          teamMode: team.mode,
+          manager,
+          onChanged: async () => {
+            await loadMembers(team.id);
+            drawChips();
+            drawList();
+            drawPreAction();
+          },
+        }),
+      })),
+      ...preRows.map((row) => ({
+        role: normalizePreMemberRole(row.role),
+        name: String(row.name || ''),
+        birthYear: Number(row.birth_year) || 0,
+        node: preMemberRow(row, {
+          manager,
+          teamMode: team.mode,
+          onOpen: (picked) => pre.openSheet(picked),
+        }),
+      })),
+    ].sort(
+      (a, b) =>
+        roleRank(a.role) - roleRank(b.role) ||
+        a.name.localeCompare(b.name, 'ko') ||
+        a.birthYear - b.birthYear,
     );
-    // 가입 전 팀원은 티어가 없으므로 '전체'와 '미지정'에만 함께 세운다.
-    if (filter === 'ALL' || filter === 'NONE') {
-      for (const row of preList()) {
-        rows.push(preMemberRow(row, { manager, onOpen: (picked) => pre.openSheet(picked) }));
-      }
-    }
+    const rows = entries.map((entry) => entry.node);
     const emptyLabel =
       filter === 'ALL' ? '팀원이 없습니다.' : filter === 'NONE' ? '티어가 미지정인 팀원이 없습니다.' : '이 티어인 팀원이 없습니다.';
     listHolder.replaceChildren(

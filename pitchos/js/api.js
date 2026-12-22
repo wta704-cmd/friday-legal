@@ -1255,23 +1255,65 @@ export const matchPraises = {
 };
 
 // ---------------------------------------------------------------------------
-// 가입 전 팀원 명단 (0032 team_pre_members)
+// 가입 전 팀원 명단 (0032 team_pre_members · 상세정보 0034)
 // ---------------------------------------------------------------------------
 // 아직 앱에 가입하지 않은 팀원은 계정(user_id)이 없다. 가짜 계정을 만들지 않고
-// 이름 + 출생연도(birth_year)만으로 명단에 둔다. 보기는 같은 팀 팀원 전체,
+// 이름 + 출생연도(birth_year)로 명단에 둔다. 보기는 같은 팀 팀원 전체,
 // 추가·수정·삭제는 운영진만(RLS), 연결은 운영진이 고른 계정으로만 수동 연결(RPC).
+// 0034부터는 직책·티어·포지션·등번호(position_soccer·position_futsal·position·tier·role·jersey_number)도
+// 함께 읽고 쓴다.
 //
 // 0032가 아직 운영 서버에 없으면 PGRST205(테이블 없음) / PGRST202(함수 없음)가
 // 돌아온다. 화면은 그 오류를 `pre_members_unavailable`로 바꿔 "서버 준비(0032)
 // 후" 안내만 그리고 나머지 팀 화면은 그대로 쓴다.
+// 0034 컬럼만 아직 없으면(PGRST204) 0032 컬럼만으로 다시 읽고, 화면은 상세 입력칸을
+// "서버 준비(0034) 후" 안내로 바꾼다(한 번 받은 사실은 30분 기억한다).
 
-const PRE_MEMBER_COLUMNS = 'id,team_id,name,birth_year,linked_user_id,created_at,updated_at';
+const PRE_MEMBER_COLUMNS_BASE = 'id,team_id,name,birth_year,linked_user_id,created_at,updated_at';
+const PRE_MEMBER_COLUMNS_DETAILS = 'role,tier,position,position_soccer,position_futsal,jersey_number';
+const PRE_MEMBER_COLUMNS = `${PRE_MEMBER_COLUMNS_BASE},${PRE_MEMBER_COLUMNS_DETAILS}`;
+const PRE_MEMBER_DETAIL_SCHEMA_KEY = 'jokbal.schema.preMemberDetails';
+const PRE_MEMBER_DETAIL_TTL = 30 * 60_000;
 let preMemberSchemaMissing = false;
+let preMemberDetailsColumns = true;
+
+function preMemberDetailsRecentlyMissing() {
+  try {
+    const at = Number(globalThis.localStorage?.getItem(PRE_MEMBER_DETAIL_SCHEMA_KEY));
+    return Number.isFinite(at) && at > 0 && Date.now() - at < PRE_MEMBER_DETAIL_TTL;
+  } catch {
+    return false;
+  }
+}
+
+function notePreMemberDetailsMissing() {
+  try {
+    globalThis.localStorage?.setItem(PRE_MEMBER_DETAIL_SCHEMA_KEY, String(Date.now()));
+  } catch {
+    /* 저장 실패는 무시 */
+  }
+}
+
+function clearPreMemberDetailsFlag() {
+  try {
+    globalThis.localStorage?.removeItem(PRE_MEMBER_DETAIL_SCHEMA_KEY);
+  } catch {
+    /* 위와 같음 */
+  }
+}
 
 function preMembersUnavailable(error) {
   return new ApiError('가입 전 명단은 서버 준비(0032) 후에 쓸 수 있습니다.', {
     status: 409,
     code: 'pre_members_unavailable',
+    body: error?.body || null,
+  });
+}
+
+function preMemberDetailsUnavailable(error) {
+  return new ApiError('티어·포지션·직책·등번호는 서버 준비(0034) 후에 저장할 수 있습니다.', {
+    status: 409,
+    code: 'pre_member_details_unavailable',
     body: error?.body || null,
   });
 }
@@ -1299,41 +1341,101 @@ function mapPreMemberError(error, fnName = null) {
   throw error;
 }
 
+/** 상세정보 컬럼을 쓸 수 있는가 — 화면의 상세 입력칸 노출을 정한다. */
+function preMemberDetailsAvailable() {
+  return preMemberDetailsColumns && !preMemberDetailsRecentlyMissing();
+}
+
+/** 0034 필드를 포함한 추가·수정 본문. withDetails=false면 0032의 이름·출생연도만 보낸다. */
+function preMemberWriteBody(
+  { name, birthYear, tier = null, role = 'player', positionSoccer = null, positionFutsal = null, jerseyNumber = null },
+  { withDetails = true } = {},
+) {
+  const body = { name, birth_year: Number(birthYear) };
+  if (withDetails) {
+    body.role = role || 'player';
+    body.tier = tier || null;
+    body.position_soccer = positionSoccer || null;
+    body.position_futsal = positionFutsal || null;
+    body.jersey_number = jerseyNumber === null || jerseyNumber === undefined || jerseyNumber === '' ? null : Number(jerseyNumber);
+  }
+  return body;
+}
+
 export const teamPreMembers = {
+  /** 0034 상세 컬럼을 지금 쓸 수 있는지(서버에 0034가 없으면 false). */
+  supportsDetails() {
+    return preMemberDetailsAvailable();
+  },
+
   /** 가입 전 명단 — RLS가 같은 팀 팀원에게만 내려준다. */
   list(teamId) {
     if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
-    return request(
-      `/team_pre_members${qs({
-        team_id: `eq.${teamId}`,
-        select: PRE_MEMBER_COLUMNS,
-        order: 'name.asc,birth_year.asc',
-      })}`,
-    ).catch((error) => mapPreMemberError(error));
+    const load = (select) =>
+      request(
+        `/team_pre_members${qs({
+          team_id: `eq.${teamId}`,
+          select,
+          order: 'name.asc,birth_year.asc',
+        })}`,
+      ).catch((error) => mapPreMemberError(error));
+    if (!preMemberDetailsAvailable()) return load(PRE_MEMBER_COLUMNS_BASE);
+    return load(PRE_MEMBER_COLUMNS)
+      .then((rows) => {
+        preMemberDetailsColumns = true;
+        clearPreMemberDetailsFlag();
+        return rows;
+      })
+      .catch((error) => {
+        if (isMissingColumn(error)) {
+          preMemberDetailsColumns = false;
+          notePreMemberDetailsMissing();
+          return load(PRE_MEMBER_COLUMNS_BASE);
+        }
+        throw error;
+      });
   },
 
-  /** 운영진만 — 한 명 추가(이름 + 출생연도). */
-  add(teamId, { name, birthYear }) {
+  /** 운영진만 — 한 명 추가(이름·출생연도 + 0034 상세정보). */
+  add(teamId, details) {
     if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
-    return request(`/team_pre_members${qs({ select: PRE_MEMBER_COLUMNS })}`, {
+    const withDetails = preMemberDetailsAvailable();
+    const select = withDetails ? PRE_MEMBER_COLUMNS : PRE_MEMBER_COLUMNS_BASE;
+    return request(`/team_pre_members${qs({ select })}`, {
       method: 'POST',
-      body: { team_id: teamId, name, birth_year: Number(birthYear) },
+      body: { team_id: teamId, ...preMemberWriteBody(details, { withDetails }) },
       prefer: 'return=representation',
     })
       .then((rows) => (Array.isArray(rows) ? rows[0] || null : rows || null))
-      .catch((error) => mapPreMemberError(error));
+      .catch((error) => {
+        if (withDetails && isMissingColumn(error)) {
+          preMemberDetailsColumns = false;
+          notePreMemberDetailsMissing();
+          throw preMemberDetailsUnavailable(error);
+        }
+        mapPreMemberError(error);
+      });
   },
 
-  /** 운영진만 — 이름·출생연도 수정. */
-  update(id, { name, birthYear }) {
+  /** 운영진만 — 이름·출생연도(+ 0034 상세정보) 수정. */
+  update(id, details) {
     if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
-    return request(`/team_pre_members${qs({ id: `eq.${id}`, select: PRE_MEMBER_COLUMNS })}`, {
+    const withDetails = preMemberDetailsAvailable();
+    const select = withDetails ? PRE_MEMBER_COLUMNS : PRE_MEMBER_COLUMNS_BASE;
+    return request(`/team_pre_members${qs({ id: `eq.${id}`, select })}`, {
       method: 'PATCH',
-      body: { name, birth_year: Number(birthYear) },
+      body: preMemberWriteBody(details, { withDetails }),
       prefer: 'return=representation',
     })
       .then((rows) => (Array.isArray(rows) ? rows[0] || null : rows || null))
-      .catch((error) => mapPreMemberError(error));
+      .catch((error) => {
+        if (withDetails && isMissingColumn(error)) {
+          preMemberDetailsColumns = false;
+          notePreMemberDetailsMissing();
+          throw preMemberDetailsUnavailable(error);
+        }
+        mapPreMemberError(error);
+      });
   },
 
   /** 운영진만 — 명단에서 삭제. */

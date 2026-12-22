@@ -1,4 +1,4 @@
-/* JOKBAL.L — 기본 배경: 축구 필드(전술 피치)
+/* JOKBAL.L — 기본 배경: 축구 필드(전술 피치) + 전경 분리 레이어
  *
  * 앱의 모든 화면 뒤에 깔리는 기본 바탕을 단색 대신 "전술판 피치"로 바꾼다.
  *   · 잔디: 아주 옅은 잔디 결(세로 잔디 줄무늬) + 위에서 떨어지는 은은한 조명
@@ -7,14 +7,21 @@
  *
  * 불변 규칙
  *   1. 외부 이미지 없이 CSS 그라디언트 + 인라인 SVG 데이터 URI만 쓴다.
- *   2. 라인·잔디 대비는 아주 낮게(라인 stroke-opacity ~0.15, 줄무늬 ~0.03~0.42) 둔다.
- *      카드(var(--card))는 불투명 그대로라 목록·본문 가독성은 그대로다.
+ *   2. 라인·잔디 대비는 배경으로만 읽히게 낮춘다(라인 stroke-opacity 라이트 0.11 /
+ *      다크 0.10, 줄무늬 라이트 0.38 / 다크 0.032). 피치 위에 얹히는 글자는
+ *      전경 분리 레이어가 불투명 면 위에 올린다.
  *   3. 바탕 위에 바로 놓이는 보조 글자(--ink-4)도 4.5:1 이상을 지키도록
  *      두 테마의 --ink-4를 한 단계씩 조정한다(라이트 5.3:1 / 다크 5.1:1 이상).
  *
  * 레이어는 body 바로 아래 `.pitch-bg`(position: fixed)가 화면에 고정으로 깔리고,
  * 콘텐츠(.app-frame → #app)는 그 위를 스크롤한다. `.app-frame`은 투명으로 둔다.
  * index.html → v9.css 다음 순서로 로드한다. 캐시는 sw.js CACHE 버전으로 올린다.
+ *
+ * 전경 분리 레이어(아래 절반): 피치 위에 놓이는 앱바·탭바·세그먼트·칩·카드·목록·
+ * 빈 상태 박스·섹션 제목이 모두 "불투명 면 + 1px 보더 + 은은한 그림자"를 갖도록
+ * --sep-* 토큰으로 덮어쓴다. 반투명/유리(backdrop-filter) 면은 남기지 않는다.
+ * 선택자는 html[data-theme]을 앞에 붙여 테마별 기존 규칙(html[data-theme='dark'] …)
+ * 과 같은 특이도로 이 파일이 마지막에 이기게 한다.
  */
 
 /* ------------------------------------------------------------------ tokens */
@@ -27,14 +34,40 @@ html[data-theme='light'] {
   /* 잔디 결 — 세로 24px 줄무늬 */
   --pitch-stripes: repeating-linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.44) 0 24px,
+    rgba(255, 255, 255, 0.38) 0 24px,
     rgba(255, 255, 255, 0) 24px 48px
   );
-  /* 전술 피치 라인(390×844 기준, vector-effect로 굵기 고정) */
-  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%23166534'%20stroke-opacity='0.16'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%23166534'%20fill-opacity='0.22'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
+  /* 전술 피치 라인(390×844 기준, vector-effect로 굵기 고정) — 배경으로만 읽히게 차분히 */
+  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%23166534'%20stroke-opacity='0.11'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%23166534'%20fill-opacity='0.16'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
 
   /* 바탕 위 보조 글자도 4.5:1 이상 (기존 #68717e → 한 단계 진하게) */
   --ink-4: #5e6774;
+
+  /* 전경 분리 토큰 — 피치(#edf3ee) 위에 뜨는 불투명 면과 경계 */
+  --sep-card: #ffffff;
+  --sep-line: #cfd9e3;
+  --sep-line-soft: #e1e8ef;
+  --sep-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 12px -4px rgba(15, 23, 42, 0.12);
+  --sep-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.07);
+  --sep-tint: #e8f8ef;
+  --sep-tint-line: #b9e2cc;
+  --sep-note: #e8f8ef;
+  --sep-note-line: #b9e2cc;
+  --sep-ad-1: #e8f8ef;
+  --sep-ad-2: #ffffff;
+  --sep-cur-1: #e8f8ef;
+  --sep-cur-2: #ffffff;
+  --sep-appbar-bg: #f7f9fb;
+  --sep-tabbar-bg: #ffffff;
+  --sep-bar-line: #cbd6e1;
+  --sep-bar-shadow: 0 2px 10px rgba(15, 23, 42, 0.09);
+  --sep-tab-shadow: 0 -2px 10px rgba(15, 23, 42, 0.09);
+  --sep-track: #e3e9f0;
+  --sep-track-line: #c1cdda;
+  --sep-track-shadow: inset 0 1px 2px rgba(15, 23, 42, 0.07);
+  --sep-on: #ffffff;
+  --sep-on-line: #b5c3d2;
+  --sep-on-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
 }
 
 html[data-theme='dark'] {
@@ -48,11 +81,37 @@ html[data-theme='dark'] {
     rgba(160, 235, 190, 0.032) 0 24px,
     rgba(160, 235, 190, 0) 24px 48px
   );
-  /* 전술 피치 라인(빛이 살짝 도는 민트 화이트) */
-  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%238fe3b0'%20stroke-opacity='0.15'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%238fe3b0'%20fill-opacity='0.22'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
+  /* 전술 피치 라인(빛이 살짝 도는 민트 화이트) — 배경으로만 읽히게 차분히 */
+  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%238fe3b0'%20stroke-opacity='0.10'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%238fe3b0'%20fill-opacity='0.16'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
 
   /* 바탕 위 보조 글자도 4.5:1 이상 (기존 #6b7280 → 한 단계 밝게) */
   --ink-4: #8791a0;
+
+  /* 전경 분리 토큰 — 피치(#0a1713) 위에 뜨는 불투명 면과 경계 */
+  --sep-card: #151b24;
+  --sep-line: #2f3d50;
+  --sep-line-soft: #232f3d;
+  --sep-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 6px 16px -6px rgba(0, 0, 0, 0.55);
+  --sep-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --sep-tint: #14271d;
+  --sep-tint-line: #2c5a41;
+  --sep-note: #12261b;
+  --sep-note-line: #2a5340;
+  --sep-ad-1: #15301f;
+  --sep-ad-2: #151b24;
+  --sep-cur-1: #15301f;
+  --sep-cur-2: #151b24;
+  --sep-appbar-bg: #0e141c;
+  --sep-tabbar-bg: #131a23;
+  --sep-bar-line: #2c3a4c;
+  --sep-bar-shadow: 0 2px 14px rgba(0, 0, 0, 0.55);
+  --sep-tab-shadow: 0 -2px 14px rgba(0, 0, 0, 0.55);
+  --sep-track: #1a2330;
+  --sep-track-line: #35465a;
+  --sep-track-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.4);
+  --sep-on: #33465c;
+  --sep-on-line: #4b617c;
+  --sep-on-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 /* ------------------------------------------------------------------ layer */
@@ -79,8 +138,6 @@ html[data-theme='dark'] .app-frame {
   background: transparent;
 }
 
-/* 카드·시트·탭바는 자기 불투명 면을 그대로 쓴다(가독성 유지). */
-
 /* 프레임 바깥(넓은 화면·당겨서 넘길 때)은 잔디 바탕과 같은 톤. */
 html[data-theme='light'] body {
   background: #e6efe8;
@@ -96,4 +153,159 @@ html[data-theme='dark'] .app.auth-screen,
 html[data-theme='light'] .boot,
 html[data-theme='dark'] .boot {
   background: transparent;
+}
+
+/* ================================================================== separation
+ * 전경 분리 레이어 — 피치 배경과 콘텐츠(앱바·탭바·탭·카드·목록·안내 바·제목)를
+ * 확실히 나눈다. 모두 불투명 단색 + 1px 보더 + 은은한 그림자, 유리 효과 없음.
+ * ================================================================== */
+
+/* ---------------------------------------------------------- 1) 앱바 · 탭바 */
+
+html[data-theme] .appbar {
+  background: var(--sep-appbar-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 1px solid var(--sep-bar-line);
+  box-shadow: var(--sep-bar-shadow);
+}
+
+html[data-theme] .tabbar {
+  background: var(--sep-tabbar-bg);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-top: 1px solid var(--sep-bar-line);
+  box-shadow: var(--sep-tab-shadow);
+}
+
+/* 헤더 아이콘 버튼도 불투명 면 + 보더로 — 유리 질감 제거 */
+html[data-theme] .appbar .icon-btn {
+  background: var(--sep-card);
+  border: 1px solid var(--sep-line);
+  box-shadow: var(--sep-shadow-sm);
+}
+
+/* ---------------------------------------------------------- 2) 세그먼트 탭 · 필터 칩 */
+
+html[data-theme] .v3-seg,
+html[data-theme] .v9-seg {
+  background: var(--sep-track);
+  border: 1px solid var(--sep-track-line);
+  box-shadow: var(--sep-track-shadow);
+}
+
+html[data-theme] .v3-seg button:not(.is-active),
+html[data-theme] .v9-seg-btn:not(.is-active) {
+  color: var(--ink-2);
+}
+
+html[data-theme] .v3-seg button.is-active,
+html[data-theme] .v9-seg-btn.is-active {
+  background: var(--sep-on);
+  color: var(--ink-hi);
+  box-shadow: inset 0 0 0 1px var(--sep-on-line), var(--sep-on-shadow);
+}
+
+html[data-theme] .chip:not(.is-active) {
+  background: var(--sep-card);
+  border: 1px solid var(--sep-line);
+  box-shadow: var(--sep-shadow-sm);
+  color: var(--ink-2);
+}
+
+html[data-theme] .chip.is-active {
+  box-shadow: var(--sep-shadow-sm);
+}
+
+/* ---------------------------------------------------------- 3) 카드 · 목록 · 빈 상태 */
+
+html[data-theme] .card,
+html[data-theme] .card-tight,
+html[data-theme] .list,
+html[data-theme] .empty,
+html[data-theme] .kpi,
+html[data-theme] .board-card,
+html[data-theme] .rc-card,
+html[data-theme] .v3-dock,
+html[data-theme] .v3-lmg,
+html[data-theme] .v3-member-list,
+html[data-theme] .v12-results,
+html[data-theme] .v12-board,
+html[data-theme] .v12-item,
+html[data-theme] .v12-teamlist,
+html[data-theme] .v12-teamcard,
+html[data-theme] .v12-teambar-share {
+  background: var(--sep-card);
+  border: 1px solid var(--sep-line);
+  box-shadow: var(--sep-shadow);
+}
+
+/* 점선 안내 바 — 투명 대신 불투명 면 위에 점선 보더 */
+html[data-theme] .v12-moved,
+html[data-theme] .v12-other {
+  background: var(--sep-card);
+  border: 1px dashed var(--sep-line);
+  box-shadow: var(--sep-shadow-sm);
+}
+
+/* 브랜드 틴트가 들어간 면도 100% 불투명으로 (다크의 rgba 브랜드 틴트가 피치에 비치지 않게) */
+html[data-theme] .v12-ad-inner {
+  background: linear-gradient(112deg, var(--sep-ad-1) 0%, var(--sep-ad-2) 62%);
+  border: 1px solid var(--sep-tint-line);
+  box-shadow: var(--sep-shadow);
+}
+
+html[data-theme] .v3-invite {
+  background: var(--sep-tint);
+  border: 1px solid var(--sep-tint-line);
+  box-shadow: var(--sep-shadow);
+}
+
+html[data-theme] .v12-teambar-add {
+  background: var(--sep-tint);
+  border: 1px solid var(--sep-tint-line);
+  box-shadow: var(--sep-shadow-sm);
+}
+
+html[data-theme] .v3-note {
+  background: var(--sep-note);
+  border: 1px solid var(--sep-note-line);
+}
+
+/* 소프트 버튼의 브랜드 틴트도 불투명으로(다크의 rgba 틴트가 피치에 비치지 않게) */
+html[data-theme] .btn-soft {
+  background: var(--sep-tint);
+  border-color: var(--sep-tint-line);
+}
+
+html[data-theme] .v12-teamrow.is-current {
+  background: linear-gradient(100deg, var(--sep-cur-1) 0%, var(--sep-cur-2) 58%);
+}
+
+/* 카드 안 행 구분선을 한 단계 또렷하게 */
+html[data-theme] .v3-member + .v3-member {
+  border-top-color: var(--sep-line-soft);
+}
+
+/* ---------------------------------------------------------- 4) 섹션 제목 */
+
+/* `다가오는 경기`, `다른 팀 매치 결과`, `내 팀`, `계정 · 기록` 같은 제목은
+ * 피치 라인 위에 맨글자로 얹지 않고, 불투명 제목 바 위에 올린다. */
+html[data-theme] .content .section-head,
+html[data-theme] .content .v3-sec,
+html[data-theme] .content .v9-list-head {
+  align-items: center;
+  padding: 8px 12px;
+  margin-left: -2px;
+  margin-right: -2px;
+  border: 1px solid var(--sep-line);
+  border-radius: 12px;
+  background: var(--sep-card);
+  box-shadow: var(--sep-shadow-sm);
+}
+
+/* `.v12-sec`(팀 탭 '내 팀' 등)는 제목과 목록 사이에 간격이 없어 제목 바가 카드에
+ * 붙어 보인다. 제목 바 아래에만 숨 쉴 틈을 준다(홈의 .section 은 자체 gap 사용). */
+html[data-theme] .content .v12-sec > .v3-sec {
+  margin-bottom: 8px;
 }
