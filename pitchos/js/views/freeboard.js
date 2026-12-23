@@ -65,8 +65,10 @@ export function openFreeCompose({ onDone } = {}) {
         sheet?.close();
         await onDone?.();
       } catch (error) {
-        const message = error?.code === '23514' || isSchemaMissing(error)
-          ? '자유 게시판은 서버 준비(0021 마이그레이션) 후 열립니다.'
+        const missing = error?.code === '23514' || isSchemaMissing(error);
+        if (missing) console.warn('[jokbal] freeboard create 실패(0021 이전 서버)', error?.code || '', error?.message || '');
+        const message = missing
+          ? '지금은 글을 올릴 수 없어요. 잠시 후 다시 시도해 주세요.'
           : error.message;
         toast(message, { kind: 'error', ms: 4600 });
       } finally {
@@ -95,7 +97,7 @@ export function openFreeDetail(post, { onChanged } = {}) {
 
   function commentNodes() {
     if (commentsMissing) {
-      return [h('p', { class: 'v9-hint' }, '댓글은 서버 준비(0021) 후에 쓸 수 있어요.')];
+      return [h('p', { class: 'v9-hint' }, '댓글은 지금 불러올 수 없어요. 잠시 후 다시 시도해 주세요.')];
     }
     if (!comments.length) return [h('p', { class: 'v9-hint' }, '첫 댓글을 남겨 보세요.')];
     return comments.map((row) =>
@@ -146,7 +148,8 @@ export function openFreeDetail(post, { onChanged } = {}) {
       input.value = '';
       await loadComments();
     } catch (error) {
-      toast(isSchemaMissing(error) ? '댓글은 서버 준비(0021) 후에 쓸 수 있어요.' : error.message, { kind: 'error', ms: 4200 });
+      if (isSchemaMissing(error)) console.warn('[jokbal] comment add 실패(0021 이전 서버)', error?.code || '', error?.message || '');
+      toast(isSchemaMissing(error) ? '지금은 댓글을 남길 수 없어요. 잠시 후 다시 시도해 주세요.' : error.message, { kind: 'error', ms: 4200 });
     } finally {
       send.disabled = false;
     }

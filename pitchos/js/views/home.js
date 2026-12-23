@@ -425,9 +425,6 @@ function heroCard(
       photo
         ? h('img', { src: photo, alt: `${venueName} 구장 사진`, loading: 'lazy' })
         : courtVisual({ mode: venue?.mode || team.mode, is_indoor: match.is_indoor ?? venue?.is_indoor }),
-      photo
-        ? null
-        : h('span', { class: 'hero-imgbadge' }, '기본 이미지'),
     ),
     h('div', { class: 'hero-shade' }),
     h(
@@ -1886,19 +1883,19 @@ function openPitchForm(ctx) {
     const summary = calibrationSummary(row, { formatDate: fmt.formatMonthDay });
     sharedNote.hidden = false;
     sharedNote.textContent = applied
-      ? `이 구장은 이미 4점이 등록돼 있어 불러왔습니다${summary ? ` (${summary})` : ''}. 그대로 저장하면 우리 팀 구장으로도 남습니다.`
-      : `이 구장에는 이미 등록된 4점이 있습니다${summary ? ` (${summary})` : ''}. 네 꼭짓점 칸을 비우면 그 값을 불러옵니다.`;
+      ? `이 구장은 이미 구장 크기가 등록돼 있어 불러왔습니다${summary ? ` (${summary})` : ''}. 그대로 저장하면 우리 팀 구장으로도 남습니다.`
+      : `이 구장에는 이미 등록된 구장 크기가 있습니다${summary ? ` (${summary})` : ''}. 네 꼭짓점 칸을 비우면 그 값을 불러옵니다.`;
   }
 
   const sheet = openSheet({
-    title: '구장 4점 등록',
+    title: '구장 크기 등록',
     subtitle: '골대 뒤 왼쪽부터 시계 방향으로 네 꼭짓점을 찍습니다.',
     sheetClass: 'ux-pitch-sheet',
     render: (body) => {
       // 좌표 8칸(위도·경도)은 보통 [현재 위치]로 채우므로 접기 안에 둔다.
       const coordsAcc = uxAccordion({
         label: '좌표 직접 입력',
-        summary: '4점 · 위도·경도 8칸',
+        summary: '구장 크기 · 위도·경도 8칸',
         content: h(
           'div',
           { class: 'ux-adv-pad' },

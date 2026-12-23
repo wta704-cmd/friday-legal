@@ -2,7 +2,7 @@
 
 import { h, crest, icon, openSheet, emptyState, wordmark, skeletonScreen } from '../ui.js';
 import { state, currentTeam, selectTeam } from '../store.js';
-import { MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
+import { MODE_LABEL } from '../lib/format.js';
 import { openCreateTeam, openJoinTeam } from './teamForms.js';
 
 /**
@@ -99,7 +99,7 @@ export function openTeamSwitcher(onChange) {
                   h(
                     'span',
                     { class: 'team-option-sub' },
-                    `${MODE_LABEL[team.mode] || team.mode} · ${PLAN_LABEL[team.plan] || team.plan || '무료'} 플랜`,
+                    `${MODE_LABEL[team.mode] || team.mode}`,
                   ),
                 ),
                 team.id === state.teamId ? icon('check', { size: 18 }) : null,

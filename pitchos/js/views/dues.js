@@ -239,9 +239,9 @@ export function duesZone(team, ctx = {}) {
         h(
           'div',
           { class: 'hint-box' },
-          h('b', null, '회비 기능은 서버 준비(0027) 후에 쓸 수 있어요.'),
+          h('b', null, '회비 기능을 준비하고 있어요.'),
           h('br'),
-          '서버에 0027_team_dues.sql이 올라가면 이 탭에서 통장 잔액·납부 현황을 볼 수 있습니다.',
+          '잠시 후 다시 확인해 주시면 통장 잔액·납부 현황을 볼 수 있어요.',
         ),
         manager
           ? h(

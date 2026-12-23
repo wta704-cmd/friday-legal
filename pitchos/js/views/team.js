@@ -16,7 +16,7 @@ import {
   myMember,
 } from '../store.js';
 import * as fmt from '../lib/format.js';
-import { MODE_LABEL, PLAN_LABEL } from '../lib/format.js';
+import { MODE_LABEL } from '../lib/format.js';
 import { ageFromBirthYear, monthlyAttendance } from '../lib/attendance.js';
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
 import {
@@ -714,7 +714,6 @@ function teamListRow(team, ctx) {
         { class: 'sub' },
         [
           MODE_LABEL[team.mode] || team.mode,
-          PLAN_LABEL[team.plan] || team.plan || '무료',
           members != null ? `팀원 ${members}명` : null,
           team.invite_code ? `초대 ${team.invite_code}` : null,
         ]
@@ -861,8 +860,8 @@ async function buildTeamDetail(root, ctx, team) {
 
   const active = state.members.filter((member) => member.status === 'active');
   // 팀원 수는 '팀원' 탭에서 가입 전 팀원(team_pre_members)까지 합쳐 다시 계산한다.
-  const subText = (total) =>
-    [MODE_LABEL[team.mode] || team.mode, `${PLAN_LABEL[team.plan] || team.plan || '무료'} 플랜`, `팀원 ${total}명`].join(' · ');
+  // Phase 0: 일반 화면의 앱바에는 요금 플랜을 적지 않는다 — 종목과 팀원 수만.
+  const subText = (total) => [MODE_LABEL[team.mode] || team.mode, `팀원 ${total}명`].join(' · ');
   const cardText = (total) => `${MODE_LABEL[team.mode] || team.mode} · 팀원 ${total}명`;
   const appbarSubEl = h('p', { class: 'appbar-sub' }, subText(active.length));
   const cardSubEl = h('span', null, cardText(active.length));
@@ -1149,9 +1148,9 @@ function memberZone(team, ctx, onRosterCount = null) {
         h(
           'div',
           { class: 'hint-box' },
-          h('b', null, '가입 전 명단은 서버 준비(0032) 후에 쓸 수 있어요.'),
+          h('b', null, '가입 전 명단 기능을 준비하고 있어요.'),
           h('br'),
-          '서버에 0032_team_pre_members.sql이 올라가면 이 자리에서 가입 전 팀원을 추가하고 가입한 계정과 연결할 수 있습니다.',
+          '잠시 후 다시 확인해 주세요.'
         ),
       );
       return;

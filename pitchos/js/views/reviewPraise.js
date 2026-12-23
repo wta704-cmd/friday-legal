@@ -301,7 +301,7 @@ export function matchReviewCard(match) {
       setChildren(
         root,
         head,
-        h('p', { class: 'rv-notice' }, '경기 리뷰는 서버 준비(0031) 후에 쓸 수 있어요.'),
+        h('p', { class: 'rv-notice' }, '경기 리뷰는 지금은 쓸 수 없어요. 잠시 후 다시 시도해 주세요.'),
       );
       return;
     }
@@ -511,7 +511,7 @@ export function matchPraiseCard(match) {
       return;
     }
     if (view.unavailable) {
-      setChildren(root, head, h('p', { class: 'rv-notice' }, '칭찬 카드는 서버 준비(0031) 후에 쓸 수 있어요.'));
+      setChildren(root, head, h('p', { class: 'rv-notice' }, '칭찬 카드는 지금은 쓸 수 없어요. 잠시 후 다시 시도해 주세요.'));
       return;
     }
     if (view.error) {

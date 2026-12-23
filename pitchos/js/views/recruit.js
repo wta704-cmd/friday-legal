@@ -41,8 +41,6 @@ if (typeof window !== 'undefined') {
   });
 }
 
-const SETUP_COMMAND = 'supabase db push';
-
 /** 0021이 아직 없는 서버인가(PGRST205 · 테이블 없음). */
 export function isRecruitSchemaMissing(error) {
   return /PGRST205|recruit_feed|recruit_posts|relation .* does not exist|could not find the table/i.test(
@@ -275,8 +273,9 @@ export function openRecruitDetail(post, { onChanged } = {}) {
       await refreshSheet();
       await onChanged?.();
     } catch (error) {
+      if (isRecruitSchemaMissing(error)) console.warn('[jokbal] recruit apply 실패(0021 이전 서버)', error?.code || '', error?.message || '');
       toast(
-        isRecruitSchemaMissing(error) ? '신청은 서버 준비(0021) 후에 쓸 수 있어요.' : error.message,
+        isRecruitSchemaMissing(error) ? '지금은 신청할 수 없어요. 잠시 후 다시 시도해 주세요.' : error.message,
         { kind: 'error', ms: 4200 },
       );
     } finally {
@@ -596,9 +595,10 @@ export function openRecruitCompose({ onDone } = {}) {
         sheet?.close();
         await onDone?.();
       } catch (error) {
+        if (isRecruitSchemaMissing(error)) console.warn('[jokbal] recruit create 실패(0021 이전 서버)', error?.code || '', error?.message || '');
         toast(
           isRecruitSchemaMissing(error)
-            ? '모집 글은 서버 준비(0021 마이그레이션) 후 등록할 수 있어요.'
+            ? '지금은 모집 글을 등록할 수 없어요. 잠시 후 다시 시도해 주세요.'
             : error.message,
           { kind: 'error', ms: 4600 },
         );
@@ -721,6 +721,7 @@ export function recruitBody(ctx, { onChanged = null } = {}) {
       // 0021이 아직 적용되지 않은 서버 — 치명 오류가 아니라 '준비 중'이다.
       view.missingAt = Date.now();
       view.missing = isRecruitSchemaMissing(error);
+      if (view.missing) console.warn('[jokbal] recruit list 실패(0021 이전 서버)', error?.code || '', error?.message || '');
       view.error = error;
       draw();
     }
@@ -760,9 +761,8 @@ export function recruitBody(ctx, { onChanged = null } = {}) {
       countText.textContent = '';
       listBox.replaceChildren(
         setupNotice({
-          title: '인원 모집은 서버 준비만 남았어요',
-          body: '모집 글·신청을 담을 표(0021)가 아직 Supabase에 없습니다. 맥에서 아래 한 줄을 실행하면 바로 켜집니다. 구장 카탈로그(0020)도 같이 올라갑니다.',
-          command: SETUP_COMMAND,
+          title: '인원 모집을 준비하고 있어요',
+          body: '잠시 후 다시 확인해 주세요. 그동안 다른 게시판은 그대로 쓸 수 있어요.',
           onRetry: () => reload(true),
         }),
       );

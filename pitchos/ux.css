@@ -1019,3 +1019,105 @@ html[data-theme] .ux-row .badge-muted {
 body.sheet-open .tabbar {
   pointer-events: none;
 }
+
+/* ------------------------------------------------------------------ Phase 0 응급 핫픽스 (web-0.20.2)
+ * 토큰 대비(--brand-deep·--ink-4)는 v3.css 테마 토큰에서 고쳤고, 여기에는
+ * 터치 타깃 44px와 마이 화면 설정 토글의 라벨·높이만 맨 마지막 레이어로 덮는다.
+ */
+
+/* 시트 헤더 닫기 버튼도 44px — 목록·앱바의 .icon-btn(44px)과 같은 크기로. */
+.sheet-head .icon-btn {
+  width: 44px;
+  height: 44px;
+}
+
+/* 하단 설치 안내 배너의 닫기 버튼도 44px(예전 28px). */
+.install-hint .icon-btn {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+}
+
+/* 히어로 공유·수정 버튼: 탭 영역은 44×44, 보이는 알약은 30px 그대로.
+   음수 마진(-7px)으로 레이아웃이 차지하는 폭·높이는 예전 30px와 같고,
+   ::before가 그 안에 30×30 알약을 그린다. */
+.hero-v3 .hero-edit {
+  position: relative;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  margin: -7px;
+  border-radius: 14px;
+  background: transparent;
+  color: #f8fafc;
+}
+
+.hero-v3 .hero-edit::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.16);
+  pointer-events: none;
+}
+
+.hero-v3 .hero-edit svg {
+  position: relative;
+  z-index: 1;
+}
+
+.hero-v3 .hero-edit:active,
+.hero-v3 .hero-edit:active:not(:disabled) {
+  background: transparent;
+  transform: none;
+}
+
+.hero-v3 .hero-edit:active::before {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+/* 마이 — 화면 설정: 라이트·다크·시스템 라벨을 항상 보이게 하고 40px 높이 3칸 세그먼트로.
+   (이전: 활성 값만 라벨이 보이고 버튼 높이는 26px) */
+.card.v12-themerow {
+  flex-wrap: wrap;
+  row-gap: 10px;
+  padding: 10px 12px 12px;
+}
+
+.v12-themerow .main {
+  flex: 1 1 100%;
+}
+
+.v12-theme-desc {
+  font-size: 12px;
+  line-height: 1.4;
+  white-space: normal;
+}
+
+.v12-themetoggle {
+  flex: 1 1 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 3px;
+  border-radius: 14px;
+}
+
+.v12-themetoggle button {
+  justify-content: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 8px;
+  border-radius: 11px;
+  font-size: 12.5px;
+}
+
+.v12-themetoggle button .lb {
+  display: inline;
+}
+
+.v12-themetoggle button .swatch {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+}

@@ -10,7 +10,7 @@ export const SUPABASE_URL = 'https://zsmoaipnnsqiwvqninzw.supabase.co';
 export const SUPABASE_ANON_KEY =
   'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InpzbW9haXBubnNxaXd2cW5pbnp3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUyODM0NDYsImV4cCI6MjExMDg1OTQ0Nn0.oxM9y16vkSHwUjrguzm_68lW9__2cLARoN3HwZp66Js';
 
-export const APP_VERSION = 'web-0.20.1';
+export const APP_VERSION = 'web-0.20.2';
 
 export const SESSION_KEY = 'pitchos.web.session.v1';
 export const PREFS_KEY = 'pitchos.web.prefs.v1';
@@ -42,8 +42,11 @@ export const KAKAO_JS_KEY = 'dd202a33ec81e2be753109bae392255c';
 // · href가 `http`로 시작하면 새 탭, `#/…`이면 앱 안 이동이다(`#/store`는 스토어 시트).
 // · hideForPaidTeam: 유료 플랜 팀에게는 배너를 숨긴다(현재 팀 플랜 기준).
 // · imageUrl을 비우면 브랜드 그라데이션 그림을 그린다(이미지 없이도 보이게).
+//
+// Phase 0 핫픽스: 스토어가 실제로 열리기 전까지 홈 첫 화면의 배너를 끈다. 코드와 문구는
+// 그대로 남아 있어 스토어 오픈 당시 enabled만 true로 되돌리면 된다.
 export const HOME_AD_BANNER = {
-  enabled: true,
+  enabled: false,
   badge: 'AD',
   sponsor: 'JOKBAL.L 스토어',
   title: '팀 유니폼·장비, 한 번에',

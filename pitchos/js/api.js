@@ -24,6 +24,19 @@ export class ApiError extends Error {
   }
 }
 
+/** Phase 0: 사용자에게는 친근한 문구만 보이고, 기술 상세(코드·원문)는 콘솔에만 남긴다. */
+function warnSchema(label, error) {
+  try {
+    console.warn(
+      `[jokbal] ${label}`,
+      error?.code || error?.status || '',
+      error?.message || error?.body?.message || '',
+    );
+  } catch {
+    /* 콘솔이 없는 환경은 무시 */
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Session
 // ---------------------------------------------------------------------------
@@ -167,8 +180,8 @@ const MESSAGE_MAP = [
   ['email_not_confirmed', '이메일 인증이 아직 끝나지 않았습니다. 받은 메일의 인증 링크를 먼저 눌러 주세요.'],
   ['user already registered', '이미 가입된 이메일입니다. 로그인해 주세요.'],
   ['already been registered', '이미 가입된 이메일입니다. 로그인해 주세요.'],
-  ['over_email_send_rate_limit', '메일 발송 한도를 넘었습니다. 잠시 뒤(최대 1시간) 다시 시도해 주세요.'],
-  ['email rate limit exceeded', '메일 발송 한도를 넘었습니다. 잠시 뒤(최대 1시간) 다시 시도해 주세요.'],
+  ['over_email_send_rate_limit', '메일을 너무 자주 보냈어요. 잠시 후 다시 시도해 주세요.'],
+  ['email rate limit exceeded', '메일을 너무 자주 보냈어요. 잠시 후 다시 시도해 주세요.'],
   ['for security purposes', '요청이 너무 잦습니다. 잠시 뒤 다시 시도해 주세요.'],
   ['password should be at least', '비밀번호는 6자 이상이어야 합니다.'],
   ['unable to validate email', '이메일 주소 형식을 확인해 주세요.'],
@@ -1029,7 +1042,8 @@ export const matches = {
       // 0020 전 서버에는 matches.venue_id가 없다. 구장 연결만 안 되는 것이므로
       // 나머지 수정(시간·인원 등)과 구분되는 메시지를 준다.
       if ('venue_id' in patch && isMissingColumn(error, 'venue_id')) {
-        throw new ApiError('구장 연결은 서버 준비(0020) 후에 쓸 수 있습니다. 경기의 다른 내용은 저장되었습니다.', {
+        warnSchema('구장 연결 저장 실패(0020 이전 서버)', error);
+        throw new ApiError('지금은 구장 연결을 저장할 수 없어요. 경기의 다른 내용은 저장되었습니다.', {
           status: 409,
           code: 'venue_catalog_unavailable',
           body: error.body,
@@ -1112,8 +1126,9 @@ export const matches = {
       body: { p_match: matchId, p_mode: mode === 'auto' ? 'auto' : 'now' },
     }).catch((error) => {
       if (isMissingFunction(error, 'reveal_lineup')) {
+        warnSchema('라인업 지금 공개 실패(0022 이전 서버)', error);
         throw new ApiError(
-          '지금 공개는 서버 준비(0022) 후에 쓸 수 있습니다. 그 전에도 팀원에게는 경기 10분 전에 자동으로 공개됩니다.',
+          '지금 공개는 아직 준비 중이에요. 팀원에게는 경기 10분 전에 자동으로 공개됩니다.',
           { status: 409, code: 'lineup_reveal_unavailable', body: error.body },
         );
       }
@@ -1136,7 +1151,8 @@ let reviewSchemaMissing = false;
 let praiseSchemaMissing = false;
 
 function reviewsUnavailable(error) {
-  return new ApiError('경기 리뷰는 서버 준비(0031) 후에 쓸 수 있습니다.', {
+  warnSchema('경기 리뷰 실패(0031 이전 서버)', error);
+  return new ApiError('경기 리뷰는 지금은 쓸 수 없어요. 잠시 후 다시 시도해 주세요.', {
     status: 409,
     code: 'reviews_unavailable',
     body: error?.body || null,
@@ -1144,7 +1160,8 @@ function reviewsUnavailable(error) {
 }
 
 function praisesUnavailable(error) {
-  return new ApiError('칭찬 카드는 서버 준비(0031) 후에 쓸 수 있습니다.', {
+  warnSchema('칭찬 카드 실패(0031 이전 서버)', error);
+  return new ApiError('칭찬 카드는 지금은 쓸 수 없어요. 잠시 후 다시 시도해 주세요.', {
     status: 409,
     code: 'praises_unavailable',
     body: error?.body || null,
@@ -1303,7 +1320,8 @@ function clearPreMemberDetailsFlag() {
 }
 
 function preMembersUnavailable(error) {
-  return new ApiError('가입 전 명단은 서버 준비(0032) 후에 쓸 수 있습니다.', {
+  warnSchema('가입 전 명단 실패(0032 이전 서버)', error);
+  return new ApiError('가입 전 명단은 지금은 쓸 수 없어요. 잠시 후 다시 시도해 주세요.', {
     status: 409,
     code: 'pre_members_unavailable',
     body: error?.body || null,
@@ -1311,7 +1329,8 @@ function preMembersUnavailable(error) {
 }
 
 function preMemberDetailsUnavailable(error) {
-  return new ApiError('티어·포지션·직책은 서버 준비(0034) 후에 저장할 수 있습니다.', {
+  warnSchema('가입 전 명단 상세 저장 실패(0034 이전 서버)', error);
+  return new ApiError('티어·포지션·직책은 지금은 저장할 수 없어요. 잠시 후 다시 시도해 주세요.', {
     status: 409,
     code: 'pre_member_details_unavailable',
     body: error?.body || null,
@@ -1700,9 +1719,10 @@ function venueReadFallback(fallback) {
   };
 }
 
-function venueUnavailable() {
+function venueUnavailable(error = null) {
+  if (error) warnSchema('구장 카탈로그 실패(0020 이전 서버)', error);
   return new ApiError(
-    '전국 구장 카탈로그가 아직 서버에 준비되지 않았습니다. 팀 구장이나 직접 입력으로 계속할 수 있습니다.',
+    '전국 구장 목록을 지금은 불러올 수 없어요. 팀 구장이나 직접 입력으로 계속할 수 있습니다.',
     { status: 409, code: 'venue_catalog_unavailable' },
   );
 }
@@ -1762,7 +1782,8 @@ export const venues = {
       return Array.isArray(data?.candidates) ? data.candidates : [];
     } catch (error) {
       if (error?.status === 404 || error?.status === 501) {
-        throw new ApiError('전국 구장 검색 서버(venue-lookup)가 아직 배포되지 않았습니다. 직접 입력으로 구장을 넣을 수 있습니다.', {
+        warnSchema('구장 검색 실패(venue-lookup 미배포?)', error);
+        throw new ApiError('전국 구장 검색을 지금은 이용할 수 없어요. 직접 입력으로 구장을 넣을 수 있습니다.', {
           status: 404,
           code: 'venue_lookup_unavailable',
           body: error.body,
@@ -1777,7 +1798,7 @@ export const venues = {
     try {
       return await request('/rpc/find_or_create_venue', { method: 'POST', body: payload });
     } catch (error) {
-      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      if (isVenueSchemaMissing(error)) throw venueUnavailable(error);
       throw error;
     }
   },
@@ -1803,7 +1824,7 @@ export const venues = {
         prefer: 'return=representation',
       });
     } catch (error) {
-      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      if (isVenueSchemaMissing(error)) throw venueUnavailable(error);
       throw error;
     }
   },
@@ -1812,7 +1833,7 @@ export const venues = {
     try {
       return await request(`/venue_notes?id=eq.${noteId}`, { method: 'DELETE', prefer: 'return=minimal' });
     } catch (error) {
-      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      if (isVenueSchemaMissing(error)) throw venueUnavailable(error);
       throw error;
     }
   },
@@ -1848,7 +1869,8 @@ export const venues = {
     );
     if (!ok) {
       if (status === 404) {
-        throw new ApiError('구장 사진 저장소가 아직 준비되지 않았습니다.', { status: 404, code: 'venue_catalog_unavailable' });
+        warnSchema('구장 사진 저장소 없음', { status, message: 'venue-photos bucket 404' });
+        throw new ApiError('지금은 구장 사진을 올릴 수 없어요. 잠시 후 다시 시도해 주세요.', { status: 404, code: 'venue_catalog_unavailable' });
       }
       throw toError(status, data);
     }
@@ -1861,7 +1883,7 @@ export const venues = {
         prefer: 'return=representation',
       });
     } catch (error) {
-      if (isVenueSchemaMissing(error)) throw venueUnavailable();
+      if (isVenueSchemaMissing(error)) throw venueUnavailable(error);
       throw error;
     }
     return Array.isArray(rows) ? rows[0] || null : null;
@@ -1880,7 +1902,8 @@ export const venues = {
       });
     } catch (error) {
       if (isMissingFunction(error, 'set_venue_primary_photo')) {
-        throw new ApiError('대표 사진 바꾸기는 서버 준비(0023) 후에 쓸 수 있습니다.', {
+        warnSchema('대표 사진 바꾸기 실패(0023 이전 서버)', error);
+        throw new ApiError('대표 사진 바꾸기는 지금은 할 수 없어요. 잠시 후 다시 시도해 주세요.', {
           status: 409,
           code: 'venue_catalog_unavailable',
           body: error.body,
@@ -2246,7 +2269,8 @@ const DUES_COLUMNS =
 let duesSettingsColumn = true;
 
 function duesUnavailable(error) {
-  return new ApiError('회비 기능은 서버 준비(0027) 후에 쓸 수 있습니다.', {
+  warnSchema('회비 실패(0027 이전 서버)', error);
+  return new ApiError('회비 기능은 지금은 쓸 수 없어요. 잠시 후 다시 시도해 주세요.', {
     status: 409,
     code: 'dues_unavailable',
     body: error?.body || null,

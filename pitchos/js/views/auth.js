@@ -2,7 +2,6 @@
 // 아직 없어서 안내만 한다. 회원가입은 바텀시트에서 약관 3종과 함께 처리한다.
 
 import { auth } from '../api.js';
-import { APP_VERSION } from '../config.js';
 import {
   h,
   input,
@@ -45,15 +44,19 @@ const PROVIDERS = [
   { id: 'naver', label: '네이버', action: '네이버로 계속하기', className: 'naver', enabled: true },
   { id: 'google', label: '구글', action: 'Google로 계속하기', className: 'google', enabled: true },
   // Apple은 Apple Developer 계정과 Supabase Apple provider 키가 등록되어야 열린다.
+  // Phase 0: enabled가 false인 provider는 버튼 자체를 그리지 않는다(준비 전까지 숨김).
+  // 실제로 열 때는 enabled를 true로 바꾼다.
   {
     id: 'apple',
     label: 'Apple',
     action: 'Apple로 계속하기',
     className: 'apple',
     enabled: false,
-    pending: 'Apple 로그인은 준비 중입니다. 다른 방법으로 로그인해 주세요.',
   },
 ];
+
+/** 로그인 화면에 그릴 소셜 버튼 — 준비되지 않은 provider는 아예 보이지 않는다. */
+const VISIBLE_PROVIDERS = PROVIDERS.filter((provider) => provider.enabled);
 
 /** 소셜 버튼 왼쪽의 브랜드 로고. 텍스트는 버튼 색에 맞춰 currentColor를 쓴다. */
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -265,7 +268,7 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
         h(
           'p',
           { class: 'hint-box' },
-          '메일이 보이지 않으면 스팸함도 확인해 주세요. 기본 메일 서버라 발송 한도(시간당 2통)가 있습니다.',
+          '메일이 보이지 않으면 스팸함도 확인해 주세요. 메일이 오지 않으면 잠시 후 다시 시도해 주세요.',
         ),
         button('로그인 화면으로', {
           block: true,
@@ -312,20 +315,14 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
         h(
           'div',
           { class: 'social-row' },
-          ...PROVIDERS.map((provider) =>
+          ...VISIBLE_PROVIDERS.map((provider) =>
             h(
               'button',
               {
                 class: `social-btn ${provider.className}`,
                 type: 'button',
-                'aria-label': provider.enabled
-                  ? `${provider.label} 로그인`
-                  : `${provider.label} 로그인 (준비 중)`,
+                'aria-label': `${provider.label} 로그인`,
                 onclick: async (event) => {
-                  if (!provider.enabled) {
-                    toast(provider.pending || '준비 중입니다.', { ms: 3600 });
-                    return;
-                  }
                   const button = event.currentTarget;
                   button.disabled = true;
                   try {
@@ -344,10 +341,10 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
         h(
           'p',
           { class: 'social-note' },
-          '카카오·네이버·구글 계정으로 로그인할 수 있습니다. Apple 로그인은 준비 중입니다.',
+          '카카오·네이버·구글 계정으로 로그인할 수 있습니다.',
         ),
       ),
-      h('p', { class: 'auth-foot' }, `웹 버전 ${APP_VERSION} · Safari 공유 → [홈 화면에 추가]로 앱처럼 사용하세요.`),
+      h('p', { class: 'auth-foot' }, 'Safari 공유 → [홈 화면에 추가]로 앱처럼 사용하세요.'),
     ),
   );
 }
@@ -502,7 +499,7 @@ function openResetPassword(initialEmail = '') {
           'div',
           { class: 'stack' },
           email.el,
-          h('p', { class: 'hint-box' }, '메일 발송 한도(시간당 2통)에 걸리면 잠시 뒤 다시 시도해 주세요.'),
+          h('p', { class: 'hint-box' }, '메일이 오지 않으면 잠시 후 다시 시도해 주세요.'),
           button('메일 보내기', {
             block: true,
             size: 'lg',

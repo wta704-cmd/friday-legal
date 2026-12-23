@@ -323,7 +323,7 @@ function heatmapPanel({ quarters, emptyText = NO_HEATMAP_TEXT, initial = 'all', 
       // 2D의 쿼터 표시는 피치 위 칩이 맡는다 — 필드 위에 글자를 얹지 않는다.
       renderHeatmap(canvas, grid, { width });
     }
-    const sourceLabel = grid.source === 'calibrated' ? '구장 4점 보정' : '자동 정렬';
+    const sourceLabel = grid.source === 'calibrated' ? '구장 크기 보정' : '자동 정렬';
     const units =
       grid.pointCount > 0
         ? `${fmt.formatNumber(grid.pointCount)}개 좌표`

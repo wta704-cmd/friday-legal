@@ -103,9 +103,10 @@ html[data-theme='dark'] {
   gap: 8px;
 }
 
+/* Phase 0 — 터치 타깃 44px(refine.css의 44px 바닥이 이 38px로 덮여 있었다). */
 .icon-btn {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 13px;
 }
 

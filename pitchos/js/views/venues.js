@@ -342,7 +342,7 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
               h(
                 'span',
                 { class: 'venue-photo-note' },
-                '기본 이미지 · 이 구장을 쓰는 누구나 사진을 올리면 모두에게 보입니다',
+                '이 구장을 쓰는 누구나 사진을 올리면 모두에게 보입니다',
               ),
             ),
         h(
@@ -355,7 +355,7 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
             badge(MODE_LABEL[venue.mode] || venue.mode, 'muted'),
             venue.is_indoor ? badge('실내', 'ok') : badge('야외', 'muted'),
             venue.source === 'public_data' ? badge('공공데이터', 'muted') : null,
-            calibration ? badge('4점 공유', 'ok') : null,
+            calibration ? badge('구장 크기 공유', 'ok') : null,
           ),
         ),
         venue.access_note ? h('p', { class: 'venue-access' }, venue.access_note) : null,
@@ -363,7 +363,7 @@ export function venueCard(match, { onChanged = null, canLink = true } = {}) {
           ? h(
               'p',
               { class: 'venue-access' },
-              `이 구장의 4점: ${calibrationSummary(calibration, { formatDate: fmt.formatMonthDay })} — 4점 등록에서 그대로 불러옵니다.`,
+              `이 구장의 크기: ${calibrationSummary(calibration, { formatDate: fmt.formatMonthDay })} — 구장 크기 등록에서 그대로 불러옵니다.`,
             )
           : null,
         address
@@ -705,9 +705,12 @@ export function pickVenue({ mode = 'futsal', initial = null, onPick } = {}) {
                 remoteError = null;
               } catch (error) {
                 remote = [];
+                if (error?.status === 404 || error?.status === 500) {
+                  console.warn('[jokbal] venue lookup 실패(venue-lookup 미배포?)', error?.status, error?.message || '');
+                }
                 remoteError =
                   error?.status === 404 || error?.status === 500
-                    ? '지도 검색(venue-lookup)이 아직 배포되지 않았습니다. 카탈로그에 없는 구장은 직접 입력으로 추가할 수 있어요.'
+                    ? '지금은 지도 검색을 이용할 수 없어요. 카탈로그에 없는 구장은 직접 입력으로 추가할 수 있어요.'
                     : error.message;
               } finally {
                 findOnMap.disabled = false;

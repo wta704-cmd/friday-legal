@@ -115,8 +115,12 @@ export function openAvatarSheet({ onSaved } = {}) {
       const code = String(error?.code || error?.body?.code || '');
       const message =
         code === '23514'
-          ? `숫자 프로필은 서버 업데이트(0037) 후에 저장할 수 있어요.`
+          ? '지금은 숫자 프로필을 저장할 수 없어요. 잠시 후 다시 시도해 주세요.'
           : error?.message || '저장하지 못했습니다.';
+      if (code === '23514') {
+        // 기술 상세는 콘솔에만 남긴다(0037 이전 서버: CHECK 제약이 숫자 프리셋을 받지 않는다).
+        console.warn('[jokbal] 숫자 프로필 저장 실패(0037 이전 서버?)', code, error?.message || '');
+      }
       toast(message, { kind: 'error', ms: 4200 });
       return false;
     } finally {

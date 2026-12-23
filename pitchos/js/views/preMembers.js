@@ -131,7 +131,7 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
     if (!cap) return;
     if (!showDetails) {
       cap.className = 'ux-cap';
-      cap.textContent = '티어·포지션·직책은 서버 준비(0034) 후에 수정할 수 있습니다.';
+      cap.textContent = '티어·포지션·직책은 지금은 수정할 수 없어요. 잠시 후 다시 시도해 주세요.';
       cap.hidden = false;
       return;
     }
@@ -340,7 +340,7 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
 
         rows.push(roleRow, tierRow, posCtl.el);
       } else {
-        rows.push(h('p', { class: 'hint-box' }, '티어·포지션·직책은 서버 준비(0034) 후에 수정할 수 있습니다.'));
+        rows.push(h('p', { class: 'hint-box' }, '티어·포지션·직책은 지금은 수정할 수 없어요. 잠시 후 다시 시도해 주세요.'));
       }
 
       // 계정 연결 — 가입한 계정과 수동 연결 (isEdit만)
