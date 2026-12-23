@@ -7,8 +7,9 @@
 //   · preMemberRow(row, { manager, teamMode, onOpen })
 //       목록 한 줄 — 일반 팀원(.v3-member)과 같은 카드 스타일. 이름·직책 배지·포지션·나이.
 //   · openPreMemberSheet(...)
-//       운영진용 상세 시트: 계정 미연결 안내, 이름·출생연도·직책·티어·포지션·등번호 저장,
+//       운영진용 상세 시트: 계정 미연결 안내, 이름·출생연도·직책·티어·포지션 저장,
 //       가입한 계정과 수동 연결/해제, 삭제. 이름만으로 자동 연결하지 않는다.
+//       (등번호는 2026-12-23 요청으로 화면에서 뺐다 — DB 컬럼·기존 값은 그대로 둔다.)
 //
 // 0032가 아직 운영 서버에 없으면(코드 pre_members_unavailable)
 //   · 운영진에게는 "서버 준비(0032) 후" 안내만 보여 주고
@@ -28,7 +29,6 @@ import {
   openPicker,
   tierChipRow,
   createPositionControl,
-  positionOption,
   sheetDanger,
   pickerAccountOption,
 } from '../lib/ux.js';
@@ -38,8 +38,6 @@ import {
   PRE_MEMBER_NAME_MAX,
   PRE_MEMBER_BIRTH_YEAR_MIN,
   PRE_MEMBER_BIRTH_YEAR_MAX,
-  PRE_MEMBER_JERSEY_MIN,
-  PRE_MEMBER_JERSEY_MAX,
   PRE_MEMBER_ROLE_CODES,
   normalizePreMemberName,
   normalizePreMemberTier,
@@ -103,29 +101,14 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
     max: PRE_MEMBER_BIRTH_YEAR_MAX,
     'aria-label': '출생연도',
   });
-  const jerseyInput = h('input', {
-    class: 'ux-fieldinput is-short',
-    type: 'number',
-    inputmode: 'numeric',
-    value: row?.jersey_number != null ? String(row.jersey_number) : '',
-    placeholder: '선택',
-    min: PRE_MEMBER_JERSEY_MIN,
-    max: PRE_MEMBER_JERSEY_MAX,
-    'aria-label': '등번호',
-  });
-
   const roleBadge = () => h('span', { class: `badge badge-${roleBadgeTone(role)}` }, roleLabel(role));
 
-  // ── 포지션 컨트롤 ────────────────────────────────────────────────
-  let lastPicked = null;
+  // ── 포지션 컨트롤 — 고른 포지션 설명은 컨트롤 안(선택창 바로 아래)에 붙는다 ──
   const posCtl = createPositionControl({
     mode: team?.mode,
     soccer: row?.position_soccer || null,
     futsal: row?.position_futsal || null,
-    onChange: ({ picked }) => {
-      lastPicked = picked ? { kind: 'pos', option: picked } : null;
-      paintCap();
-    },
+    onChange: () => paintCap(),
   });
 
   // ── 1줄 헤더 메타 ─────────────────────────────────────────────────
@@ -136,7 +119,6 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
   const meta = isEdit
     ? [
         primaryCode ? `${primaryMode === 'soccer' ? '축구' : '풋살'} ${primaryCode}` : '포지션 미지정',
-        row?.jersey_number != null ? `#${row.jersey_number}` : null,
         age != null ? `${age}세` : null,
       ]
         .filter(Boolean)
@@ -149,22 +131,17 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
     if (!cap) return;
     if (!showDetails) {
       cap.className = 'ux-cap';
-      cap.textContent = '티어·포지션·직책·등번호는 서버 준비(0034) 후에 수정할 수 있습니다.';
+      cap.textContent = '티어·포지션·직책은 서버 준비(0034) 후에 수정할 수 있습니다.';
       cap.hidden = false;
       return;
     }
     cap.className = 'ux-cap';
-    const pickedPos = lastPicked?.kind === 'pos' ? lastPicked.option : posCtl.code ? positionOption(posCtl.sport, posCtl.code) : null;
     const tierInfo = TIERS.find((option) => option.value === tier) || null;
-    if (lastPicked?.kind === 'pos' && pickedPos) {
-      cap.textContent = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
-    } else if (tierInfo) {
+    if (tierInfo) {
       cap.textContent = `${tierInfo.label} · ${tierInfo.name} — ${tierInfo.desc}`;
-    } else if (pickedPos) {
-      cap.textContent = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
     } else if (isEdit) {
       cap.textContent =
-        '계정을 연결하면 미리 넣어 둔 티어·포지션·등번호가 계정으로 옮겨집니다. 이름만으로 자동 연결하지 않습니다.';
+        '계정을 연결하면 미리 넣어 둔 티어·포지션이 계정으로 옮겨집니다. 이름만으로 자동 연결하지 않습니다.';
     } else {
       cap.textContent = '이름·출생연도·상세 정보는 같은 팀 팀원에게만 보입니다. 나이는 화면에서 올해 - 출생연도로 계산합니다.';
     }
@@ -190,13 +167,14 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
         role,
         soccer: posCtl.soccer,
         futsal: posCtl.futsal,
-        jerseyNumber: jerseyInput.value,
       });
       if (!details.ok) {
         toast(details.message, { kind: 'error' });
         return;
       }
-      detailsValue = details.value;
+      // 등번호는 화면에서 뺐다 — 보내지 않아 기존 값(있다면)을 그대로 둔다(0034 호환).
+      const { jerseyNumber: _omitJersey, ...detailFields } = details.value;
+      detailsValue = detailFields;
     }
     // 새로 추가하거나 이름을 바꿀 때, 이미 팀에 가입한 활동 팀원과 이름이 같으면 한 번 더 묻는다
     // (자동 연결은 하지 않는다). 연결된 항목의 출생연도만 고치는 경우에는 묻지 않는다.
@@ -341,7 +319,6 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
                   role = value;
                   roleValue.replaceChildren(roleBadge(), icon('chevronDown', { size: 16, className: 'ux-chev' }));
                   headerBadge?.replaceWith((headerBadge = roleBadge()));
-                  lastPicked = null;
                   paintCap();
                 },
                 note: '회장·부회장은 실제 가입 후 팀원 화면에서 지정합니다.',
@@ -356,18 +333,14 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
           value: tier,
           onChange: (value) => {
             tier = value;
-            lastPicked = null;
             paintCap();
           },
         });
         const tierRow = h('div', { class: 'ux-row' }, h('span', { class: 'ux-label' }, '티어'), tierControl.el);
 
-        // 등번호 — 1줄 입력 행
-        const jerseyRow = uxFieldRow({ label: '등번호', input: jerseyInput });
-
-        rows.push(roleRow, tierRow, posCtl.el, jerseyRow);
+        rows.push(roleRow, tierRow, posCtl.el);
       } else {
-        rows.push(h('p', { class: 'hint-box' }, '티어·포지션·직책·등번호는 서버 준비(0034) 후에 수정할 수 있습니다.'));
+        rows.push(h('p', { class: 'hint-box' }, '티어·포지션·직책은 서버 준비(0034) 후에 수정할 수 있습니다.'));
       }
 
       // 계정 연결 — 가입한 계정과 수동 연결 (isEdit만)
@@ -507,7 +480,7 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
  * @param {() => Array} options.getMembers  지금 팀원 목록을 돌려주는 함수(연결 대상·계정 이름 표시용)
  * @param {() => void}  options.onChange   명단을 다시 읽을 때마다(로딩 끝) 부르는 콜백
  * @param {() => Promise<void>} [options.reloadMembers]  연결 뒤 팀원 목록을 다시 읽는 콜백
- *        (link_pre_member가 미리 넣은 티어·포지션·등번호를 계정에 옮기므로 화면도 다시 읽는다)
+ *        (link_pre_member가 미리 넣은 티어·포지션을 계정에 옮기므로 화면도 다시 읽는다)
  */
 export function createPreMembersLoader(team, { getMembers = () => [], onChange = null, reloadMembers = null } = {}) {
   const view = { loading: true, unavailable: false, detailsAvailable: true, error: null, rows: [] };

@@ -1,49 +1,29 @@
-/* JOKBAL.L — 기본 배경: 축구 필드(전술 피치) + 전경 분리 레이어
+/* JOKBAL.L — 앱 바탕(단색) + 전경 분리 레이어
  *
- * 앱의 모든 화면 뒤에 깔리는 기본 바탕을 단색 대신 "전술판 피치"로 바꾼다.
- *   · 잔디: 아주 옅은 잔디 결(세로 잔디 줄무늬) + 위에서 떨어지는 은은한 조명
- *   · 라인: 터치라인·하프라인·센터서클·페널티 박스·페널티 아크·코너 아크
- *   · 라이트: 밝은 세이지·화이트 잔디 / 다크: 짙은 네이비-딥그린 잔디
+ * 배경 이력
+ *   · PR #121(e1b62c9)에서 앱 전체 바탕을 "전술판 축구 피치"(잔디 줄무늬 + 필드 라인)로
+ *     바꿨으나, 2026-12-23 사용자 피드백 "배경 축구장으로 하니까 가시성이 너무 떨어진다.
+ *     배경만 전 버전으로 다운그레이드해줘"에 따라 **바탕만** PR #121 이전의 단색으로 되돌렸다.
+ *     라이트: body #eceef1 · 프레임(--bg) #f5f6f8 / 다크: body·프레임(--bg) #0b0f14.
+ *     (값은 v3.css의 html[data-theme='light'|'dark'] --bg·body 규칙과 refine.css의
+ *      .app-frame이 그대로 맡는다 — 이 파일은 더 이상 배경을 덮어쓰지 않는다.)
+ *   · 기본 프로필 아바타(assets/default-pitch-avatar.svg)와 숫자 배지(num:0~99),
+ *     등번호 제거·포지션 설명 위치(PR #128)는 배경과 무관하므로 그대로 유지한다.
  *
- * 불변 규칙
- *   1. 외부 이미지 없이 CSS 그라디언트 + 인라인 SVG 데이터 URI만 쓴다.
- *   2. 라인·잔디 대비는 배경으로만 읽히게 낮춘다(라인 stroke-opacity 라이트 0.11 /
- *      다크 0.10, 줄무늬 라이트 0.38 / 다크 0.032). 피치 위에 얹히는 글자는
- *      전경 분리 레이어가 불투명 면 위에 올린다.
- *   3. 바탕 위에 바로 놓이는 보조 글자(--ink-4)도 4.5:1 이상을 지키도록
- *      두 테마의 --ink-4를 한 단계씩 조정한다(라이트 5.3:1 / 다크 5.1:1 이상).
- *
- * 레이어는 body 바로 아래 `.pitch-bg`(position: fixed)가 화면에 고정으로 깔리고,
- * 콘텐츠(.app-frame → #app)는 그 위를 스크롤한다. `.app-frame`은 투명으로 둔다.
- * index.html → v9.css 다음 순서로 로드한다. 캐시는 sw.js CACHE 버전으로 올린다.
- *
- * 전경 분리 레이어(아래 절반): 피치 위에 놓이는 앱바·탭바·세그먼트·칩·카드·목록·
- * 빈 상태 박스·섹션 제목이 모두 "불투명 면 + 1px 보더 + 은은한 그림자"를 갖도록
- * --sep-* 토큰으로 덮어쓴다. 반투명/유리(backdrop-filter) 면은 남기지 않는다.
+ * 이 파일의 아래 절반은 PR #124의 전경 분리 레이어다. 단색 바탕 위에서도
+ * 앱바·탭바·세그먼트·칩·카드·목록·빈 상태 박스·섹션 제목이 "불투명 면 + 1px 보더 +
+ * 은은한 그림자"로 또렷하게 분리되도록 --sep-* 토큰으로 덮어쓴다.
+ * 반투명/유리(backdrop-filter) 면은 남기지 않는다.
  * 선택자는 html[data-theme]을 앞에 붙여 테마별 기존 규칙(html[data-theme='dark'] …)
  * 과 같은 특이도로 이 파일이 마지막에 이기게 한다.
+ *
+ * index.html → v9.css 다음 순서로 로드한다. 캐시는 sw.js CACHE 버전으로 올린다.
  */
 
 /* ------------------------------------------------------------------ tokens */
 
 html[data-theme='light'] {
-  /* 잔디 바탕: 밝은 세이지 → 화이트 세이지 */
-  --pitch-base: linear-gradient(180deg, #f3f7f2 0%, #edf3ee 48%, #e6efe8 100%);
-  /* 상단에서 비치는 은은한 조명 */
-  --pitch-glow: radial-gradient(112% 46% at 50% -7%, rgba(255, 255, 255, 0.82) 0%, rgba(255, 255, 255, 0) 70%);
-  /* 잔디 결 — 세로 24px 줄무늬 */
-  --pitch-stripes: repeating-linear-gradient(
-    90deg,
-    rgba(255, 255, 255, 0.38) 0 24px,
-    rgba(255, 255, 255, 0) 24px 48px
-  );
-  /* 전술 피치 라인(390×844 기준, vector-effect로 굵기 고정) — 배경으로만 읽히게 차분히 */
-  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%23166534'%20stroke-opacity='0.11'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%23166534'%20fill-opacity='0.16'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
-
-  /* 바탕 위 보조 글자도 4.5:1 이상 (기존 #68717e → 한 단계 진하게) */
-  --ink-4: #5e6774;
-
-  /* 전경 분리 토큰 — 피치(#edf3ee) 위에 뜨는 불투명 면과 경계 */
+  /* 전경 분리 토큰 — 라이트 바탕(--bg #f5f6f8) 위에 뜨는 불투명 면과 경계 */
   --sep-card: #ffffff;
   --sep-line: #cfd9e3;
   --sep-line-soft: #e1e8ef;
@@ -71,23 +51,7 @@ html[data-theme='light'] {
 }
 
 html[data-theme='dark'] {
-  /* 짙은 네이비 → 딥그린 잔디 */
-  --pitch-base: linear-gradient(180deg, #0b161b 0%, #0a1713 48%, #07110f 100%);
-  /* 상단 조명 — 초록빛이 아주 은은하게 */
-  --pitch-glow: radial-gradient(112% 46% at 50% -7%, rgba(45, 212, 143, 0.13) 0%, rgba(45, 212, 143, 0) 70%);
-  /* 잔디 결 — 세로 24px 줄무늬 */
-  --pitch-stripes: repeating-linear-gradient(
-    90deg,
-    rgba(160, 235, 190, 0.032) 0 24px,
-    rgba(160, 235, 190, 0) 24px 48px
-  );
-  /* 전술 피치 라인(빛이 살짝 도는 민트 화이트) — 배경으로만 읽히게 차분히 */
-  --pitch-lines: url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%20390%20844'%20preserveAspectRatio='none'%3E%3Cg%20fill='none'%20stroke='%238fe3b0'%20stroke-opacity='0.10'%20stroke-width='1.15'%20stroke-linecap='round'%20vector-effect='non-scaling-stroke'%3E%3Crect%20x='14'%20y='10'%20width='362'%20height='824'%20rx='2'/%3E%3Cpath%20d='M14%20422H376'/%3E%3Ccircle%20cx='195'%20cy='422'%20r='58'/%3E%3Crect%20x='80'%20y='10'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='10'%20width='126'%20height='48'/%3E%3Crect%20x='80'%20y='716'%20width='230'%20height='118'/%3E%3Crect%20x='132'%20y='786'%20width='126'%20height='48'/%3E%3Cpath%20d='M149.5%20128A58%2058%200%200%200%20240.5%20128'/%3E%3Cpath%20d='M149.5%20716A58%2058%200%200%201%20240.5%20716'/%3E%3Cpath%20d='M26%2010A12%2012%200%200%201%2014%2022'/%3E%3Cpath%20d='M376%2022A12%2012%200%200%201%20364%2010'/%3E%3Cpath%20d='M364%20834A12%2012%200%200%201%20376%20822'/%3E%3Cpath%20d='M14%20822A12%2012%200%200%201%2026%20834'/%3E%3C/g%3E%3Cg%20fill='%238fe3b0'%20fill-opacity='0.16'%3E%3Ccircle%20cx='195'%20cy='422'%20r='2.4'/%3E%3Ccircle%20cx='195'%20cy='92'%20r='2'/%3E%3Ccircle%20cx='195'%20cy='752'%20r='2'/%3E%3C/g%3E%3C/svg%3E");
-
-  /* 바탕 위 보조 글자도 4.5:1 이상 (기존 #6b7280 → 한 단계 밝게) */
-  --ink-4: #8791a0;
-
-  /* 전경 분리 토큰 — 피치(#0a1713) 위에 뜨는 불투명 면과 경계 */
+  /* 전경 분리 토큰 — 다크 바탕(--bg #0b0f14) 위에 뜨는 불투명 면과 경계 */
   --sep-card: #151b24;
   --sep-line: #2f3d50;
   --sep-line-soft: #232f3d;
@@ -114,49 +78,8 @@ html[data-theme='dark'] {
   --sep-on-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
-/* ------------------------------------------------------------------ layer */
-
-/* body 바로 아래 고정 레이어. .app-frame(최대 430px, 가운데 정렬)과 같은 폭·위치. */
-.pitch-bg {
-  position: fixed;
-  top: 0;
-  bottom: 0;
-  left: 50%;
-  z-index: 0;
-  width: 100%;
-  max-width: 430px;
-  transform: translateX(-50%);
-  pointer-events: none;
-  background-image: var(--pitch-lines), var(--pitch-glow), var(--pitch-stripes), var(--pitch-base);
-  background-repeat: no-repeat;
-  background-size: 100% 100%;
-}
-
-/* 앱 껍데기는 투명 — 피치 레이어가 그대로 비친다. (v3.css의 다크 테마 규칙보다 우선) */
-html[data-theme='light'] .app-frame,
-html[data-theme='dark'] .app-frame {
-  background: transparent;
-}
-
-/* 프레임 바깥(넓은 화면·당겨서 넘길 때)은 잔디 바탕과 같은 톤. */
-html[data-theme='light'] body {
-  background: #e6efe8;
-}
-
-html[data-theme='dark'] body {
-  background: #07110f;
-}
-
-/* 로그인·부팅 화면도 같은 피치 바탕 위에 올린다(자체 불투명 배경 제거). */
-html[data-theme='light'] .app.auth-screen,
-html[data-theme='dark'] .app.auth-screen,
-html[data-theme='light'] .boot,
-html[data-theme='dark'] .boot {
-  background: transparent;
-}
-
 /* ================================================================== separation
- * 전경 분리 레이어 — 피치 배경과 콘텐츠(앱바·탭바·탭·카드·목록·안내 바·제목)를
+ * 전경 분리 레이어 — 앱 바탕과 콘텐츠(앱바·탭바·탭·카드·목록·안내 바·제목)를
  * 확실히 나눈다. 모두 불투명 단색 + 1px 보더 + 은은한 그림자, 유리 효과 없음.
  * ================================================================== */
 
@@ -248,7 +171,7 @@ html[data-theme] .v12-other {
   box-shadow: var(--sep-shadow-sm);
 }
 
-/* 브랜드 틴트가 들어간 면도 100% 불투명으로 (다크의 rgba 브랜드 틴트가 피치에 비치지 않게) */
+/* 브랜드 틴트가 들어간 면도 100% 불투명으로 (다크의 rgba 브랜드 틴트가 바탕에 비치지 않게) */
 html[data-theme] .v12-ad-inner {
   background: linear-gradient(112deg, var(--sep-ad-1) 0%, var(--sep-ad-2) 62%);
   border: 1px solid var(--sep-tint-line);
@@ -290,7 +213,7 @@ html[data-theme] .v3-member + .v3-member {
 /* ---------------------------------------------------------- 4) 섹션 제목 */
 
 /* `다가오는 경기`, `다른 팀 매치 결과`, `내 팀`, `계정 · 기록` 같은 제목은
- * 피치 라인 위에 맨글자로 얹지 않고, 불투명 제목 바 위에 올린다. */
+ * 바탕 위에 맨글자로 얹지 않고, 불투명 제목 바 위에 올린다. */
 html[data-theme] .content .section-head,
 html[data-theme] .content .v3-sec,
 html[data-theme] .content .v9-list-head {

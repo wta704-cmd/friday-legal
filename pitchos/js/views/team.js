@@ -34,13 +34,11 @@ import { TIERS, tierOf, primaryPosition, normalizeMode } from '../lib/positions.
 import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDialog, toast, section, list, spinner, mount, emptyState } from '../ui.js';
 import {
   uxGroup,
-  uxRow,
   uxCap,
   uxProfileHead,
   openPicker,
   tierChipRow,
   createPositionControl,
-  positionOption,
   sheetDanger,
 } from '../lib/ux.js';
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
@@ -238,11 +236,10 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
   let saveButton = null;
   let sheet = null;
 
-  // 1줄 헤더 메타: 지금 팀 종목의 포지션 · 등번호 · 나이
+  // 1줄 헤더 메타: 지금 팀 종목의 포지션 · 나이 (등번호는 2026-12-23 요청으로 화면에서 뺐다)
   const primary = primaryPosition(member, teamMode);
   const meta = [
     primary ? `${primary.mode === 'soccer' ? '축구' : '풋살'} ${primary.code}` : '포지션 미지정',
-    member.jersey_number != null ? `#${member.jersey_number}` : null,
     age ? `${age}세` : null,
   ]
     .filter(Boolean)
@@ -294,7 +291,7 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
   saveButton = button(selfOnly ? '포지션 저장' : '저장', { block: true, size: 'lg', onClick: () => save() });
 
   // 포지션 컨트롤 — 종목 미니 세그(풋살/축구) + 풋살 4종 칩 / 축구 10종 바텀 피커.
-  let lastPicked = null;
+  // 고른 포지션의 설명은 컨트롤 안(선택창 바로 아래)에 붙는다(ux.js).
   let cap = null;
   let headerBadge = null;
   const roleBadge = () => h('span', { class: `badge badge-${roleBadgeTone(role)}` }, roleLabel(role));
@@ -303,10 +300,7 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
     mode: teamMode,
     soccer: member.position_soccer || null,
     futsal: member.position_futsal || null,
-    onChange: ({ picked }) => {
-      lastPicked = picked ? { kind: 'pos', option: picked } : null;
-      paintCap();
-    },
+    onChange: () => paintCap(),
   });
 
   function paintCap() {
@@ -320,14 +314,9 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
     }
     cap.className = 'ux-cap';
     let text = '';
-    const pickedPos = lastPicked?.kind === 'pos' ? lastPicked.option : posCtl.code ? positionOption(posCtl.sport, posCtl.code) : null;
     const tierInfo = tierOf(tier);
-    if (lastPicked?.kind === 'pos' && pickedPos) {
-      text = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
-    } else if (tierInfo) {
+    if (tierInfo) {
       text = `${tierInfo.label} · ${tierInfo.name} — ${tierInfo.desc}`;
-    } else if (pickedPos) {
-      text = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
     } else if (selfOnly) {
       text = '지금 종목의 포지션을 고르면 라인업 자동 배분과 전술판에 쓰입니다.';
     } else if (!canPickRole) {
@@ -394,7 +383,7 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
           return null;
         });
 
-      // ── 정보 탭: 직책 · 티어 · 포지션 · 등번호 ─────────────────────
+      // ── 정보 탭: 직책 · 티어 · 포지션 ────────────────────────────
       const roleValue = h(
         'span',
         { class: 'ux-val' },
@@ -417,7 +406,6 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
             role = value;
             roleValue.replaceChildren(roleBadge(), icon('chevronDown', { size: 16, className: 'ux-chev' }));
             headerBadge.replaceWith((headerBadge = roleBadge()));
-            lastPicked = null;
             paintCap();
           },
           note: '회장은 팀에 한 명이에요. 회장 직책은 지금 회장만 임명하거나 바꿀 수 있어요.',
@@ -448,19 +436,13 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
               value: tier,
               onChange: (value) => {
                 tier = value;
-                lastPicked = null;
                 paintCap();
               },
             });
             return h('div', { class: 'ux-row' }, h('span', { class: 'ux-label' }, '티어'), control.el);
           })();
 
-      const jerseyRow = uxRow({
-        label: '등번호',
-        value: h('span', { class: member.jersey_number != null ? '' : 'is-empty' }, member.jersey_number != null ? `#${member.jersey_number}` : '미지정'),
-      });
-
-      infoPane.appendChild(uxGroup(roleRow, tierRow, posCtl.el, jerseyRow));
+      infoPane.appendChild(uxGroup(roleRow, tierRow, posCtl.el));
       cap = uxCap('');
       infoPane.appendChild(cap);
 

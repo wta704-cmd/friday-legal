@@ -186,7 +186,7 @@ cd web && python3 -m http.server 8080
 node --test "web/tests/*.test.js"
 ```
 
-CI(`.github/workflows/ci.yml`)의 **Web tests (Node)** job 이 `web` 폴더에서 Node 22 로 `npm test`(= `node --test "tests/*.test.js"`)를 PR·main push 마다 돌립니다. 같은 워크플로에 Swift 엔진·Kotlin 엔진·**Android app unit tests**(`android` 폴더, Java 17, `./gradlew :app:testDebugUnitTest`) job 이 함께 있습니다.
+CI(`.github/workflows/ci.yml`)의 **Web tests (Node)** job 이 `web` 폴더에서 Node 22 로 `npm test`(= `node --test "tests/*.test.js"`)를 PR·main push 마다 돌립니다. 같은 워크플로에 Kotlin 엔진·**Android app unit tests**(`android` 폴더, Java 17, `./gradlew :app:testDebugUnitTest`) job 이 함께 있습니다. Swift 엔진은 `.github/workflows/apple.yml` 에서 관련 파일이 바뀔 때만 돕니다.
 
 ## 배포
 

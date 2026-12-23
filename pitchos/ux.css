@@ -504,6 +504,23 @@ html[data-theme='dark'] .ux-pos.is-active {
   border-color: var(--brand-line);
 }
 
+/* 포지션 설명 — 고른 포지션 선택창(칩 행·피커 행) 바로 아래에 붙는 1~2줄 muted 캡션 */
+.ux-pos-control > .ux-pos-desc {
+  margin-top: 0;
+  padding: 0 14px 12px;
+  border-top: 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.5;
+  letter-spacing: -0.01em;
+  word-break: keep-all;
+}
+
+html[data-theme='dark'] .ux-pos-desc {
+  color: var(--ink-3);
+}
+
 /* 포지션 코드 배지 (피커·선택 값) */
 .ux-pickcode {
   display: inline-flex;
@@ -930,8 +947,28 @@ html[data-theme='dark'] .ux-pos.is-active {
   margin-top: 0;
 }
 
-/* ------------------------------------------------------------------ 하단 탭바·콘텐츠 여백 통일
- * 좌우는 앱바와 같은 --page-x(20px), 아래는 탭바 + 홈 인디케이터 + 28px. */
+/* ------------------------------------------------------------------ 하단 탭바 고정·콘텐츠 여백 통일
+ * · 탭바는 화면(뷰포트) 맨 아래에 fixed로 붙인다.
+ *   예전 position: sticky; bottom: 0은 iOS Safari에서 layout viewport 끝(Safari 하단 바·
+ *   홈 인디케이터 영역 위)에 걸려, 탭바 아래로 앱 바탕이 ~76pt 드러났다(2026-12-23
+ *   실기기 스크린샷 IMG_9993). fixed는 viewport-fit=cover의 visual viewport 끝=화면
+ *   맨 아래에 붙으므로, 불투명 배경이 홈 인디케이터 뒤까지 이어지도록
+ *   padding-bottom에 safe-area를 그대로 더한다(bottom에 safe-area를 주지 않는다).
+ * · 좌우는 앱바와 같은 --page-x(20px), 탭바는 430px 프레임과 같은 폭·가운데 정렬.
+ * · 콘텐츠는 탭바가 흐름에서 빠진 만큼 탭바 높이(--tabbar-h) + safe-area + 28px를 비운다.
+ *   (--tabbar-h 62px = 탭 항목 53 + 위 4 + 아래 4 + 보더 1, v9.css의 .tabbar·.tab-item 값) */
+
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 4px 4px calc(env(safe-area-inset-bottom, 0px) + 4px);
+  z-index: 30;
+}
 
 .content {
   padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 28px);

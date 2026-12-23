@@ -1311,7 +1311,7 @@ function preMembersUnavailable(error) {
 }
 
 function preMemberDetailsUnavailable(error) {
-  return new ApiError('티어·포지션·직책·등번호는 서버 준비(0034) 후에 저장할 수 있습니다.', {
+  return new ApiError('티어·포지션·직책은 서버 준비(0034) 후에 저장할 수 있습니다.', {
     status: 409,
     code: 'pre_member_details_unavailable',
     body: error?.body || null,
@@ -1348,7 +1348,7 @@ function preMemberDetailsAvailable() {
 
 /** 0034 필드를 포함한 추가·수정 본문. withDetails=false면 0032의 이름·출생연도만 보낸다. */
 function preMemberWriteBody(
-  { name, birthYear, tier = null, role = 'player', positionSoccer = null, positionFutsal = null, jerseyNumber = null },
+  { name, birthYear, tier = null, role = 'player', positionSoccer = null, positionFutsal = null, jerseyNumber },
   { withDetails = true } = {},
 ) {
   const body = { name, birth_year: Number(birthYear) };
@@ -1357,7 +1357,10 @@ function preMemberWriteBody(
     body.tier = tier || null;
     body.position_soccer = positionSoccer || null;
     body.position_futsal = positionFutsal || null;
-    body.jersey_number = jerseyNumber === null || jerseyNumber === undefined || jerseyNumber === '' ? null : Number(jerseyNumber);
+    // 등번호는 화면에서 뺐다(2026-12-23). 명시적으로 넘길 때만 보내고, 없으면 기존 값을 둔다.
+    if (jerseyNumber !== undefined) {
+      body.jersey_number = jerseyNumber === null || jerseyNumber === '' ? null : Number(jerseyNumber);
+    }
   }
   return body;
 }

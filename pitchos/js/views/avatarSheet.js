@@ -1,33 +1,40 @@
 // 마이 탭 > 프로필 사진 시트.
 //
-// 두 가지를 한 시트에서 한다.
+// 세 가지를 한 시트에서 한다.
 //   1) 기본 + 캐릭터 — 기본 축구 필드 이미지와 족발 캐릭터 9종(자세 4 + 클로즈업·앵글·공·장갑·축구화 5)을
 //      탭 한 번으로.
-//   2) 내 사진 — 파일을 고르면 원형 크롭 위에서 끌어 위치를, 슬라이더로 확대를 맞추고
+//   2) 숫자 — 0~99 숫자 하나를 피치 그린 원형 배지('num:<숫자>')로.
+//   3) 내 사진 — 파일을 고르면 원형 크롭 위에서 끌어 위치를, 슬라이더로 확대를 맞추고
 //      256×256 JPEG로 저장한다(원 안에 보이는 구도 그대로).
-// 저장은 profiles.avatar_path / avatar_preset 두 값만 바꾼다(0015, 0016).
+// 저장은 profiles.avatar_path / avatar_preset 두 값만 바꾼다(0015, 0016, 숫자 0037).
 
 import { h, icon, openSheet, setChildren, toast } from '../ui.js';
 import { profiles, avatars } from '../api.js';
 import { state, loadMembers } from '../store.js';
 import {
+  AVATAR_NUMBER_MAX,
+  AVATAR_NUMBER_MIN,
   AVATAR_PRESETS,
   AVATAR_SIZE,
   AVATAR_MAX_BYTES,
   CROP_VIEW,
   CROP_MIN_ZOOM,
   CROP_MAX_ZOOM,
+  avatarNumber,
   avatarSrc,
   cropDrawArgs,
   cropLayout,
   hasPhoto,
+  normalizeAvatarNumber,
+  numberAvatarSrc,
+  numberPresetKey,
   presetOf,
   presetSrc,
 } from '../lib/avatar.js';
 
 export function openAvatarSheet({ onSaved } = {}) {
   const profile = state.profile || {};
-  let tab = hasPhoto(profile) ? 'photo' : 'character';
+  let tab = hasPhoto(profile) ? 'photo' : avatarNumber(profile) !== null ? 'number' : 'character';
   let preset = presetOf(profile);
   let photo = null; // { source, width, height, url }
   let zoom = CROP_MIN_ZOOM;
@@ -37,7 +44,7 @@ export function openAvatarSheet({ onSaved } = {}) {
 
   // 지금 아바타(맨 위 미리보기) — 선택에 따라 그림과 설명이 바로 바뀐다.
   const previewSlot = h('div', { class: 'avatar-current-slot' });
-  const previewNote = h('span', { class: 'avatar-current-note' }, '기본 축구 필드·캐릭터를 고르거나 내 사진을 올립니다.');
+  const previewNote = h('span', { class: 'avatar-current-note' }, '기본 축구 필드·캐릭터·숫자 배지를 고르거나 내 사진을 올립니다.');
   const previewName = h('b', { class: 'avatar-current-title' }, profile.display_name || '내 프로필');
 
   function setPreview(src, note) {
@@ -51,13 +58,19 @@ export function openAvatarSheet({ onSaved } = {}) {
     icon('ball', { size: 15 }),
     '캐릭터',
   );
+  const segNumber = h(
+    'button',
+    { class: 'seg-btn', type: 'button', role: 'tab', onclick: () => setTab('number') },
+    icon('award', { size: 15 }),
+    '숫자',
+  );
   const segPhoto = h(
     'button',
     { class: 'seg-btn', type: 'button', role: 'tab', onclick: () => setTab('photo') },
     icon('user', { size: 15 }),
     '내 사진',
   );
-  const seg = h('div', { class: 'seg avatar-seg', role: 'tablist' }, segCharacter, segPhoto);
+  const seg = h('div', { class: 'seg avatar-seg', role: 'tablist' }, segCharacter, segNumber, segPhoto);
   const panel = h('div', { class: 'avatar-panel' });
 
   setPreview(avatarSrc(profile));
@@ -73,6 +86,8 @@ export function openAvatarSheet({ onSaved } = {}) {
   function markTabs() {
     segCharacter.classList.toggle('is-active', tab === 'character');
     segCharacter.setAttribute('aria-selected', tab === 'character' ? 'true' : 'false');
+    segNumber.classList.toggle('is-active', tab === 'number');
+    segNumber.setAttribute('aria-selected', tab === 'number' ? 'true' : 'false');
     segPhoto.classList.toggle('is-active', tab === 'photo');
     segPhoto.setAttribute('aria-selected', tab === 'photo' ? 'true' : 'false');
   }
@@ -97,7 +112,12 @@ export function openAvatarSheet({ onSaved } = {}) {
       onSaved?.();
       return true;
     } catch (error) {
-      toast(error?.message || '저장하지 못했습니다.', { kind: 'error', ms: 4200 });
+      const code = String(error?.code || error?.body?.code || '');
+      const message =
+        code === '23514'
+          ? `숫자 프로필은 서버 업데이트(0037) 후에 저장할 수 있어요.`
+          : error?.message || '저장하지 못했습니다.';
+      toast(message, { kind: 'error', ms: 4200 });
       return false;
     } finally {
       busy = false;
@@ -147,7 +167,106 @@ export function openAvatarSheet({ onSaved } = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // 2) 내 사진 (원형 크롭)
+  // 2) 숫자 배지 — 0~99 숫자 하나를 원형 배지로
+  // -------------------------------------------------------------------------
+  function numberPanel() {
+    const existing = avatarNumber(profile);
+    const input = h('input', {
+      class: 'avatar-number-input',
+      id: 'avatarNumberInput',
+      type: 'text',
+      inputmode: 'numeric',
+      pattern: '[0-9]*',
+      maxlength: '2',
+      autocomplete: 'off',
+      placeholder: `${AVATAR_NUMBER_MIN}~${AVATAR_NUMBER_MAX}`,
+      value: existing !== null ? String(existing) : '',
+      'aria-label': '숫자 프로필 번호',
+    });
+    const stage = h('div', { class: 'avatar-number-stage' });
+    const error = h(
+      'p',
+      { class: 'avatar-number-error', hidden: true },
+      `${AVATAR_NUMBER_MIN}부터 ${AVATAR_NUMBER_MAX} 사이 숫자 1~2자리로 입력해 주세요.`,
+    );
+    const saveButton = h(
+      'button',
+      { class: 'btn btn-primary btn-lg btn-block', type: 'button' },
+      icon('check', { size: 18 }),
+      '이 숫자로 설정',
+    );
+
+    function paint() {
+      const n = normalizeAvatarNumber(input.value);
+      if (n === null) {
+        stage.replaceChildren(h('span', { class: 'avatar-number-empty' }, '#'));
+        saveButton.disabled = true;
+        error.hidden = String(input.value).trim() === '';
+        if (!error.hidden) setPreview(avatarSrc(profile), `${AVATAR_NUMBER_MIN}~${AVATAR_NUMBER_MAX} 사이 숫자를 입력해 주세요.`);
+        return;
+      }
+      error.hidden = true;
+      saveButton.disabled = busy;
+      const src = numberAvatarSrc(n);
+      stage.replaceChildren(h('img', { class: 'avatar-number-img', src, alt: '' }));
+      setPreview(src, `숫자 ${n} · 숫자 배지`);
+    }
+
+    input.addEventListener('input', () => {
+      input.value = input.value.replace(/[^\d]/g, '').slice(0, 2);
+      paint();
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        saveButton.click();
+      }
+    });
+    saveButton.addEventListener('click', async () => {
+      const n = normalizeAvatarNumber(input.value);
+      if (n === null || busy) {
+        error.hidden = false;
+        return;
+      }
+      saveButton.disabled = true;
+      const ok = await save({
+        presetKey: numberPresetKey(n),
+        photoPath: null,
+        dropOldPhoto: profile.avatar_path || null,
+        message: `숫자 ${n} 프로필로 바꿨습니다.`,
+      });
+      if (!ok) saveButton.disabled = false;
+    });
+
+    paint();
+
+    return h(
+      'div',
+      { class: 'stack' },
+      h('p', { class: 'avatar-hint' }, '등번호처럼 0~99 숫자 하나를 피치 그린 원형 배지로 씁니다.'),
+      h(
+        'div',
+        { class: 'avatar-number-row' },
+        stage,
+        h(
+          'div',
+          { class: 'avatar-number-main' },
+          h('label', { class: 'avatar-number-label', for: 'avatarNumberInput' }, '숫자'),
+          input,
+          error,
+        ),
+      ),
+      saveButton,
+      h(
+        'p',
+        { class: 'hint-box' },
+        '고른 숫자는 팀원 목록·참석자·게시판 작성자 자리에 이 배지로 보입니다. 사진·캐릭터는 사라지고, 언제든 다시 바꿀 수 있습니다.',
+      ),
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // 3) 내 사진 (원형 크롭)
   // -------------------------------------------------------------------------
   function photoPanel() {
     const fileInput = h('input', {
@@ -369,10 +488,14 @@ export function openAvatarSheet({ onSaved } = {}) {
   }
 
   function render() {
-    previewNote.textContent = hasPhoto(state.profile || profile)
+    const current = state.profile || profile;
+    const currentNumber = avatarNumber(current);
+    previewNote.textContent = hasPhoto(current)
       ? '지금은 내 사진을 쓰고 있습니다.'
-      : '기본 축구 필드·캐릭터를 고르거나 내 사진을 올립니다.';
-    setChildren(panel, tab === 'character' ? characterPanel() : photoPanel());
+      : currentNumber !== null
+        ? `숫자 ${currentNumber} · 숫자 배지`
+        : '기본 축구 필드·캐릭터·숫자 배지를 고르거나 내 사진을 올립니다.';
+    setChildren(panel, tab === 'character' ? characterPanel() : tab === 'number' ? numberPanel() : photoPanel());
   }
 
   markTabs();
@@ -380,7 +503,7 @@ export function openAvatarSheet({ onSaved } = {}) {
 
   sheet = openSheet({
     title: '프로필 사진',
-    subtitle: '기본 축구 필드·캐릭터를 고르거나, 내 사진을 원형으로 잘라 쓸 수 있습니다.',
+    subtitle: '기본 축구 필드·캐릭터·숫자 배지를 고르거나, 내 사진을 원형으로 잘라 쓸 수 있습니다.',
     render: (target) => target.appendChild(body),
   });
   return sheet;

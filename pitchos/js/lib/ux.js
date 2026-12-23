@@ -326,6 +326,7 @@ export function createPositionControl({ mode = 'futsal', soccer = null, futsal =
 
   function draw() {
     const code = codes[sport];
+    const picked = positionOption(sport, code);
     const rows = [];
     rows.push(
       h(
@@ -363,7 +364,6 @@ export function createPositionControl({ mode = 'futsal', soccer = null, futsal =
         ),
       );
     } else {
-      const picked = positionOption('soccer', code);
       rows.push(
         h(
           'button',
@@ -380,6 +380,16 @@ export function createPositionControl({ mode = 'futsal', soccer = null, futsal =
         ),
       );
     }
+    // 고른 포지션 설명은 선택창(칩 행·피커 행) 바로 아래에 붙인다 — 고르면 즉시 바뀐다.
+    rows.push(
+      h(
+        'p',
+        { class: 'ux-pos-desc', 'aria-live': 'polite' },
+        picked
+          ? `${picked.code} ${picked.name} — ${picked.desc}`
+          : '포지션을 고르면 역할 설명이 여기에 표시됩니다.',
+      ),
+    );
     host.replaceChildren(...rows);
   }
   draw();
