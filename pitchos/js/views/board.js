@@ -29,6 +29,7 @@ import {
 import { h, button, icon, chip, personAvatar, openSheet, confirmDialog, toast, emptyState, spinner } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 import { authorOf, field, segRow, copyText, timeAgo } from './boardkit.js';
+import { reportButton, sanctionBanner } from './report.js';
 import { recruitBody, openRecruitCompose } from './recruit.js';
 import { freeBody, openFreeCompose } from './freeboard.js';
 import { routeHash } from '../lib/tabs.js';
@@ -216,7 +217,9 @@ function openPostDetail(post, { onChanged }) {
               h('b', null, post.author_name || '익명'),
               h('span', null, timeAgo(post.created_at)),
             ),
-            post.author_id === state.profile?.id ? h('span', { class: 'board-me' }, '내 글') : null,
+            mine
+              ? h('span', { class: 'board-me' }, '내 글')
+              : reportButton({ type: 'board_post', targetId: post.id, name: post.title }),
           ),
           h(
             'div',
@@ -676,7 +679,7 @@ async function build(root, ctx) {
     subtitle: '인원 모집 · 매칭·양도 · 자유',
     right: [writeButton, iconButton('refresh', '새로고침', () => screen.reload(true))],
   });
-  const content = h('div', { class: 'content' }, segBar, body);
+  const content = h('div', { class: 'content' }, segBar, sanctionBanner(), body);
   const screen = h('div', { class: 'screen' }, header, content);
   screen.reload = (force) => body.reload?.(force);
   return screen;

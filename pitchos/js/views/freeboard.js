@@ -7,6 +7,7 @@ import { board as boardApi, boardComments } from '../api.js';
 import { state } from '../store.js';
 import { h, button, openSheet, confirmDialog, toast, emptyState, spinner, personAvatar } from '../ui.js';
 import { authorOf, field, timeAgo } from './boardkit.js';
+import { reportButton } from './report.js';
 
 const FREE_FILTERS = { category: 'free', sport: 'all', sido: 'all', hideClosed: false };
 const view = { posts: [], loaded: false };
@@ -109,6 +110,9 @@ export function openFreeDetail(post, { onChanged } = {}) {
           h('span', { class: 'fb-comment-body' }, row.body),
           h('i', null, timeAgo(row.created_at)),
         ),
+        row.author_id === state.profile?.id
+          ? null
+          : reportButton({ type: 'board_comment', targetId: row.id, name: row.author_name }),
       ),
     );
   }
@@ -180,7 +184,9 @@ export function openFreeDetail(post, { onChanged } = {}) {
             { class: 'rc-author-row' },
             personAvatar(authorOf(post), { size: 34 }),
             h('span', { class: 'rc-author-main' }, h('b', null, post.author_name || '익명'), h('i', null, timeAgo(post.created_at))),
-            mine ? h('span', { class: 'v9-pill is-mine' }, '내 글') : null,
+            mine
+              ? h('span', { class: 'v9-pill is-mine' }, '내 글')
+              : reportButton({ type: 'board_post', targetId: post.id, name: post.title }),
           ),
           post.body ? h('p', { class: 'fb-body' }, post.body) : h('p', { class: 'v9-hint' }, '본문이 없습니다.'),
           h('div', { class: 'v9-list-head' }, h('h2', null, '댓글')),

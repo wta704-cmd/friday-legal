@@ -58,6 +58,7 @@ import {
 import { splitMatches } from '../lib/homeFeed.js';
 import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
 import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
+import { openReportSheet, reportButton } from './report.js';
 
 async function copyInvite(team) {
   const code = String(team.invite_code || '');
@@ -485,6 +486,14 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
       }
       attSummaryRow.querySelector('.v').replaceChildren('…');
       infoPane.appendChild(attSummaryRow);
+      if (!isSelf && !selfOnly) {
+        infoPane.appendChild(
+          reportButton(
+            { type: 'member', targetId: member.user_id, contextId: state.teamId, name: member.display_name },
+            '이 팀원 신고하기',
+          ),
+        );
+      }
 
       // ── 관리 탭: 되돌릴 수 없는 동작만 맨 아래 위험 구역에 ──────────
       if (canRemove) {
@@ -1241,6 +1250,14 @@ function manageSection(team, ctx) {
         sub: '초대코드로 팀을 추가할 수 있습니다.',
         onClick: () => openJoinTeam({ onDone: () => ctx.render() }),
       },
+      normalizeRole(my?.role) === 'president'
+        ? null
+        : {
+            iconName: 'flag',
+            title: '팀 이름·로고 신고',
+            sub: '불쾌하거나 남의 것을 베낀 이름과 사진을 관리자에게 알립니다.',
+            onClick: () => openReportSheet({ type: 'team', targetId: team.id, name: team.name }),
+          },
       {
         iconName: 'logout',
         tone: 'red',

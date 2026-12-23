@@ -1,6 +1,6 @@
 // 마이 탭: 프로필 카드 + iOS 그룹 목록(프로필·Q&A·문의·앱 정보·계정 관리).
 
-import { auth, account, support, profiles, currentUser } from '../api.js';
+import { auth, account, support, reports, profiles, currentUser } from '../api.js';
 import { state, loadProfile, reset } from '../store.js';
 import { APP_VERSION, SESSION_KEY } from '../config.js';
 import * as fmt from '../lib/format.js';
@@ -26,6 +26,7 @@ import { uxAccordion, uxCap, uxGroup } from '../lib/ux.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 import { openAvatarSheet } from './avatarSheet.js';
 import { praiseBoardCard } from './reviewPraise.js';
+import { openReportAdmin } from './report.js';
 
 // ---------------------------------------------------------------------------
 // Q&A (offline, same 15 answers as the native help screen)
@@ -480,7 +481,11 @@ async function build(root, ctx) {
   const screen = h('div', { class: 'screen' }, header, content);
 
   const profile = state.profile || (await loadProfile());
-  const tickets = await support.list().catch(() => []);
+  const [tickets, isAdmin] = await Promise.all([
+    support.list().catch(() => []),
+    reports.isAdmin().catch(() => false),
+  ]);
+  const pendingReports = isAdmin === true ? await reports.adminList('pending').catch(() => []) : [];
 
   content.appendChild(
     h(
@@ -642,6 +647,24 @@ async function build(root, ctx) {
       ]),
     ),
   );
+
+  if (isAdmin === true) {
+    content.appendChild(
+      section(
+        '운영',
+        null,
+        list([
+          {
+            iconName: 'flag',
+            title: '신고 관리',
+            sub: pendingReports.length ? '검토를 기다리는 신고가 있어요.' : '검토할 신고가 없어요.',
+            value: String(pendingReports.length),
+            onClick: () => openReportAdmin({ onClose: () => ctx.render() }),
+          },
+        ]),
+      ),
+    );
+  }
 
   content.appendChild(
     section(

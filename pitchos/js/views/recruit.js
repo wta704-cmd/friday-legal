@@ -30,6 +30,7 @@ import {
 } from '../lib/recruit.js';
 import { h, button, chip, icon, personAvatar, openSheet, confirmDialog, toast, emptyState, spinner } from '../ui.js';
 import { pickVenue } from './venues.js';
+import { reportButton } from './report.js';
 import { authorOf, field, segRow, timeAgo, copyText, venueLine, dateBadge, setupNotice } from './boardkit.js';
 
 const view = { posts: [], loaded: false, missing: false, missingAt: 0, error: null, filters: { ...EMPTY_RECRUIT_FILTERS } };
@@ -255,6 +256,9 @@ export function openRecruitDetail(post, { onChanged } = {}) {
               person.message ? h('i', null, person.message) : null,
             ),
             h('span', { class: `v9-pill is-pos-${normalizePosition(person.position).toLowerCase()}` }, positionLabel(person.position)),
+            person.user_id === state.profile?.id
+              ? null
+              : reportButton({ type: 'recruit_applicant', targetId: person.user_id, contextId: post.id, name: person.display_name }),
           ),
         ),
       ),
@@ -363,7 +367,9 @@ export function openRecruitDetail(post, { onChanged } = {}) {
             { class: 'rc-author-row' },
             personAvatar(authorOf(post), { size: 34 }),
             h('span', { class: 'rc-author-main' }, h('b', null, post.author_name || '익명'), h('i', null, `등록 ${timeAgo(post.created_at)}`)),
-            mine ? h('span', { class: 'v9-pill is-mine' }, '내 글') : null,
+            mine
+              ? h('span', { class: 'v9-pill is-mine' }, '내 글')
+              : reportButton({ type: 'recruit_post', targetId: post.id, name: post.title }),
           ),
           h('div', { class: 'v9-list-head' }, h('h2', null, `신청한 사람 ${headcount(post).joined}`), null),
           h('div', { class: 'rc-applicants' }, ...applicantNodes()),

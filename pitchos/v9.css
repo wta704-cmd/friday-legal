@@ -4712,6 +4712,43 @@ button.premem-row {
   color: var(--red, #c62c2c);
 }
 
+/* 신고 · 제재 (0033) */
+.report-btn {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: auto;
+  color: var(--ink-3);
+}
+
+.sanction-slot {
+  margin: 0 16px;
+}
+
+.sanction-note {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-left: 3px solid var(--ink-3);
+  background: var(--field);
+  color: var(--ink-2);
+  font-size: 13px;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.sanction-note.is-restrict {
+  border-left-color: var(--red);
+}
+
+.report-active {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--ink-2);
+  font-size: 13px;
+}
+
 /* ==========================================================================
  * 하단 탭바 가림 여백
  *   마지막 버튼([가입 전 팀원 추가] 등)이 탭바 + 홈 인디케이터(safe-area)에

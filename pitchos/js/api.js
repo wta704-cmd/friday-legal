@@ -2188,6 +2188,36 @@ export const support = {
   },
 };
 
+/** 신고 · 제재(0033). 표에는 직접 닿지 못하고 RPC로만 읽고 쓴다. */
+export const reports = {
+  create({ type, targetId, contextId = null, reason, detail = '' }) {
+    return request('/rpc/report_content', {
+      method: 'POST',
+      body: { p_type: type, p_target: targetId, p_context: contextId, p_reason: reason, p_detail: detail },
+    });
+  },
+
+  mySanctions() {
+    return request('/rpc/my_sanctions', { method: 'POST', body: {} });
+  },
+
+  isAdmin() {
+    return request('/rpc/is_platform_admin', { method: 'POST', body: {} });
+  },
+
+  adminList(status) {
+    return request('/rpc/admin_list_reports', { method: 'POST', body: { p_status: status } });
+  },
+
+  resolve(body) {
+    return request('/rpc/admin_resolve_report', { method: 'POST', body });
+  },
+
+  lift(sanctionId) {
+    return request('/rpc/admin_lift_sanction', { method: 'POST', body: { p_sanction: sanctionId } });
+  },
+};
+
 export const ops = {
   config() {
     return request(
