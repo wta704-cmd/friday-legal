@@ -1,12 +1,14 @@
-// 프로필 아바타: 기본 축구 필드 이미지 + 족발 캐릭터 자세 프리셋 + 숫자 배지와 내 사진(원형 크롭) 계산.
+// 프로필 아바타: 기본 축구 필드 이미지 + 족발 캐릭터 자세 프리셋 + 숫자 배지 + 단색과 내 사진(원형 크롭) 계산.
 //
-// 서버에는 두 값만 둔다(0015, 캐릭터 10종으로 넓힌 0016, 숫자 배지 0037):
+// 서버에는 두 값만 둔다(0015, 캐릭터 10종으로 넓힌 0016, 숫자 배지 0037, 단색 0038):
 //   profiles.avatar_path   — 내가 올린 사진의 storage 경로 (avatars/{uid}/avatar-...jpg)
 //   profiles.avatar_preset — 캐릭터 키 ('default' | 'kick' | 'celebrate' | 'keeper' | 'chill'
 //                            | 'closeup' | 'angle' | 'ball' | 'gloves' | 'cleats')
 //                            또는 숫자 배지 ('num:0' ~ 'num:99' — 0037이 CHECK 제약을 넓힌다)
-// 사진이 있으면 사진이, 없으면 프리셋(캐릭터·숫자 배지)이, 프리셋도 없으면 기본 축구 필드가 보인다.
-// 숫자 배지는 별도 파일 없이 여기서 만든 원형 SVG를 data URI로 그린다(모든 화면 공통).
+//                            또는 단색 ('solid:cream' | 'solid:sky' | 'solid:slate' | 'solid:mist'
+//                            | 'solid:navy' | 'solid:green' | 'solid:rose' | 'solid:lavender' — 0038)
+// 사진이 있으면 사진이, 없으면 프리셋(숫자 배지 · 단색 · 캐릭터)이, 프리셋도 없으면 기본 축구 필드가 보인다.
+// 숫자 배지와 단색은 별도 파일 없이 여기서 만든 원형 SVG를 data URI로 그린다(모든 화면 공통).
 // 기본(default)은 족발 캐릭터가 아니라 사방이 잔디인 축구 필드 이미지다(assets/default-pitch-avatar.svg)
 // — 가입 직후·사진을 아직 올리지 않은 팀원·가입 전 팀원이 모두 이 기본 프로필을 본다.
 // 그래서 이 파일을 거치지 않고 아바타를 그리는 곳이 없도록 모든 화면이 여기의
@@ -180,6 +182,101 @@ export function numberAvatarSrc(value) {
   return svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
 }
 
+// ---------------------------------------------------------------------------
+// 단색 프로필(단색 탭) — 'solid:cream' ~ 'solid:lavender' (0038)
+// ---------------------------------------------------------------------------
+
+/** 단색 탭에 세워 두는 8색 — 이름(label)과 색(color). 저장 값은 'solid:<key>'. */
+export const AVATAR_SOLIDS = [
+  { key: 'cream', label: '크림', color: '#f6efc8' },
+  { key: 'sky', label: '스카이', color: '#b8dff8' },
+  { key: 'slate', label: '슬레이트', color: '#7fa3b8' },
+  { key: 'mist', label: '미스트', color: '#dfe3e0' },
+  { key: 'navy', label: '네이비', color: '#3c4257' },
+  { key: 'green', label: '그린', color: '#0e8064' },
+  { key: 'rose', label: '로즈', color: '#e6a9c6' },
+  { key: 'lavender', label: '라벤더', color: '#c8b4f0' },
+];
+
+export const SOLID_PRESET_PREFIX = 'solid:';
+export const SOLID_KEYS = AVATAR_SOLIDS.map((solid) => solid.key);
+const SOLID_PRESET_RE = /^solid:(cream|sky|slate|mist|navy|green|rose|lavender)$/;
+
+/** 단색 키('green')의 목록 항목. 목록에 없으면 null. */
+export function solidMeta(key) {
+  return AVATAR_SOLIDS.find((solid) => solid.key === key) || null;
+}
+
+/** 저장용 프리셋 키('solid:green'). 목록에 없는 키면 null. */
+export function solidPresetKey(key) {
+  const meta = solidMeta(String(key ?? '').trim());
+  return meta ? `${SOLID_PRESET_PREFIX}${meta.key}` : null;
+}
+
+/** avatar_preset 값에서 단색 키('green')를 읽는다. 단색 프리셋이 아니면 null. */
+export function parseSolidPreset(value) {
+  if (typeof value !== 'string' || !SOLID_PRESET_RE.test(value)) return null;
+  return value.slice(SOLID_PRESET_PREFIX.length);
+}
+
+export function isSolidPreset(value) {
+  return parseSolidPreset(value) !== null;
+}
+
+/** 행에 저장된 단색 키(없으면 null). */
+export function avatarSolid(row) {
+  return parseSolidPreset(row?.avatar_preset);
+}
+
+function relativeLuminance(hex) {
+  const m = /^#([0-9a-f]{6})$/i.exec(String(hex ?? ''));
+  if (!m) return 0;
+  const n = parseInt(m[1], 16);
+  const f = (v) => {
+    const s = v / 255;
+    return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  };
+  return 0.2126 * f((n >> 16) & 255) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255);
+}
+
+/** 두 색의 명도 대비(WCAG). 둘 다 #rrggbb만 받는다. */
+export function contrastRatio(a, b) {
+  const [hi, lo] = [relativeLuminance(a), relativeLuminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+/**
+ * 단색 바탕 위에 올리는 체크 표시의 잉크 색 — 흰색(#ffffff)과 짙은 남색(#111827) 중
+ * 대비가 큰 쪽. 8색 모두 4.5:1 이상이다(가장 낮은 green 흰색 4.89:1).
+ */
+export function solidInk(color) {
+  return contrastRatio(color, '#ffffff') >= contrastRatio(color, '#111827') ? '#ffffff' : '#111827';
+}
+
+/**
+ * 단색 프로필 — 바탕색 원 하나에 얇은 안쪽 테두리만 둔 평평한 SVG를 data URI로 그린다.
+ * 테마와 무관하게 같은 색이라 라이트·다크 모두에서 읽히고, 파일 없이 모든 아바타 자리에 쓰인다.
+ * 인자는 단색 키('green') 또는 저장 값('solid:green') 둘 다 받는다.
+ */
+export function solidAvatarSvg(value) {
+  const key = solidMeta(value)?.key ?? parseSolidPreset(value);
+  const meta = key ? solidMeta(key) : null;
+  if (!meta) return null;
+  const ink = solidInk(meta.color);
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="320" height="320" role="img" aria-label="' + meta.label + ' 단색 프로필">' +
+    '<circle cx="160" cy="160" r="160" fill="' + meta.color + '"/>' +
+    '<circle cx="160" cy="160" r="151" fill="none" stroke="' + ink + '" stroke-opacity="0.16" stroke-width="4"/>' +
+    '</svg>'
+  );
+}
+
+/** 단색 프로필 data URI — <img src>에 그대로 넣는다. */
+export function solidAvatarSrc(value) {
+  const svg = solidAvatarSvg(value);
+  return svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}` : null;
+}
+
 export function presetMeta(key) {
   return AVATAR_PRESETS.find((preset) => preset.key === (PRESET_KEYS.includes(key) ? key : DEFAULT_PRESET));
 }
@@ -189,7 +286,7 @@ export function presetSrc(key) {
   return `./${presetMeta(key).file}`;
 }
 
-/** 사진이 있으면 공개 URL, 없으면 숫자 배지, 그다음 프리셋 파일(기본은 축구 필드). */
+/** 사진이 있으면 공개 URL, 없으면 숫자 배지, 그 다음 단색, 그다음 프리셋 파일(기본은 축구 필드). */
 export function avatarSrc(row) {
   const path = typeof row?.avatar_path === 'string' ? row.avatar_path.trim() : '';
   if (path && !path.includes('..') && !path.startsWith('/')) {
@@ -197,6 +294,8 @@ export function avatarSrc(row) {
   }
   const num = avatarNumber(row);
   if (num !== null) return numberAvatarSrc(num);
+  const solid = avatarSolid(row);
+  if (solid !== null) return solidAvatarSrc(solid);
   return presetSrc(presetOf(row));
 }
 

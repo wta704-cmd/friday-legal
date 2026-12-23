@@ -1121,3 +1121,541 @@ body.sheet-open .tabbar {
   height: 14px;
   flex: 0 0 auto;
 }
+
+/* ------------------------------------------------------------------ 프로필 변경 시트 — 최소 리디자인 (web-0.20.4, 단색 탭 포함)
+ * 참고 화면(오이피클 모습 변경하기)처럼 화면 전체를 시트로 덮는다.
+ *   상단 한 줄: 뒤로(44) · 제목 가운데 · 저장 알약(고른 게 없으면 잠김)
+ *   가운데: 큰 원형 미리보기(116) + 오른쪽 아래 카메라 배지(44)
+ *   캡슐 탭(같은 폭): 단색 | 캐릭터 | 숫자  → 5열 원형 스와치 / 5열 원형 그리드 / 한가운데 숫자 입력 + 자주 쓰는 번호
+ * 흰 글자가 올라가는 초록(#0b7a3c, 5.47:1)만 쓴다 — 기본 --brand(#15a34a)는 흰 글자에 3.3:1.
+ */
+
+.sheet.avatar-min-sheet {
+  --av-green: #0b7a3c;
+  --av-green-press: #0a6a34;
+  --av-halo: var(--surface);
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0;
+  background: var(--surface);
+}
+
+/* 전체 화면 시트라 손잡이는 숨긴다(왼쪽 위 뒤로 버튼이 닫기). */
+.sheet.avatar-min-sheet .sheet-grabber {
+  display: none;
+}
+
+.sheet.avatar-min-sheet:not(.has-footer) .sheet-body,
+.sheet.avatar-min-sheet .sheet-body {
+  flex: 1 1 auto;
+  padding: 0 20px calc(28px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+}
+
+/* ---------------------------------------------------------- 상단 한 줄 */
+
+.av-head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+  padding: 14px 16px 10px;
+}
+
+.av-back {
+  justify-self: start;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+}
+
+.av-back:active {
+  background: var(--surface-3);
+}
+
+.av-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.av-save {
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 68px;
+  height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-4);
+  font-size: 14.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+
+.av-save:not(:disabled) {
+  background: var(--av-green);
+  color: #fff;
+  box-shadow: 0 6px 16px -8px rgba(11, 122, 60, 0.55);
+}
+
+.av-save:active:not(:disabled) {
+  background: var(--av-green-press);
+}
+
+.av-save:disabled {
+  cursor: default;
+}
+
+html[data-theme='dark'] .av-save:not(:disabled) {
+  background: #0e803c;
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------- 미리보기 */
+
+.av-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-top: 22px;
+}
+
+.av-hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.av-hero-ring {
+  position: relative;
+  width: 116px;
+  height: 116px;
+  margin: 4px 0 14px;
+}
+
+.av-hero-face {
+  display: grid;
+  place-items: center;
+  width: 116px;
+  height: 116px;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1px var(--line), 0 18px 30px -20px rgba(17, 24, 39, 0.5);
+}
+
+.av-hero-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.av-hero-empty {
+  color: var(--ink-4);
+  font-size: 46px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+.av-cam {
+  position: absolute;
+  right: -6px;
+  bottom: -4px;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 0 0 1px var(--line), 0 6px 14px -4px rgba(17, 24, 39, 0.28);
+  cursor: pointer;
+}
+
+.av-cam:active {
+  background: var(--surface-3);
+}
+
+html[data-theme='dark'] .av-cam {
+  background: var(--surface-3);
+}
+
+/* hidden 속성이 display 규칙보다 우선하도록(사파리 포함) */
+.av-photo-clear[hidden],
+.av-tabs[hidden],
+.av-note[hidden] {
+  display: none;
+}
+
+.av-name {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.3;
+}
+
+.av-sub {
+  margin-top: 4px;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.av-photo-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  margin-top: 2px;
+  padding: 0 12px;
+  border: 0;
+  background: transparent;
+  color: var(--ink-4);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.av-photo-clear.is-inline {
+  margin-top: 0;
+}
+
+/* ---------------------------------------------------------- 캡슐 탭 */
+
+.av-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  background: var(--v3-seg-bg);
+}
+
+.av-tab {
+  flex: 1;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-2);
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  cursor: pointer;
+  transition: background 0.18s, color 0.18s;
+}
+
+.av-tab.is-active {
+  background: var(--v3-seg-on);
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: 0 1px 4px rgba(17, 24, 39, 0.12);
+}
+
+html[data-theme='dark'] .av-tab.is-active {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.05);
+}
+
+.av-panel {
+  display: flex;
+  flex-direction: column;
+}
+
+/* ---------------------------------------------------------- 캐릭터: 5열 원형 그리드 */
+
+.av-char-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  column-gap: 8px;
+  row-gap: 18px;
+  padding: 2px 0 6px;
+}
+
+.av-char {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.av-char-circle {
+  display: block;
+  width: 100%;
+  max-width: 62px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 2px var(--av-halo), 0 0 0 3.5px var(--line);
+  transition: box-shadow 0.18s, transform 0.18s;
+}
+
+.av-char:active .av-char-circle {
+  transform: scale(0.96);
+}
+
+.av-char-circle img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.av-char-label {
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.av-char.is-active .av-char-circle {
+  box-shadow: 0 0 0 2px var(--av-halo), 0 0 0 4.5px var(--brand-strong);
+}
+
+.av-char.is-active .av-char-label {
+  color: var(--ink);
+  font-weight: 800;
+}
+
+/* ---------------------------------------------------------- 단색: 5열 원형 스와치 (5 + 3) */
+
+.av-solid-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  justify-items: center;
+  column-gap: 8px;
+  row-gap: 18px;
+  padding: 2px 0 6px;
+}
+
+.av-solid {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  max-width: 58px;
+  min-height: 44px;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.av-solid-dot {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--av-halo), 0 0 0 3.5px var(--line);
+  transition: box-shadow 0.18s, transform 0.18s;
+}
+
+.av-solid:active .av-solid-dot {
+  transform: scale(0.96);
+}
+
+.av-solid-check {
+  display: none;
+  line-height: 0;
+}
+
+.av-solid.is-active .av-solid-dot {
+  box-shadow: 0 0 0 2px var(--av-halo), 0 0 0 4.5px var(--brand-strong);
+}
+
+.av-solid.is-active .av-solid-check {
+  display: grid;
+  place-items: center;
+}
+
+/* ---------------------------------------------------------- 숫자: 입력 + 자주 쓰는 번호 */
+
+.av-num {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+  padding-top: 2px;
+}
+
+.av-num-input {
+  width: 128px;
+  height: 72px;
+  padding: 0;
+  border: 0;
+  border-radius: 22px;
+  background: var(--surface-3);
+  color: var(--ink);
+  font-size: 34px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.av-num-input:focus {
+  outline: none;
+  box-shadow: inset 0 0 0 2px var(--brand-strong);
+}
+
+.av-num-input::placeholder {
+  color: var(--ink-4);
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.av-picks {
+  display: grid;
+  grid-template-columns: repeat(6, 44px);
+  gap: 12px 10px;
+  justify-content: center;
+}
+
+.av-pick {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 15px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.av-pick.is-active {
+  background: var(--av-green);
+  color: #fff;
+}
+
+/* ---------------------------------------------------------- 사진 크롭 (카메라 배지로 고르면 탭 자리에) */
+
+.av-photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.avatar-crop {
+  position: relative;
+  width: 260px;
+  height: 260px;
+  max-width: 78vw;
+  max-height: 78vw;
+  overflow: hidden;
+  border-radius: 50%;
+  background: var(--surface-3);
+  box-shadow: 0 0 0 1px var(--line), inset 0 0 0 1px rgba(255, 255, 255, 0.6);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+}
+
+.avatar-crop.is-dragging {
+  cursor: grabbing;
+}
+
+.avatar-crop-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+.avatar-crop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px rgba(16, 24, 40, 0.08);
+  pointer-events: none;
+}
+
+.avatar-zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(260px, 78vw);
+}
+
+.avatar-zoom {
+  flex: 1;
+  accent-color: var(--brand-strong);
+}
+
+.avatar-zoom-value {
+  min-width: 46px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  text-align: right;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+}
+
+.avatar-zoom-edge {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* ---------------------------------------------------------- 저장 실패 안내 (한 줄) */
+
+.av-note {
+  margin: -6px 0 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}

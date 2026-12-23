@@ -1,12 +1,17 @@
-// 마이 탭 > 프로필 사진 시트.
+// 마이 탭 > 프로필 변경 시트 (web-0.20.4 — 최소 리디자인 + 단색 탭).
 //
-// 세 가지를 한 시트에서 한다.
-//   1) 기본 + 캐릭터 — 기본 축구 필드 이미지와 족발 캐릭터 9종(자세 4 + 클로즈업·앵글·공·장갑·축구화 5)을
-//      탭 한 번으로.
-//   2) 숫자 — 0~99 숫자 하나를 피치 그린 원형 배지('num:<숫자>')로.
-//   3) 내 사진 — 파일을 고르면 원형 크롭 위에서 끌어 위치를, 슬라이더로 확대를 맞추고
-//      256×256 JPEG로 저장한다(원 안에 보이는 구도 그대로).
-// 저장은 profiles.avatar_path / avatar_preset 두 값만 바꾼다(0015, 0016, 숫자 0037).
+// 화면은 세 덩어리만 둔다.
+//   · 상단 한 줄: 뒤로(<) · 제목 · 저장 알약 버튼(고른 것이 없으면 잠김)
+//   · 가운데 큰 원형 미리보기 + 오른쪽 아래 카메라 배지(누르면 사진첩)
+//   · 캡슐 탭: 단색 | 캐릭터 | 숫자 (같은 폭)
+//       단색   — 크림·스카이·슬레이트·미스트·네이비·그린·로즈·라벤더 8색 원형 스와치(5 + 3열, 'solid:<키>')
+//       캐릭터 — 기본 축구 필드 + 족발 캐릭터 9종을 5열 원형 그리드로
+//       숫자   — 0~99 한가운데 입력 + 자주 쓰는 번호 12개(원형 배지, 'num:<숫자>')
+// 사진은 카메라 배지로 고르면 탭 자리에 원형 크롭(끌어서 위치, 슬라이더로 확대)이 열린다.
+// 사진을 이미 쓰고 있으면 미리보기 아래 작은 '사진 삭제' 글자만 둔다.
+//
+// 고르는 동안에는 저장하지 않고 미리보기만 바꾼 뒤, 오른쪽 위 '저장'을 눌러 한 번에 저장한다.
+// 저장 값은 그대로 profiles.avatar_path(사진) / avatar_preset(단색 'solid:…' 0038 · 캐릭터 10종 · 'num:0'~'num:99' 0037).
 
 import { h, icon, openSheet, setChildren, toast } from '../ui.js';
 import { profiles, avatars } from '../api.js';
@@ -16,6 +21,7 @@ import {
   AVATAR_NUMBER_MIN,
   AVATAR_PRESETS,
   AVATAR_SIZE,
+  AVATAR_SOLIDS,
   AVATAR_MAX_BYTES,
   CROP_VIEW,
   CROP_MIN_ZOOM,
@@ -28,155 +34,374 @@ import {
   normalizeAvatarNumber,
   numberAvatarSrc,
   numberPresetKey,
+  parseSolidPreset,
+  presetMeta,
   presetOf,
   presetSrc,
+  solidAvatarSrc,
+  solidInk,
+  solidMeta,
+  solidPresetKey,
 } from '../lib/avatar.js';
+
+/** 숫자 탭에 바로 누를 수 있게 세워 두는 자주 쓰는 번호 — 나머지 0~99는 가운데 칸에 직접 입력. */
+export const QUICK_NUMBER_PICKS = [1, 7, 8, 9, 10, 11, 14, 17, 19, 22, 23, 99];
+
+/** 단색 미리보기 한 줄 설명 — '단색 · 그린'. */
+export function solidSubtitle(key) {
+  const meta = solidMeta(key);
+  return meta ? `단색 · ${meta.label}` : '단색';
+}
 
 export function openAvatarSheet({ onSaved } = {}) {
   const profile = state.profile || {};
-  let tab = hasPhoto(profile) ? 'photo' : avatarNumber(profile) !== null ? 'number' : 'character';
-  let preset = presetOf(profile);
-  let photo = null; // { source, width, height, url }
+  const savedPreset = presetOf(profile);
+  const savedNumber = avatarNumber(profile);
+  const savedSolid = parseSolidPreset(profile.avatar_preset);
+  const savedPhoto = hasPhoto(profile);
+
+  let tab = savedNumber !== null ? 'number' : savedSolid !== null ? 'solid' : 'character';
+  let preset = savedPreset;
+  let solid = savedSolid;
+  let numberText = savedNumber !== null ? String(savedNumber) : '';
+  let photo = null; // { source, width, height, url } — 새로 고른 사진(아직 저장 전)
+  let photoDropped = false; // 이미 저장된 사진을 지우기로 함
+  // 이 탭에서 사용자가 직접 고른 적이 있는지 — 없으면 미리보기는 지금 저장된 모습 그대로다.
+  const picked = { solid: false, character: false, number: false };
   let zoom = CROP_MIN_ZOOM;
   let offset = { x: 0, y: 0 };
   let busy = false;
   let sheet = null;
 
-  // 지금 아바타(맨 위 미리보기) — 선택에 따라 그림과 설명이 바로 바뀐다.
-  const previewSlot = h('div', { class: 'avatar-current-slot' });
-  const previewNote = h('span', { class: 'avatar-current-note' }, '기본 축구 필드·캐릭터·숫자 배지를 고르거나 내 사진을 올립니다.');
-  const previewName = h('b', { class: 'avatar-current-title' }, profile.display_name || '내 프로필');
+  const name = profile.display_name || '내 프로필';
+  const heroFace = h('div', { class: 'av-hero-face' });
+  const heroSub = h('span', { class: 'av-sub' });
+  const note = h('p', { class: 'av-note', role: 'status', hidden: true });
 
-  function setPreview(src, note) {
-    previewSlot.replaceChildren(h('img', { class: 'avatar-current-img', src, alt: '' }));
-    if (note) previewNote.textContent = note;
-  }
+  const fileInput = h('input', {
+    type: 'file',
+    accept: 'image/*',
+    hidden: true,
+    'aria-label': '내 사진 고르기',
+    onchange: () => {
+      const file = fileInput.files?.[0];
+      fileInput.value = '';
+      if (file) void readPhoto(file);
+    },
+  });
 
-  const segCharacter = h(
+  const cameraButton = h(
     'button',
-    { class: 'seg-btn', type: 'button', role: 'tab', onclick: () => setTab('character') },
-    icon('ball', { size: 15 }),
+    {
+      class: 'av-cam',
+      type: 'button',
+      'aria-label': '내 사진 올리기',
+      title: '내 사진 올리기',
+      onclick: () => fileInput.click(),
+    },
+    icon('camera', { size: 20 }),
+  );
+
+  // 이미 올린 사진이 있을 때만 보이는 작은 글자 링크 — 사진을 빼고 캐릭터·숫자로 돌아간다.
+  const photoClear = h(
+    'button',
+    {
+      class: 'av-photo-clear',
+      type: 'button',
+      hidden: true,
+      onclick: () => {
+        photoDropped = true;
+        picked.solid = false;
+        picked.character = false;
+        picked.number = false;
+        if (tab === 'number' && normalizeAvatarNumber(numberText) === null) tab = 'character';
+        note.hidden = true;
+        renderPanel();
+      },
+    },
+    '사진 삭제',
+  );
+
+  const hero = h(
+    'div',
+    { class: 'av-hero' },
+    h('div', { class: 'av-hero-ring' }, heroFace, cameraButton),
+    h('b', { class: 'av-name' }, name),
+    heroSub,
+    photoClear,
+  );
+
+  const saveButton = h('button', { class: 'av-save', type: 'button', disabled: true, onclick: () => void save() }, '저장');
+
+  const tabSolid = h(
+    'button',
+    {
+      class: 'av-tab',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': 'false',
+      onclick: () => setTab('solid'),
+    },
+    '단색',
+  );
+  const tabCharacter = h(
+    'button',
+    {
+      class: 'av-tab',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': 'false',
+      onclick: () => setTab('character'),
+    },
     '캐릭터',
   );
-  const segNumber = h(
+  const tabNumber = h(
     'button',
-    { class: 'seg-btn', type: 'button', role: 'tab', onclick: () => setTab('number') },
-    icon('award', { size: 15 }),
+    {
+      class: 'av-tab',
+      type: 'button',
+      role: 'tab',
+      'aria-selected': 'false',
+      onclick: () => setTab('number'),
+    },
     '숫자',
   );
-  const segPhoto = h(
-    'button',
-    { class: 'seg-btn', type: 'button', role: 'tab', onclick: () => setTab('photo') },
-    icon('user', { size: 15 }),
-    '내 사진',
-  );
-  const seg = h('div', { class: 'seg avatar-seg', role: 'tablist' }, segCharacter, segNumber, segPhoto);
-  const panel = h('div', { class: 'avatar-panel' });
-
-  setPreview(avatarSrc(profile));
-
-  const body = h(
+  const segWrap = h(
     'div',
-    { class: 'avatar-sheet' },
-    h('div', { class: 'avatar-current' }, previewSlot, h('div', { class: 'avatar-current-main' }, previewName, previewNote)),
-    seg,
-    panel,
+    { class: 'av-tabs', role: 'tablist', 'aria-label': '프로필 종류' },
+    tabSolid,
+    tabCharacter,
+    tabNumber,
   );
+  const panel = h('div', { class: 'av-panel' });
 
-  function markTabs() {
-    segCharacter.classList.toggle('is-active', tab === 'character');
-    segCharacter.setAttribute('aria-selected', tab === 'character' ? 'true' : 'false');
-    segNumber.classList.toggle('is-active', tab === 'number');
-    segNumber.setAttribute('aria-selected', tab === 'number' ? 'true' : 'false');
-    segPhoto.classList.toggle('is-active', tab === 'photo');
-    segPhoto.setAttribute('aria-selected', tab === 'photo' ? 'true' : 'false');
-  }
+  const body = h('div', { class: 'av-sheet' }, hero, segWrap, panel, note, fileInput);
 
   function setTab(next) {
     if (tab === next) return;
     tab = next;
-    markTabs();
-    render();
+    note.hidden = true;
+    renderPanel();
   }
 
-  /** 프로필 두 값을 바꾸고 화면 전체가 새 아바타로 다시 그려지게 한다. */
-  async function save({ presetKey = null, photoPath = null, dropOldPhoto = null, message = '' } = {}) {
+  // -------------------------------------------------------------------------
+  // 미리보기 · 저장 가능 상태
+  // -------------------------------------------------------------------------
+
+  function savedFallback() {
+    if (savedPhoto && !photoDropped) return { src: avatarSrc(profile), sub: '내 사진' };
+    if (savedNumber !== null) return { src: numberAvatarSrc(savedNumber), sub: `숫자 ${savedNumber}` };
+    if (savedSolid !== null) return { src: solidAvatarSrc(savedSolid), sub: solidSubtitle(savedSolid) };
+    return { src: presetSrc(savedPreset), sub: presetMeta(savedPreset).sub };
+  }
+
+  function previewState() {
+    if (photo) return { src: photo.url, sub: '내 사진' };
+    if (!picked[tab]) return savedFallback();
+    if (tab === 'solid') return solid ? { src: solidAvatarSrc(solid), sub: solidSubtitle(solid) } : { src: null, sub: '단색' };
+    if (tab === 'character') return { src: presetSrc(preset), sub: presetMeta(preset).sub };
+    const n = normalizeAvatarNumber(numberText);
+    if (n !== null) return { src: numberAvatarSrc(n), sub: `숫자 ${n}` };
+    return { src: null, sub: '숫자 배지' };
+  }
+
+  function isDirty() {
+    if (photo) return true;
+    if (savedPhoto && photoDropped && !picked[tab]) return true;
+    if (!picked[tab]) return false;
+    if (tab === 'solid') return savedPhoto || savedNumber !== null || savedSolid !== solid;
+    if (tab === 'character') return savedPhoto || savedNumber !== null || savedSolid !== null || preset !== savedPreset;
+    const n = normalizeAvatarNumber(numberText);
+    return n !== null && (savedPhoto || savedNumber !== n || savedSolid !== null);
+  }
+
+  function canSave() {
     if (busy) return false;
+    if (!isDirty()) return false;
+    if (!photo && tab === 'number' && picked.number && normalizeAvatarNumber(numberText) === null) return false;
+    if (!photo && tab === 'solid' && picked.solid && !solid) return false;
+    return true;
+  }
+
+  function paint() {
+    const view = previewState();
+    if (view.src) setChildren(heroFace, h('img', { class: 'av-hero-img', src: view.src, alt: '' }));
+    else setChildren(heroFace, h('span', { class: 'av-hero-empty', 'aria-hidden': 'true' }, '#'));
+    heroSub.textContent = view.sub;
+    photoClear.hidden = !(savedPhoto && !photoDropped && !photo);
+    tabSolid.classList.toggle('is-active', tab === 'solid');
+    tabSolid.setAttribute('aria-selected', tab === 'solid' ? 'true' : 'false');
+    tabCharacter.classList.toggle('is-active', tab === 'character');
+    tabCharacter.setAttribute('aria-selected', tab === 'character' ? 'true' : 'false');
+    tabNumber.classList.toggle('is-active', tab === 'number');
+    tabNumber.setAttribute('aria-selected', tab === 'number' ? 'true' : 'false');
+    saveButton.disabled = !canSave();
+  }
+
+  function renderPanel() {
+    segWrap.hidden = Boolean(photo);
+    setChildren(
+      panel,
+      photo ? photoPanel() : tab === 'solid' ? solidPanel() : tab === 'character' ? characterPanel() : numberPanel(),
+    );
+    paint();
+  }
+
+  // -------------------------------------------------------------------------
+  // 저장 — 오른쪽 위 '저장'을 누를 때 한 번에
+  // -------------------------------------------------------------------------
+  async function save() {
+    if (!canSave()) return;
     busy = true;
+    saveButton.disabled = true;
+    saveButton.textContent = '저장 중…';
+    note.hidden = true;
     try {
+      let presetKey = null;
+      let photoPath = null;
+      let message = '';
+      if (photo) {
+        const blob = await renderCropBlob();
+        photoPath = await avatars.upload(blob, { uid: state.profile?.id });
+        presetKey = null;
+        message = '프로필 사진을 저장했습니다.';
+      } else if (tab === 'solid') {
+        const key = solidPresetKey(solid);
+        if (!key) return;
+        presetKey = key;
+        message = '단색 프로필로 바꿨습니다.';
+      } else if (tab === 'number') {
+        const n = normalizeAvatarNumber(numberText);
+        if (n === null) return;
+        presetKey = numberPresetKey(n);
+        message = `숫자 ${n} 프로필로 바꿨습니다.`;
+      } else {
+        presetKey = preset;
+        message = '캐릭터를 바꿨습니다.';
+      }
       state.profile = await profiles.update({ avatar_preset: presetKey, avatar_path: photoPath });
-      if (dropOldPhoto) await avatars.remove(dropOldPhoto);
+      if (savedPhoto && profile.avatar_path) await avatars.remove(profile.avatar_path).catch(() => undefined);
       await loadMembers().catch(() => undefined);
-      toast(message || (photoPath ? '프로필 사진을 저장했습니다.' : '캐릭터를 바꿨습니다.'), { kind: 'ok' });
+      toast(message, { kind: 'ok' });
       sheet?.close();
       onSaved?.();
-      return true;
     } catch (error) {
       const code = String(error?.code || error?.body?.code || '');
+      const kind = !photo && tab === 'solid' ? '단색' : !photo && tab === 'number' ? '숫자' : '';
+      const what = kind ? `${kind} 프로필` : '프로필';
       const message =
         code === '23514'
-          ? '지금은 숫자 프로필을 저장할 수 없어요. 잠시 후 다시 시도해 주세요.'
-          : error?.message || '저장하지 못했습니다.';
+          ? `지금은 ${what}을 저장할 수 없어요. 잠시 후 다시 시도해 주세요.`
+          : error?.message || '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.';
       if (code === '23514') {
-        // 기술 상세는 콘솔에만 남긴다(0037 이전 서버: CHECK 제약이 숫자 프리셋을 받지 않는다).
-        console.warn('[jokbal] 숫자 프로필 저장 실패(0037 이전 서버?)', code, error?.message || '');
+        // 기술 상세는 콘솔에만 남긴다(0037·0038 이전 서버: CHECK 제약이 숫자·단색 프리셋을 받지 않는다).
+        console.warn('[jokbal] 프로필 프리셋 저장 실패(0037/0038 이전 서버?)', code, error?.message || '');
       }
+      note.textContent = message;
+      note.hidden = false;
       toast(message, { kind: 'error', ms: 4200 });
-      return false;
     } finally {
       busy = false;
+      saveButton.textContent = '저장';
+      saveButton.disabled = !canSave();
     }
   }
 
   // -------------------------------------------------------------------------
-  // 1) 기본 축구 필드 + 캐릭터 9종
+  // 1) 단색 — 크림·스카이·슬레이트·미스트·네이비·그린·로즈·라벤더 8색, 5열 원형 스와치(5 + 3) (0038)
   // -------------------------------------------------------------------------
+  function activeSolidKey() {
+    if (picked.solid) return solid;
+    if (!(savedPhoto && !photoDropped) && savedNumber === null) return savedSolid;
+    return null;
+  }
+
+  function solidPanel() {
+    const active = activeSolidKey();
+    const tiles = AVATAR_SOLIDS.map((meta) => {
+      const tile = h(
+        'button',
+        {
+          class: `av-solid${meta.key === active ? ' is-active' : ''}`,
+          type: 'button',
+          title: meta.label,
+          'aria-label': `${meta.label} 단색`,
+          'aria-pressed': meta.key === active ? 'true' : 'false',
+          dataset: { solid: meta.key },
+          onclick: () => {
+            if (busy) return;
+            solid = meta.key;
+            picked.solid = true;
+            note.hidden = true;
+            grid.querySelectorAll('.av-solid').forEach((node) => {
+              const on = node === tile;
+              node.classList.toggle('is-active', on);
+              node.setAttribute('aria-pressed', on ? 'true' : 'false');
+            });
+            paint();
+          },
+        },
+        h(
+          'span',
+          { class: 'av-solid-dot', style: { background: meta.color, color: solidInk(meta.color) } },
+          h('span', { class: 'av-solid-check' }, icon('check', { size: 18, strokeWidth: 3 })),
+        ),
+      );
+      return tile;
+    });
+    const grid = h('div', { class: 'av-solid-grid', role: 'group', 'aria-label': '단색 고르기' }, ...tiles);
+    return grid;
+  }
+
+  // -------------------------------------------------------------------------
+  // 2) 캐릭터 — 기본 축구 필드 + 족발 캐릭터 9종, 5열 원형 그리드
+  // -------------------------------------------------------------------------
+  function activeCharKey() {
+    if (picked.character) return preset;
+    if (!(savedPhoto && !photoDropped) && savedNumber === null && savedSolid === null) return savedPreset;
+    return null;
+  }
+
   function characterPanel() {
+    const active = activeCharKey();
     const tiles = AVATAR_PRESETS.map((meta) => {
       const art = h('img', { src: presetSrc(meta.key), alt: '', loading: 'lazy', decoding: 'async' });
       const tile = h(
         'button',
         {
-          class: `avatar-tile${meta.key === preset ? ' is-active' : ''}`,
+          class: `av-char${meta.key === active ? ' is-active' : ''}`,
           type: 'button',
           title: `${meta.label} · ${meta.sub}`,
           'aria-label': `${meta.label} — ${meta.sub}`,
-          'aria-pressed': meta.key === preset ? 'true' : 'false',
-          onclick: async () => {
+          'aria-pressed': meta.key === active ? 'true' : 'false',
+          onclick: () => {
             if (busy) return;
             preset = meta.key;
-            grid.querySelectorAll('.avatar-tile').forEach((node) => {
+            picked.character = true;
+            note.hidden = true;
+            grid.querySelectorAll('.av-char').forEach((node) => {
               const on = node === tile;
               node.classList.toggle('is-active', on);
               node.setAttribute('aria-pressed', on ? 'true' : 'false');
             });
-            setPreview(presetSrc(meta.key), `${meta.label} · ${meta.sub}`);
-            await save({ presetKey: meta.key, photoPath: null, dropOldPhoto: profile.avatar_path || null });
+            paint();
           },
         },
-        h('span', { class: 'avatar-tile-art' }, art),
-        h('span', { class: 'avatar-tile-label' }, meta.label),
-        h('span', { class: 'avatar-tile-check' }, icon('check', { size: 12 })),
+        h('span', { class: 'av-char-circle' }, art),
+        h('span', { class: 'av-char-label' }, meta.label),
       );
       return tile;
     });
-    const grid = h('div', { class: 'avatar-grid' }, ...tiles);
-    return h(
-      'div',
-      { class: 'stack' },
-      h('p', { class: 'avatar-hint' }, '기본 축구 필드나 캐릭터 9종 중 하나를 고르면 바로 저장됩니다.'),
-      grid,
-      h('p', { class: 'hint-box' }, '사진을 올리지 않으면 기본 축구 필드나 고른 캐릭터가 팀원 목록·참석자·게시판 작성자 자리에 함께 보입니다.'),
-    );
+    const grid = h('div', { class: 'av-char-grid', role: 'group', 'aria-label': '캐릭터 고르기' }, ...tiles);
+    return grid;
   }
 
   // -------------------------------------------------------------------------
-  // 2) 숫자 배지 — 0~99 숫자 하나를 원형 배지로
+  // 3) 숫자 — 0~99 한가운데 입력 + 자주 쓰는 번호 12개 (0037)
   // -------------------------------------------------------------------------
   function numberPanel() {
-    const existing = avatarNumber(profile);
     const input = h('input', {
-      class: 'avatar-number-input',
+      class: 'av-num-input',
       id: 'avatarNumberInput',
       type: 'text',
       inputmode: 'numeric',
@@ -184,116 +409,83 @@ export function openAvatarSheet({ onSaved } = {}) {
       maxlength: '2',
       autocomplete: 'off',
       placeholder: `${AVATAR_NUMBER_MIN}~${AVATAR_NUMBER_MAX}`,
-      value: existing !== null ? String(existing) : '',
+      value: numberText,
       'aria-label': '숫자 프로필 번호',
     });
-    const stage = h('div', { class: 'avatar-number-stage' });
-    const error = h(
-      'p',
-      { class: 'avatar-number-error', hidden: true },
-      `${AVATAR_NUMBER_MIN}부터 ${AVATAR_NUMBER_MAX} 사이 숫자 1~2자리로 입력해 주세요.`,
-    );
-    const saveButton = h(
-      'button',
-      { class: 'btn btn-primary btn-lg btn-block', type: 'button' },
-      icon('check', { size: 18 }),
-      '이 숫자로 설정',
+
+    const picks = QUICK_NUMBER_PICKS.map((n) =>
+      h(
+        'button',
+        {
+          class: 'av-pick',
+          type: 'button',
+          dataset: { n: String(n) },
+          'aria-label': `숫자 ${n}`,
+          'aria-pressed': 'false',
+          onclick: () => {
+            if (busy) return;
+            numberText = String(n);
+            input.value = String(n);
+            picked.number = true;
+            note.hidden = true;
+            syncPicks();
+            paint();
+          },
+        },
+        String(n),
+      ),
     );
 
-    function paint() {
-      const n = normalizeAvatarNumber(input.value);
-      if (n === null) {
-        stage.replaceChildren(h('span', { class: 'avatar-number-empty' }, '#'));
-        saveButton.disabled = true;
-        error.hidden = String(input.value).trim() === '';
-        if (!error.hidden) setPreview(avatarSrc(profile), `${AVATAR_NUMBER_MIN}~${AVATAR_NUMBER_MAX} 사이 숫자를 입력해 주세요.`);
-        return;
-      }
-      error.hidden = true;
-      saveButton.disabled = busy;
-      const src = numberAvatarSrc(n);
-      stage.replaceChildren(h('img', { class: 'avatar-number-img', src, alt: '' }));
-      setPreview(src, `숫자 ${n} · 숫자 배지`);
+    function syncPicks() {
+      const current = normalizeAvatarNumber(numberText);
+      picks.forEach((chip) => {
+        const on = current !== null && Number(chip.dataset.n) === current;
+        chip.classList.toggle('is-active', on);
+        chip.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
     }
 
     input.addEventListener('input', () => {
       input.value = input.value.replace(/[^\d]/g, '').slice(0, 2);
+      numberText = input.value;
+      picked.number = true;
+      note.hidden = true;
+      syncPicks();
       paint();
     });
     input.addEventListener('keydown', (event) => {
       if (event.key === 'Enter') {
         event.preventDefault();
-        saveButton.click();
+        if (canSave()) void save();
       }
-    });
-    saveButton.addEventListener('click', async () => {
-      const n = normalizeAvatarNumber(input.value);
-      if (n === null || busy) {
-        error.hidden = false;
-        return;
-      }
-      saveButton.disabled = true;
-      const ok = await save({
-        presetKey: numberPresetKey(n),
-        photoPath: null,
-        dropOldPhoto: profile.avatar_path || null,
-        message: `숫자 ${n} 프로필로 바꿨습니다.`,
-      });
-      if (!ok) saveButton.disabled = false;
     });
 
-    paint();
+    syncPicks();
 
     return h(
       'div',
-      { class: 'stack' },
-      h('p', { class: 'avatar-hint' }, '등번호처럼 0~99 숫자 하나를 피치 그린 원형 배지로 씁니다.'),
-      h(
-        'div',
-        { class: 'avatar-number-row' },
-        stage,
-        h(
-          'div',
-          { class: 'avatar-number-main' },
-          h('label', { class: 'avatar-number-label', for: 'avatarNumberInput' }, '숫자'),
-          input,
-          error,
-        ),
-      ),
-      saveButton,
-      h(
-        'p',
-        { class: 'hint-box' },
-        '고른 숫자는 팀원 목록·참석자·게시판 작성자 자리에 이 배지로 보입니다. 사진·캐릭터는 사라지고, 언제든 다시 바꿀 수 있습니다.',
-      ),
+      { class: 'av-num' },
+      input,
+      h('div', { class: 'av-picks', role: 'group', 'aria-label': '자주 쓰는 번호' }, ...picks),
     );
   }
 
   // -------------------------------------------------------------------------
-  // 3) 내 사진 (원형 크롭)
+  // 4) 내 사진 — 카메라 배지로 고르면 탭 자리에 원형 크롭이 열린다
   // -------------------------------------------------------------------------
+  function discardPhoto() {
+    if (photo?.url?.startsWith('blob:')) URL.revokeObjectURL(photo.url);
+    photo = null;
+    zoom = CROP_MIN_ZOOM;
+    offset = { x: 0, y: 0 };
+    renderPanel();
+  }
+
   function photoPanel() {
-    const fileInput = h('input', {
-      type: 'file',
-      accept: 'image/*',
-      hidden: true,
-      onchange: () => {
-        const file = fileInput.files?.[0];
-        fileInput.value = '';
-        if (file) void readPhoto(file);
-      },
-    });
-
-    const pickMain = h('span', { class: 'avatar-upload-main' }, photo ? '다른 사진 고르기' : '내 사진 고르기');
-    const pick = h(
-      'button',
-      { class: 'avatar-upload', type: 'button', onclick: () => fileInput.click() },
-      h('span', { class: 'avatar-upload-icon' }, icon('user', { size: 20 })),
-      pickMain,
-      h('span', { class: 'avatar-upload-sub' }, '휴대폰 사진첩에서 고르면 원 안에 보일 구도를 맞출 수 있습니다.'),
-    );
-
     const crop = h('div', { class: 'avatar-crop' });
+    const cropImg = h('img', { class: 'avatar-crop-img', src: photo.url, alt: '', draggable: 'false' });
+    setChildren(crop, cropImg);
+
     const zoomLabel = h('span', { class: 'avatar-zoom-value' }, `${zoom.toFixed(2).replace(/0$/, '')}×`);
     const zoomInput = h('input', {
       class: 'avatar-zoom',
@@ -310,63 +502,8 @@ export function openAvatarSheet({ onSaved } = {}) {
       },
     });
 
-    const saveButton = h(
-      'button',
-      { class: 'btn btn-primary btn-lg btn-block', type: 'button' },
-      icon('check', { size: 18 }),
-      '이 사진으로 설정',
-    );
-    saveButton.addEventListener('click', async () => {
-      if (!photo || busy) return;
-      saveButton.disabled = true;
-      const label = saveButton.lastChild;
-      if (label) label.textContent = '저장 중…';
-      try {
-        const blob = await renderCropBlob();
-        const path = await avatars.upload(blob, { uid: state.profile?.id });
-        await save({ presetKey: null, photoPath: path, dropOldPhoto: profile.avatar_path || null });
-      } catch (error) {
-        toast(error?.message || '사진을 저장하지 못했습니다.', { kind: 'error', ms: 4200 });
-        saveButton.disabled = false;
-        if (label) label.textContent = '이 사진으로 설정';
-      }
-    });
-
-    const dropButton = h(
-      'button',
-      {
-        class: 'btn btn-ghost btn-block',
-        type: 'button',
-        onclick: () => {
-          photo = null;
-          zoom = CROP_MIN_ZOOM;
-          offset = { x: 0, y: 0 };
-          mountStage();
-        },
-      },
-      '사진 빼기',
-    );
-
-    const actions = h('div', { class: 'stack', hidden: !photo }, saveButton, dropButton);
-    const stage = h(
-      'div',
-      { class: 'avatar-stage' },
-      crop,
-      h(
-        'div',
-        { class: 'avatar-zoom-row' },
-        h('span', { class: 'avatar-zoom-edge' }, '확대'),
-        zoomInput,
-        zoomLabel,
-      ),
-      h('p', { class: 'avatar-hint' }, '원 안에 보일 부분을 손가락으로 끌어 맞추고, 슬라이더로 확대합니다.'),
-      actions,
-    );
-
-    let cropImg = null;
-
     function applyCrop() {
-      if (!photo || !cropImg) return null;
+      if (!photo) return;
       const layout = cropLayout({
         imgW: photo.width,
         imgH: photo.height,
@@ -380,29 +517,11 @@ export function openAvatarSheet({ onSaved } = {}) {
       cropImg.style.height = `${layout.height}px`;
       cropImg.style.left = `calc(50% + ${layout.offsetX.toFixed(2)}px)`;
       cropImg.style.top = `calc(50% + ${layout.offsetY.toFixed(2)}px)`;
-      return layout;
-    }
-
-    function mountStage() {
-      stage.hidden = !photo;
-      actions.hidden = !photo;
-      zoomInput.value = String(zoom);
-      zoomLabel.textContent = `${zoom.toFixed(2).replace(/0$/, '')}×`;
-      pickMain.textContent = photo ? '다른 사진 고르기' : '내 사진 고르기';
-      if (!photo) {
-        cropImg = null;
-        setChildren(crop);
-        return;
-      }
-      cropImg = h('img', { class: 'avatar-crop-img', src: photo.url, alt: '', draggable: 'false' });
-      setChildren(crop, cropImg);
-      applyCrop();
     }
 
     // 끌어서 위치 이동(터치·마우스 공통). 크롭 원 밖으로는 계산에서 잘라 낸다.
     let drag = null;
     crop.addEventListener('pointerdown', (event) => {
-      if (!photo) return;
       drag = { id: event.pointerId, x: event.clientX, y: event.clientY, ox: offset.x, oy: offset.y };
       crop.setPointerCapture?.(event.pointerId);
       crop.classList.add('is-dragging');
@@ -421,33 +540,27 @@ export function openAvatarSheet({ onSaved } = {}) {
     crop.addEventListener('pointerup', endDrag);
     crop.addEventListener('pointercancel', endDrag);
 
-    mountStage();
+    applyCrop();
 
     return h(
       'div',
-      { class: 'stack' },
-      fileInput,
-      pick,
-      stage,
-      hasPhoto(profile)
-        ? h(
-            'button',
-            {
-              class: 'avatar-photo-clear',
-              type: 'button',
-              onclick: () => void save({ presetKey: preset, photoPath: null, dropOldPhoto: profile.avatar_path || null, message: '사진을 지웠습니다.' }),
-            },
-            icon('trash', { size: 15 }),
-            '사진 지우고 캐릭터로 돌아가기',
-          )
-        : null,
-      h('p', { class: 'hint-box' }, '저장하면 256×256으로 줄여 앱 저장소(avatars)에 올라가고, 같은 팀원에게 이 사진이 보입니다.'),
+      { class: 'av-photo' },
+      crop,
+      h('div', { class: 'avatar-zoom-row' }, h('span', { class: 'avatar-zoom-edge' }, '확대'), zoomInput, zoomLabel),
+      h('button', { class: 'av-photo-clear is-inline', type: 'button', onclick: discardPhoto }, '사진 빼기'),
     );
   }
 
   // 원 안에 보이는 구도 그대로 256×256 JPEG를 만든다.
   async function renderCropBlob() {
-    const layout = applyCropLayout();
+    const layout = cropLayout({
+      imgW: photo.width,
+      imgH: photo.height,
+      view: CROP_VIEW,
+      zoom,
+      offsetX: offset.x,
+      offsetY: offset.y,
+    });
     const canvas = document.createElement('canvas');
     canvas.width = AVATAR_SIZE;
     canvas.height = AVATAR_SIZE;
@@ -467,8 +580,6 @@ export function openAvatarSheet({ onSaved } = {}) {
     });
   }
 
-  let applyCropLayout = () => cropLayout({ imgW: photo.width, imgH: photo.height, view: CROP_VIEW, zoom, offsetX: offset.x, offsetY: offset.y });
-
   async function readPhoto(file) {
     if (file.size > AVATAR_MAX_BYTES) {
       toast('사진은 20MB 이하로 올려 주세요.', { kind: 'error' });
@@ -484,30 +595,29 @@ export function openAvatarSheet({ onSaved } = {}) {
       photo = loaded;
       zoom = CROP_MIN_ZOOM;
       offset = { x: 0, y: 0 };
-      setPreview(photo.url, '원 안에 보일 구도를 맞춘 뒤 저장하세요.');
-      setChildren(panel, photoPanel());
+      note.hidden = true;
+      renderPanel();
     } catch {
       toast('사진을 열지 못했습니다. 다른 사진으로 시도해 주세요.', { kind: 'error', ms: 4200 });
     }
   }
 
-  function render() {
-    const current = state.profile || profile;
-    const currentNumber = avatarNumber(current);
-    previewNote.textContent = hasPhoto(current)
-      ? '지금은 내 사진을 쓰고 있습니다.'
-      : currentNumber !== null
-        ? `숫자 ${currentNumber} · 숫자 배지`
-        : '기본 축구 필드·캐릭터·숫자 배지를 고르거나 내 사진을 올립니다.';
-    setChildren(panel, tab === 'character' ? characterPanel() : tab === 'number' ? numberPanel() : photoPanel());
-  }
-
-  markTabs();
-  render();
+  renderPanel();
 
   sheet = openSheet({
-    title: '프로필 사진',
-    subtitle: '기본 축구 필드·캐릭터·숫자 배지를 고르거나, 내 사진을 원형으로 잘라 쓸 수 있습니다.',
+    title: '프로필 변경',
+    sheetClass: 'avatar-min-sheet',
+    customHead: ({ close }) =>
+      h(
+        'div',
+        { class: 'av-head' },
+        h('button', { class: 'av-back', type: 'button', 'aria-label': '닫기', onclick: close }, icon('back', { size: 20 })),
+        h('h2', { class: 'av-title' }, '프로필 변경'),
+        saveButton,
+      ),
+    onClose: () => {
+      if (photo?.url?.startsWith('blob:')) URL.revokeObjectURL(photo.url);
+    },
     render: (target) => target.appendChild(body),
   });
   return sheet;
