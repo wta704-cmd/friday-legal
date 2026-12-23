@@ -1638,8 +1638,6 @@ html[data-theme='dark'] .pitch-empty-action,
 html[data-theme='dark'] .type-chip.is-practice,
 html[data-theme='dark'] .attend-bar,
 html[data-theme='dark'] .stat-table tr.is-rest td,
-html[data-theme='dark'] .tier-badge.t-c,
-html[data-theme='dark'] .tier-badge.t-rookie,
 html[data-theme='dark'] .board-tag.t-closed {
   background: var(--surface-2);
   color: var(--ink-2);
@@ -1661,15 +1659,42 @@ html[data-theme='dark'] .kpi.tone-amber .kpi-icon,
 html[data-theme='dark'] .hint-box.is-warn,
 html[data-theme='dark'] .venue-warn,
 html[data-theme='dark'] .board-card .date-block.is-transfer,
-html[data-theme='dark'] .board-tag.t-transfer,
-html[data-theme='dark'] .tier-badge.t-s {
+html[data-theme='dark'] .board-tag.t-transfer {
   background: rgba(245, 166, 35, 0.16);
   color: #fbbf24;
 }
 
-html[data-theme='dark'] .tier-badge.t-ss {
-  background: rgba(245, 166, 35, 0.32);
+/* 0036 — 1티어~6티어 배지(다크). 라이트와 같은 금색→초록→파랑→보라→회색 순서다.
+   t-3은 예전 A배지가 진한 초록 글자(#06401d)로 배경에 묻히던 대비를 밝은 민트(#86efac)로 고쳤다. */
+html[data-theme='dark'] .tier-badge.t-1 {
+  background: rgba(245, 166, 35, 0.34);
   color: #ffe08a;
+}
+
+html[data-theme='dark'] .tier-badge.t-2 {
+  background: rgba(245, 166, 35, 0.16);
+  color: #fbbf24;
+}
+
+html[data-theme='dark'] .tier-badge.t-3 {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .tier-badge.t-4 {
+  background: rgba(96, 165, 250, 0.20);
+  color: #93c5fd;
+}
+
+html[data-theme='dark'] .tier-badge.t-5 {
+  background: rgba(167, 139, 250, 0.20);
+  color: #c4b5fd;
+}
+
+html[data-theme='dark'] .tier-badge.t-6 {
+  background: var(--surface-2);
+  color: var(--ink-2);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 
 html[data-theme='dark'] .kpi.tone-red .kpi-icon,

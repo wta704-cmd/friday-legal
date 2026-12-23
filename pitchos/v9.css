@@ -167,6 +167,11 @@ html[data-theme='dark'] .chip.is-active {
   color: #0b0f14;
 }
 
+/* 다크 활성 칩은 밝은 바탕에 어두운 글자라, 흰색으로 굳어 있던 개수(chip-count)도 어둡게 맞춘다. */
+html[data-theme='dark'] .chip.is-active .chip-count {
+  color: rgba(11, 15, 20, 0.72);
+}
+
 .chip-row {
   gap: 6px;
 }

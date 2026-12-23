@@ -351,7 +351,7 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
           roleValue,
         );
 
-        // 티어 — 컴팩트 칩 5개
+        // 티어 — 컴팩트 칩 6개 (1티어~6티어)
         const tierControl = tierChipRow({
           value: tier,
           onChange: (value) => {

@@ -350,23 +350,31 @@ html[data-theme='dark'] .ux-fieldinput {
 
 .ux-tier {
   display: inline-flex;
-  gap: 5px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
 }
 
+/* 0036 — 티어가 1티어~6티어(6칸)로 늘어 한 줄에 꽉 차므로 칸을 균등하게 나눈다.
+   글자는 11.5px·공백 4px로 줄여 390px 화면에서도 '1티어'가 잘리지 않는다. */
 .ux-tierchip {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 34px;
+  flex: 1 1 0;
+  min-width: 0;
   height: 32px;
-  padding: 0 9px;
+  padding: 0 4px;
   border: 1px solid var(--ux-line);
   border-radius: 10px;
   background: var(--ux-card);
   color: var(--ink-2);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 800;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  white-space: nowrap;
 }
 
 html[data-theme] .ux-tierchip:not(.is-active) {
@@ -377,6 +385,27 @@ html[data-theme] .ux-tierchip:not(.is-active) {
   border-color: var(--brand);
   background: var(--brand);
   color: #fff;
+}
+
+/* 좁은 화면(360px 이하)에서도 '1티어'~'6티어' 여섯 칸이 안 잘리게 글자를 한 단계 줄인다. */
+@media (max-width: 374px) {
+  .ux-tier {
+    gap: 3px;
+  }
+
+  .ux-tierchip {
+    padding: 0 2px;
+    font-size: 10.5px;
+    letter-spacing: -0.04em;
+  }
+}
+
+@media (max-width: 339px) {
+  .ux-tierchip {
+    padding: 0 1px;
+    font-size: 10px;
+    letter-spacing: -0.05em;
+  }
 }
 
 /* 종목 미니 세그먼트 (풋살 / 축구) */

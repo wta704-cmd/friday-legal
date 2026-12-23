@@ -2,7 +2,7 @@
 //
 //   · 선택 컨트롤 규칙
 //       2–4개 핵심·배타적   → 세그먼트(.v3-seg / .ux-sport)
-//       3–5개 빠른 비교     → 컴팩트 칩 행(.ux-tierchip / .ux-pos)
+//       3–6개 빠른 비교     → 컴팩트 칩 행(.ux-tierchip / .ux-pos)
 //       6개↑ · 설명이 김    → 1줄 행 + 공통 바텀 피커(openPicker)
 //       자주 안 바꾸는 옵션 → 접기 아코디언(uxAccordion)
 //       되돌릴 수 없는 위험 → 분리된 하단 위험 구역(.sheet-danger)
@@ -193,7 +193,7 @@ export function openPicker({ title, subtitle = null, options = [], value = null,
 }
 
 // ---------------------------------------------------------------------------
-// 티어 — 컴팩트 칩 6개 (다시 누르면 미지정)
+// 티어 — 컴팩트 칩 6개 (1티어~6티어, 다시 누르면 미지정)
 // ---------------------------------------------------------------------------
 
 export function tierChipRow({ value = null, onChange = null, disabled = false }) {

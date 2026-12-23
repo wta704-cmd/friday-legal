@@ -53,10 +53,10 @@ export const BLOCKED_EXTENSIONS = [
 ];
 
 export const TEMPLATE_ROWS = [
-  ['김민수', 'S', 'FW'],
-  ['이준호', 'A', 'DF'],
-  ['박지훈', 'B', 'MF'],
-  ['최유진', '루키', 'GK'],
+  ['김민수', '2티어', 'FW'],
+  ['이준호', '3티어', 'DF'],
+  ['박지훈', '4티어', 'MF'],
+  ['최유진', '6티어', 'GK'],
 ];
 
 // ---------------------------------------------------------------------------
@@ -98,26 +98,46 @@ export function sanitizeCell(value, { maxLength = MAX_NAME_LENGTH } = {}) {
 // 티어 · 포지션 화이트리스트
 // ---------------------------------------------------------------------------
 
+// 0036 — 티어는 1티어~6티어('1'..'6'). 예전 표기(SS·S·A·B·C·rookie)와 이름도 같은 번호로 받는다.
 const TIER_ALIASES = new Map([
-  ['ss', 'SS'],
-  ['신계', 'SS'],
-  ['s', 'S'],
-  ['에이스', 'S'],
-  ['a', 'A'],
-  ['주전', 'A'],
-  ['b', 'B'],
-  ['평균', 'B'],
-  ['c', 'C'],
-  ['성장', 'C'],
-  ['rookie', 'rookie'],
-  ['루키', 'rookie'],
-  ['신인', 'rookie'],
-  ['r', 'rookie'],
+  ['1', '1'],
+  ['1티어', '1'],
+  ['1t', '1'],
+  ['ss', '1'],
+  ['신계', '1'],
+  ['2', '2'],
+  ['2티어', '2'],
+  ['2t', '2'],
+  ['s', '2'],
+  ['에이스', '2'],
+  ['3', '3'],
+  ['3티어', '3'],
+  ['3t', '3'],
+  ['a', '3'],
+  ['주전', '3'],
+  ['4', '4'],
+  ['4티어', '4'],
+  ['4t', '4'],
+  ['b', '4'],
+  ['평균', '4'],
+  ['5', '5'],
+  ['5티어', '5'],
+  ['5t', '5'],
+  ['c', '5'],
+  ['성장', '5'],
+  ['성장 중', '5'],
+  ['6', '6'],
+  ['6티어', '6'],
+  ['6t', '6'],
+  ['rookie', '6'],
+  ['루키', '6'],
+  ['신인', '6'],
+  ['r', '6'],
 ]);
 
-export const TIER_VALUES = ['SS', 'S', 'A', 'B', 'C', 'rookie'];
+export const TIER_VALUES = ['1', '2', '3', '4', '5', '6'];
 
-/** 티어 문자열 → SS/S/A/B/C/rookie. 모르는 값은 null(경고는 parseRoster가 남긴다). */
+/** 티어 문자열 → '1'~'6'. 모르는 값은 null(경고는 parseRoster가 남긴다). */
 export function normalizeTier(value) {
   const key = String(value ?? '').trim().toLowerCase();
   if (!key) return null;
@@ -533,7 +553,7 @@ function emptyResult(delimiter, headerFound, errors) {
 
 /** 미리보기 머리에 쓰는 숫자: 인원 · 티어 분포 · 포지션 분포. */
 export function summarizeRoster(parsed) {
-  const tiers = { SS: 0, S: 0, A: 0, B: 0, C: 0, rookie: 0, none: 0 };
+  const tiers = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0, none: 0 };
   const groups = { GK: 0, DF: 0, MF: 0, FW: 0, none: 0 };
   for (const row of parsed?.rows || []) {
     if (row.errors.length) continue;

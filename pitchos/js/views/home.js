@@ -2208,7 +2208,7 @@ function scrimmagePlayers(match, rows) {
 function tierBadge(player) {
   if (!player.tier) return h('span', { class: 'tier-badge is-empty' }, '티어');
   const meta = tierOf(player.tier);
-  return h('span', { class: `tier-badge t-${String(player.tier).toLowerCase()}` }, meta?.label || player.tier);
+  return h('span', { class: `tier-badge t-${player.tier}` }, meta?.label || player.tier);
 }
 
 function jerseyDot(color) {
@@ -2396,9 +2396,9 @@ function openRosterImportSheet(match, rows, { onSaved } = {}) {
   });
 
   function tierText(tiers) {
-    const parts = ['SS', 'S', 'A', 'B', 'C', 'rookie']
+    const parts = ['1', '2', '3', '4', '5', '6']
       .filter((key) => tiers[key])
-      .map((key) => `${key === 'rookie' ? '루키' : key} ${tiers[key]}`);
+      .map((key) => `${key}티어 ${tiers[key]}`);
     if (tiers.none) parts.push(`미지정 ${tiers.none}`);
     return parts.join(' · ') || '—';
   }

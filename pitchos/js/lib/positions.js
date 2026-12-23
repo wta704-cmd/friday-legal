@@ -5,19 +5,15 @@
 // GK/DF/MF/FW를 파생하는 규칙은 0013 마이그레이션의 position_group()과 같아야 한다
 // (라인업 자동 배분·전술판이 이 넓은 구분을 쓴다).
 
-// 0035 — 맨 앞 SS(신계)가 최상위, 그 아래 S·A·B·C·rookie 순(높은 티어부터).
+// 0036 — 1티어(최상위) ~ 6티어(루키). 값은 숫자 문자열 '1'..'6'이고 높은 티어부터다.
+// (예전 'SS'·'S'·'A'·'B'·'C'·'rookie'는 0036 마이그레이션이 '1'..'6'으로 옮긴다.)
 export const TIERS = [
-  { value: 'SS', label: 'SS', name: '신계', desc: '경기 결과를 직접 지배하는 최상위 기량이에요.' },
-  { value: 'S', label: 'S', name: '에이스', desc: '경기 흐름을 바꾸는 팀의 에이스 기량이에요.' },
-  { value: 'A', label: 'A', name: '주전', desc: '안정적인 기량과 판단으로 팀을 이끌어요.' },
-  { value: 'B', label: 'B', name: '평균', desc: '기본기가 탄탄하고 경기 운영이 됩니다.' },
-  { value: 'C', label: 'C', name: '성장 중', desc: '기본기는 갖췄고 실전 경험을 쌓는 단계예요.' },
-  {
-    value: 'rookie',
-    label: '루키',
-    name: '첫 시즌',
-    desc: '규칙과 기본 동작부터 익히는 단계예요.',
-  },
+  { value: '1', label: '1티어', name: '최상위', desc: '경기 결과를 직접 지배하는 최상위 기량이에요.' },
+  { value: '2', label: '2티어', name: '에이스', desc: '경기 흐름을 바꾸는 팀의 에이스 기량이에요.' },
+  { value: '3', label: '3티어', name: '주전', desc: '안정적인 기량과 판단으로 팀을 이끌어요.' },
+  { value: '4', label: '4티어', name: '평균', desc: '기본기가 탄탄하고 경기 운영이 됩니다.' },
+  { value: '5', label: '5티어', name: '성장 중', desc: '기본기는 갖췄고 실전 경험을 쌓는 단계예요.' },
+  { value: '6', label: '6티어', name: '루키', desc: '규칙과 기본 동작부터 익히는 단계예요.' },
 ];
 
 export const SOCCER_POSITIONS = [
@@ -125,9 +121,10 @@ export function normalizeMode(mode) {
 }
 
 export function tierOf(value) {
-  if (!value) return null;
-  const key = String(value).toLowerCase();
-  return TIERS.find((tier) => tier.value.toLowerCase() === key) || null;
+  if (value == null) return null;
+  const key = String(value).trim();
+  if (!key) return null;
+  return TIERS.find((tier) => tier.value === key) || null;
 }
 
 export function tierLabel(value) {

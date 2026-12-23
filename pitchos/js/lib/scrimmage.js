@@ -10,10 +10,10 @@
 //   3. 전주·전전주 중복 최소화(2026-12-15 추가) — 1·2를 해치지 않는 선에서,
 //      직전 자체전에서 같은 팀이었던 선수 쌍이 또 같은 팀이 되지 않게 섞는다.
 //
-// 티어 점수는 팀 화면의 티어(0013 · 0035)와 같은 값: SS=6, S=5, A=4, B=3, C=2, 루키=1, 미지정=3.
-// 0035에서 맨 위 SS(신계)가 생기면서 기존 간격(1점)을 그대로 이어 SS=6을 붙였다.
+// 티어 점수는 팀 화면의 티어(0036)와 같은 값: 1티어=6, 2티어=5, 3티어=4, 4티어=3, 5티어=2, 6티어=1, 미지정=3.
+// (0036에서 티어 값을 '1'..'6'으로 통일하면서 1티어가 가장 높은 점수가 됐다.)
 
-export const TIER_SCORE = { ss: 6, s: 5, a: 4, b: 3, c: 2, rookie: 1 };
+export const TIER_SCORE = { 1: 6, 2: 5, 3: 4, 4: 3, 5: 2, 6: 1 };
 export const UNKNOWN_TIER_SCORE = 3;
 
 /** 포지션 표시 순서(골키퍼 → 수비 → 중원 → 공격 → 미지정). */
@@ -27,10 +27,10 @@ export const TEAM_PRESETS = [
 
 export const TEAM_COUNTS = [2, 3];
 
-/** 티어 문자열(SS/S/A/B/C/rookie/null) → 점수. 모르는 값은 미지정과 같이 3. */
+/** 티어 문자열('1'..'6'/null) → 점수. 모르는 값은 미지정과 같이 3. */
 export function tierScore(value) {
-  if (!value) return UNKNOWN_TIER_SCORE;
-  const key = String(value).trim().toLowerCase();
+  if (value == null) return UNKNOWN_TIER_SCORE;
+  const key = String(value).trim();
   return Object.prototype.hasOwnProperty.call(TIER_SCORE, key) ? TIER_SCORE[key] : UNKNOWN_TIER_SCORE;
 }
 
