@@ -99,6 +99,8 @@ export function sanitizeCell(value, { maxLength = MAX_NAME_LENGTH } = {}) {
 // ---------------------------------------------------------------------------
 
 const TIER_ALIASES = new Map([
+  ['ss', 'SS'],
+  ['신계', 'SS'],
   ['s', 'S'],
   ['에이스', 'S'],
   ['a', 'A'],
@@ -113,9 +115,9 @@ const TIER_ALIASES = new Map([
   ['r', 'rookie'],
 ]);
 
-export const TIER_VALUES = ['S', 'A', 'B', 'C', 'rookie'];
+export const TIER_VALUES = ['SS', 'S', 'A', 'B', 'C', 'rookie'];
 
-/** 티어 문자열 → S/A/B/C/rookie. 모르는 값은 null(경고는 parseRoster가 남긴다). */
+/** 티어 문자열 → SS/S/A/B/C/rookie. 모르는 값은 null(경고는 parseRoster가 남긴다). */
 export function normalizeTier(value) {
   const key = String(value ?? '').trim().toLowerCase();
   if (!key) return null;
@@ -531,7 +533,7 @@ function emptyResult(delimiter, headerFound, errors) {
 
 /** 미리보기 머리에 쓰는 숫자: 인원 · 티어 분포 · 포지션 분포. */
 export function summarizeRoster(parsed) {
-  const tiers = { S: 0, A: 0, B: 0, C: 0, rookie: 0, none: 0 };
+  const tiers = { SS: 0, S: 0, A: 0, B: 0, C: 0, rookie: 0, none: 0 };
   const groups = { GK: 0, DF: 0, MF: 0, FW: 0, none: 0 };
   for (const row of parsed?.rows || []) {
     if (row.errors.length) continue;

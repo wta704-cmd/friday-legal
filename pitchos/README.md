@@ -253,7 +253,7 @@ HTTPS여야 서비스워커와 "홈 화면에 추가"가 동작합니다.
   `.csv · .tsv · .txt`만 받고(1MB·200명), `.xlsm`·`.xls`·`.exe`·`.js`·`.html` 등 매크로·실행 파일은
   선택 단계에서 거부합니다. UTF-8(BOM 포함)을 먼저 읽고 실패하면 한국어 엑셀의 EUC-KR로 다시 읽으며,
   셀이 `=`, `+`, `-`, `@`, 탭, CR로 시작하면 그 접두사를 벗겨 **수식 인젝션을 무력화**합니다(꺾쇠 `<>`도 제거).
-  티어(`S·A·B·C·루키`)와 포지션(`GK·DF·MF·FW` + `positions.js`의 `CB·CDM·LW·ST·FIXO·ALA·PIVO` …)는
+  티어(`SS·S·A·B·C·루키`)와 포지션(`GK·DF·MF·FW` + `positions.js`의 `CB·CDM·LW·ST·FIXO·ALA·PIVO` …)는
   화이트리스트로만 정규화하고, 모르는 값은 비운 뒤 경고로 알립니다.
 - 올린 명단은 **미리보기**(인원·티어·포지션 분포·경고)를 거쳐, 확인하면 ① 이름이 맞는 팀원의
   티어·포지션을 `set_member_profile` RPC로 일괄 반영하고 ② 이름이 없는 사람(미가입 용병)까지 포함한
@@ -276,11 +276,61 @@ HTTPS여야 서비스워커와 "홈 화면에 추가"가 동작합니다.
 이론값 검증: 10명을 5:5로 나누면 겹침 8쌍이 최소, 9명을 3팀으로 나누면 0쌍 — 테스트가 그 값을 확인합니다
 (`tests/scrimmage.test.js`, `tests/rosterImport.test.js`).
 
+## 전수 간격 · UI/UX 개편 (web-0.18.0, 캐시 v56)
+
+전 화면·시트·폼의 간격과 선택 컨트롤을 한 체계로 맞췄습니다. DB 마이그레이션 없이 웹 UI만 바뀝니다.
+
+- **새 레이어 `ux.css`** — `index.html`에서 `app → refine → v3 → v9 → pitch-bg → ux` 순서로 읽습니다.
+  - 간격 토큰: `--ux-gutter: 18px` · `--ux-row-h: 54px` · `--ux-row-h-tight: 48px` · `--ux-card-r: 16px`.
+  - **safe-area**: 푸터가 없는 시트는 `.sheet:not(.has-footer) .sheet-body`가 `env(safe-area-inset-bottom)`만큼
+    아래를 비우고, 푸터가 있는 시트는 `.sheet-footer`가 맡습니다. `.content`는
+    `탭바 + safe-area + 28px`로 통일했습니다.
+  - 컴팩트 그룹(`.ux-list/.ux-row`) · 1줄 프로필 헤더(`.ux-head`) · 미니 탭(`.ux-tabs`) ·
+    티어 칩(`.ux-tierchip`) · 종목 미니 세그(`.ux-sport`) · 풋살 포지션 칩(`.ux-pos`) ·
+    바텀 피커(`.ux-picklist/.ux-pick`) · 접기(`.ux-adv`) · 위험 구역(`.sheet-danger.ux-danger`).
+  - 기존 폼 세그먼트(`.seg-field .vote-btn`)도 새 시트의 `.v3-seg`와 같은 모양으로 맞췄습니다.
+- **공통 UI 조각 `js/lib/ux.js`** — `uxGroup`·`uxRow`·`uxFieldRow`·`uxCap`·`uxProfileHead`·
+  **`openPicker`(공통 바텀 피커)** · `tierChipRow` · `sportMiniSeg` · **`createPositionControl`**
+  (풋살 4칩 / 축구 10종 피커) · `uxAccordion` · `sheetDanger`.
+- **선택 컨트롤 규칙**: 2~4개 핵심·배타적 = 세그먼트(`.v3-seg`), 3~5개 빠른 비교 = 컴팩트 칩,
+  6개↑·설명이 김 = 1줄 행 + 공통 바텀 피커(배지·아이콘 + 1줄 설명 + 체크/잠금), 자주 안 바꾸는
+  고급 옵션 = 접기, 되돌릴 수 없는 동작 = 하단 위험 구역. `hint-box` 남발은 항목별 1줄 캡션(`.ux-cap`)으로 정리.
+- **팀원 상세 시트(`team.js:memberSheet`)** — 1줄 프로필 헤더(아바타 + 이름·직책 배지 + 포지션·등번호·나이)
+  + 미니 탭 `정보 / 출석 / 관리`(관리 탭은 내보낼 수 있는 운영진에게만) + 컴팩트 그룹
+  (`직책 [선수 ▾]` → 바텀 피커 · 티어 칩 5개 · 포지션 미니 세그 + 풋살 칩 4 / 축구 10종 피커 · 등번호) +
+  `이번 달 출석` 1줄 요약(→ 출석 탭). `팀에서 내보내기`는 `관리` 탭 맨 아래 `.sheet-danger`.
+  `handsOverPresidency` 회장 위임 안내·저장 흐름은 그대로입니다. 실측: 본문 1,156px(스크롤) → **448px(스크롤 0)**.
+- **가입 전 팀원 시트(`preMembers.js`)** — 같은 컴팩트 레이아웃. `계정 연결`은 1줄 행 + 계정 피커
+  (아바타 + 이름 + 직책)이고, 고른 계정은 `이 계정으로 연결`로 한 번 더 확인합니다. `연결 해제`·`명단에서 삭제`는
+  하단 위험 구역. 실측: 본문 1,602px → **600px(스크롤 0)**.
+- **가입 시트(`teamForms.js:openJoinTeam`)** — 복제된 `pos-list`를 없애고 같은 `createPositionControl`을 씁니다.
+  팀 만들기·수정의 종목 선택도 세그먼트로 정리.
+- **경기 만들기(`home.js:openCreateMatch`)** — 종류 2단 세그 → `매칭 / 자체전 / 팀 연습` 1단 3지선다,
+  경기 일시·상대 팀 이름·구장은 1줄 행, `고급 설정` 접기(실내 구장 스위치 + 투표 마감·쿼터 요약).
+  실측: 685px → **351px 본문(시트 505px, 스크롤 0)**.
+- **그 밖** — 마이 프로필 수정: 기본 종목 세그먼트 + `신체 정보 (선택)` 접기 · 회비 수기 추가: 입금/출금 세그먼트 +
+  입금 팀원 바텀 피커 · 구장 4점 등록: 위도·경도 8칸을 `좌표 직접 입력` 접기로, 네 귀퉁이는 1줄 행 `[현재 위치]` ·
+  게시판 `segRow`: 2~3개 배타 선택은 세그먼트, 다중·5개는 칩 그리드.
+- 시트 겹침: `openSheet`가 깊이마다 z-index를 올리고(바텀 피커가 상세 시트 위에), Esc는 맨 위 시트만 닫습니다.
+- 검증: `tests/ux.test.js`(10개) 포함 로컬 `node --test` 전체 통과, 실DB 읽기 전용 390×844 @2x 캡처
+  (`downloads/jokbal-ux-v56/`)에서 가로 넘침 0건·탭바 가림 0건.
+
+## 티어 6단계 SS(신계) 확장 (0035, 2026-12-23)
+
+- 티어가 5단계(`S·A·B·C·루키`)에서 6단계로 넓어집니다: **SS(신계) · S(에이스) · A(주전) · B(평균) · C(성장 중) · 루키(첫 시즌)**.
+  - `js/lib/positions.js` `TIERS` 맨 앞에 `SS` 한 줄을 추가하고 `S` 설명은 "팀의 에이스"로 다듬었습니다. 팀원 시트·가입 전 팀원 시트·티어 칩 필터·목록 배지가 모두 `TIERS`를 쓰므로 화면에는 자동으로 나옵니다.
+  - 티어 칩·배지 CSS: `.tier-row` 6칸(`refine.css`), `.tier-badge.t-ss`(라이트 `--amber`, 다크 `v3.css`).
+  - `js/lib/preMembers.js`: 티어 검증/오류 문구 `'티어는 SS·S·A·B·C·루키 중에서 골라 주세요.'`
+  - `js/lib/scrimmage.js`: 밸런싱 점수 `TIER_SCORE = { ss: 6, s: 5, a: 4, b: 3, c: 2, rookie: 1 }` — 기존 1점 간격을 그대로 이어 **SS=6**을 맨 위에 붙였습니다(미지정 3은 그대로).
+  - `js/lib/rosterImport.js`: CSV 티어 별칭 `ss`·`신계` → `SS`, `TIER_VALUES`, `summarizeRoster`의 티어 분포에 `SS` 추가. `js/views/home.js` 티어 요약 줄에도 `SS` 추가.
+  - DB는 **0035**(`0035_tier_ss.sql`): `team_members`·`team_pre_members`의 `tier` CHECK에 `'SS'` 추가, `set_member_profile` RPC 허용 목록에 `'ss'` 추가. **기존 값과 기존 행은 그대로 호환됩니다.**
+  - 셸 캐시 버전은 같은 시점의 PR #125(`jokbal-shell-v56`)와 겹치지 않게 이 변경에서는 올리지 않았습니다(sw.js는 network-first라 새 JS는 다음 방문에 그대로 받습니다).
+
 ## 가입 전 팀원 상세정보 — 티어·포지션·직책·등번호 (web-0.17.0, 0034)
 
 - 계정이 아직 연결되지 않은 팀원도 **운영진이 카드를 눌러 상세정보를 수정**할 수 있습니다.
   `team_pre_members`에 0034가 nullable 컬럼을 덧붙입니다(기존 행 보존):
-  - `tier` — S / A / B / C / 루키(`rookie`), 미지정 NULL
+  - `tier` — SS(신계) / S / A / B / C / 루키(`rookie`), 미지정 NULL (0035에서 SS 추가)
   - `position_soccer`(GK·CB·LB·RB·CDM·CM·CAM·LW·RW·ST) · `position_futsal`(GK·FIXO·ALA·PIVO)
     · `position`(넓은 GK/DF/MF/FW, 트리거가 팀 종목 우선으로 파생)
   - `role` — 표시용 직책 **주장·코치·서기·선수(기본값)**. 회장·부회장은 계정 권한이 붙는
@@ -290,7 +340,7 @@ HTTPS여야 서비스워커와 "홈 화면에 추가"가 동작합니다.
   포지션 선택 · 등번호 입력**이 나옵니다. 계정 미연결 안내(`계정 미연결 · 실제 가입 시 계정 연결`)와
   수동 연결(`link`)·삭제 버튼은 그대로입니다.
 - **목록 카드**(팀원 통합 목록): 일반 팀원처럼 **직책 배지 + 포지션 · 나이**(`FIXO · 34세`,
-  포지션이 없으면 `포지션 미지정`)를 보여 주고, **티어 칩 필터(전체/S/A/B/C/루키/미지정)** 인원과
+  포지션이 없으면 `포지션 미지정`)를 보여 주고, **티어 칩 필터(전체/SS/S/A/B/C/루키/미지정)** 인원과
   목록에 가입 전 팀원도 함께 셉니다. 일반 팀원과 직책 순 → 이름 순으로 합쳐 정렬합니다.
 - **계정 연결**(`link_pre_member`): 미리 넣어 둔 **티어·포지션·등번호를 아직 비어 있는** 계정 칸으로
   옮기고 넓은 `position`을 다시 파생합니다(이미 정해 둔 값은 덮어쓰지 않고, 직책은 옮기지 않습니다).

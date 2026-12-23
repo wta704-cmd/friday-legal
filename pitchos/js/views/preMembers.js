@@ -19,9 +19,21 @@
 // 가짜 auth.users 계정은 만들지 않는다 — 실제 가입자가 들어오면 운영진이 link로 잇는다.
 
 import { teamPreMembers } from '../api.js';
-import { h, icon, personAvatar, button, input, select, openSheet, confirmDialog, toast } from '../ui.js';
+import { h, icon, personAvatar, button, openSheet, confirmDialog, toast } from '../ui.js';
+import {
+  uxGroup,
+  uxFieldRow,
+  uxCap,
+  uxProfileHead,
+  openPicker,
+  tierChipRow,
+  createPositionControl,
+  positionOption,
+  sheetDanger,
+  pickerAccountOption,
+} from '../lib/ux.js';
 import { roleLabel, roleBadgeTone, TEAM_ROLES } from '../lib/roles.js';
-import { TIERS, SPORTS, normalizeMode, positionsFor, positionGroup } from '../lib/positions.js';
+import { TIERS, normalizeMode } from '../lib/positions.js';
 import {
   PRE_MEMBER_NAME_MAX,
   PRE_MEMBER_BIRTH_YEAR_MIN,
@@ -38,6 +50,7 @@ import {
   activeMemberWithName,
   preMemberBadge,
   preMemberCardMeta,
+  preMemberAge,
   linkCandidates,
 } from '../lib/preMembers.js';
 
@@ -60,71 +73,107 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
   // 0034 상세정보 — 일반 팀원(memberSheet)과 같은 값·같은 선택지.
   let tier = normalizePreMemberTier(row?.tier);
   let role = normalizePreMemberRole(row?.role);
-  let sport = normalizeMode(team?.mode);
-  let soccer = row?.position_soccer || null;
-  let futsal = row?.position_futsal || null;
-
+  let linkUserId = linkedActive ? row.linked_user_id : '';
   let saving = false;
   let sheet = null;
+  let cap = null;
+  let headerBadge = null;
+  let syncLinkAction = () => {};
 
-  function currentPositionCode() {
-    return sport === 'soccer' ? soccer : futsal;
-  }
+  const badgeInfo = isEdit ? preMemberBadge(row, members) : null;
+  const linkedState = badgeInfo?.tone === 'ok';
 
-  function pickPosition(code) {
-    if (sport === 'soccer') soccer = soccer === code ? null : code;
-    else futsal = futsal === code ? null : code;
-  }
-
-  const nameField = input({
-    label: '이름',
+  // ── 컴팩트 입력 행 (라벨 + 입력칸) ─────────────────────────────────
+  const nameInput = h('input', {
+    class: 'ux-fieldinput',
+    type: 'text',
     value: row?.name || '',
     placeholder: '이름',
     maxlength: PRE_MEMBER_NAME_MAX,
     autocomplete: 'off',
-    required: true,
+    'aria-label': '이름',
   });
-  const yearField = input({
-    label: '출생연도',
+  const yearInput = h('input', {
+    class: 'ux-fieldinput is-short',
     type: 'number',
     inputmode: 'numeric',
     value: row?.birth_year ? String(row.birth_year) : '',
-    placeholder: '예: 1990',
+    placeholder: '1990',
     min: PRE_MEMBER_BIRTH_YEAR_MIN,
     max: PRE_MEMBER_BIRTH_YEAR_MAX,
-    hint: `출생연도(${PRE_MEMBER_BIRTH_YEAR_MIN}~${PRE_MEMBER_BIRTH_YEAR_MAX})만 저장합니다. 나이는 화면에서 올해 - 출생연도로 계산해 보여 줍니다.`,
-    required: true,
+    'aria-label': '출생연도',
   });
-  const jerseyField = input({
-    label: '등번호 (선택)',
+  const jerseyInput = h('input', {
+    class: 'ux-fieldinput is-short',
     type: 'number',
     inputmode: 'numeric',
     value: row?.jersey_number != null ? String(row.jersey_number) : '',
-    placeholder: `예: 10 (${PRE_MEMBER_JERSEY_MIN}~${PRE_MEMBER_JERSEY_MAX})`,
+    placeholder: '선택',
     min: PRE_MEMBER_JERSEY_MIN,
     max: PRE_MEMBER_JERSEY_MAX,
-    hint: '비워 두면 등번호 없이 저장합니다.',
+    'aria-label': '등번호',
   });
 
-  const linkPick = isEdit
-    ? select({
-        label: '가입한 계정과 연결',
-        value: linkedActive ? row.linked_user_id : '',
-        options: [
-          { value: '', label: '계정 고르기' },
-          ...candidates.map((member) => ({
-            value: member.user_id,
-            label: `${member.display_name} · ${roleLabel(member.role)}`,
-          })),
-        ],
-      })
-    : null;
+  const roleBadge = () => h('span', { class: `badge badge-${roleBadgeTone(role)}` }, roleLabel(role));
+
+  // ── 포지션 컨트롤 ────────────────────────────────────────────────
+  let lastPicked = null;
+  const posCtl = createPositionControl({
+    mode: team?.mode,
+    soccer: row?.position_soccer || null,
+    futsal: row?.position_futsal || null,
+    onChange: ({ picked }) => {
+      lastPicked = picked ? { kind: 'pos', option: picked } : null;
+      paintCap();
+    },
+  });
+
+  // ── 1줄 헤더 메타 ─────────────────────────────────────────────────
+  const teamMode = normalizeMode(team?.mode);
+  const primaryCode = teamMode === 'soccer' ? row?.position_soccer : row?.position_futsal;
+  const primaryMode = primaryCode ? teamMode : row?.position_soccer ? 'soccer' : row?.position_futsal ? 'futsal' : teamMode;
+  const age = preMemberAge(row?.birth_year);
+  const meta = isEdit
+    ? [
+        primaryCode ? `${primaryMode === 'soccer' ? '축구' : '풋살'} ${primaryCode}` : '포지션 미지정',
+        row?.jersey_number != null ? `#${row.jersey_number}` : null,
+        age != null ? `${age}세` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : '';
 
   const saveButton = button(isEdit ? '저장' : '명단에 추가', { block: true, size: 'lg', onClick: () => void save() });
 
+  function paintCap() {
+    if (!cap) return;
+    if (!showDetails) {
+      cap.className = 'ux-cap';
+      cap.textContent = '티어·포지션·직책·등번호는 서버 준비(0034) 후에 수정할 수 있습니다.';
+      cap.hidden = false;
+      return;
+    }
+    cap.className = 'ux-cap';
+    const pickedPos = lastPicked?.kind === 'pos' ? lastPicked.option : posCtl.code ? positionOption(posCtl.sport, posCtl.code) : null;
+    const tierInfo = TIERS.find((option) => option.value === tier) || null;
+    if (lastPicked?.kind === 'pos' && pickedPos) {
+      cap.textContent = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
+    } else if (tierInfo) {
+      cap.textContent = `${tierInfo.label} · ${tierInfo.name} — ${tierInfo.desc}`;
+    } else if (pickedPos) {
+      cap.textContent = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
+    } else if (isEdit) {
+      cap.textContent =
+        '계정을 연결하면 미리 넣어 둔 티어·포지션·등번호가 계정으로 옮겨집니다. 이름만으로 자동 연결하지 않습니다.';
+    } else {
+      cap.textContent = '이름·출생연도·상세 정보는 같은 팀 팀원에게만 보입니다. 나이는 화면에서 올해 - 출생연도로 계산합니다.';
+    }
+    cap.hidden = !cap.textContent;
+  }
+
   async function save() {
     if (saving) return;
-    const checked = validatePreMember({ name: nameField.value, birthYear: yearField.value });
+    const checked = validatePreMember({ name: nameInput.value, birthYear: yearInput.value });
     if (!checked.ok) {
       toast(checked.message, { kind: 'error' });
       return;
@@ -139,9 +188,9 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
       const details = validatePreMemberDetails({
         tier,
         role,
-        soccer,
-        futsal,
-        jerseyNumber: jerseyField.value,
+        soccer: posCtl.soccer,
+        futsal: posCtl.futsal,
+        jerseyNumber: jerseyInput.value,
       });
       if (!details.ok) {
         toast(details.message, { kind: 'error' });
@@ -151,8 +200,7 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
     }
     // 새로 추가하거나 이름을 바꿀 때, 이미 팀에 가입한 활동 팀원과 이름이 같으면 한 번 더 묻는다
     // (자동 연결은 하지 않는다). 연결된 항목의 출생연도만 고치는 경우에는 묻지 않는다.
-    const nameChanged =
-      !isEdit || normalizePreMemberName(checked.value.name) !== normalizePreMemberName(row.name);
+    const nameChanged = !isEdit || normalizePreMemberName(checked.value.name) !== normalizePreMemberName(row.name);
     if (nameChanged && activeMemberWithName(getMembers() || [], checked.value.name)) {
       const proceed = await confirmDialog({
         title: '이미 팀에 있는 이름과 같습니다',
@@ -185,19 +233,18 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
 
   async function link() {
     if (!isEdit || saving) return;
-    const userId = linkPick.value;
-    if (!userId) {
+    if (!linkUserId) {
       toast('연결할 팀원 계정을 골라 주세요.', { kind: 'error' });
       return;
     }
-    if (row.linked_user_id === userId) {
+    if (row.linked_user_id === linkUserId) {
       toast('이미 이 계정과 연결되어 있습니다.', { kind: 'info' });
       return;
     }
     saving = true;
     try {
-      await teamPreMembers.link(row.id, userId);
-      const member = (getMembers() || []).find((item) => item.user_id === userId);
+      await teamPreMembers.link(row.id, linkUserId);
+      const member = (getMembers() || []).find((item) => item.user_id === linkUserId);
       toast(`${row.name}님을 ${member?.display_name || '팀원'} 계정과 연결했습니다.`, { kind: 'ok', ms: 3400 });
       sheet?.close();
       await onChanged?.();
@@ -245,229 +292,197 @@ export function openPreMemberSheet({ team, getMembers, rows, row = null, details
     }
   }
 
-  const badgeInfo = isEdit ? preMemberBadge(row, members) : null;
-  const linkedState = badgeInfo?.tone === 'ok';
-
   sheet = openSheet({
     title: isEdit ? row.name : '가입 전 팀원 추가',
-    subtitle: isEdit
-      ? linkedState
-        ? '계정 연결됨 · 가입한 계정과 이어져 있습니다'
-        : '계정 미연결 · 실제 가입 시 계정 연결'
-      : '이름·출생연도와 티어·포지션을 함께 넣을 수 있습니다',
+    subtitle: isEdit ? undefined : '이름·출생연도와 티어·포지션을 함께 넣을 수 있습니다',
+    sheetClass: 'ux-premem-sheet',
+    customHead: isEdit
+      ? ({ close }) =>
+          uxProfileHead({
+            avatar: personAvatar(row, { size: 46 }),
+            name: row.name,
+            badge: (headerBadge = roleBadge()),
+            meta,
+            extra: h('span', { class: `badge badge-${linkedState ? 'ok' : 'muted'}` }, linkedState ? '계정 연결됨' : '계정 미연결'),
+            onClose: close,
+          })
+      : null,
     footer: saveButton,
     render: (body) => {
-      const detailNodes = [];
+      const rows = [];
+
+      // 이름 · 출생연도 — 1줄 행
+      rows.push(
+        uxFieldRow({ label: '이름', input: nameInput }),
+        uxFieldRow({ label: '출생연도', input: yearInput }),
+      );
 
       if (showDetails) {
-        // --- 직책 (주장·코치·서기·선수) — 일반 팀원 시트와 같은 role-grid ---
-        const roleGrid = h('div', { class: 'role-grid' });
-        const roleHint = h('p', { class: 'hint-box' });
-        function drawRoles() {
-          roleGrid.replaceChildren(
-            ...PRE_MEMBER_ROLE_OPTIONS.map((choice) =>
-              h(
-                'button',
-                {
-                  class: `role-option${role === choice.value ? ' is-active' : ''}`,
-                  type: 'button',
-                  'aria-pressed': role === choice.value ? 'true' : 'false',
-                  onclick: () => {
-                    role = choice.value;
-                    drawRoles();
-                  },
+        // 직책 — 주장·코치·서기·선수 (회장·부회장은 가입 후 범위 밖) → 바텀 피커
+        const roleValue = h('span', { class: 'ux-val' }, roleBadge(), icon('chevronDown', { size: 16, className: 'ux-chev' }));
+        const roleRow = h(
+          'button',
+          {
+            class: 'ux-row',
+            type: 'button',
+            'aria-label': '직책 고르기',
+            onclick: () =>
+              openPicker({
+                title: '직책',
+                subtitle: '회장·부회장은 실제 가입 후 팀원 화면에서 지정합니다',
+                options: PRE_MEMBER_ROLE_OPTIONS.map((choice) => ({
+                  value: choice.value,
+                  lead: h('span', { class: `badge badge-${roleBadgeTone(choice.value)} ux-pick-badge` }, choice.label),
+                  desc: choice.desc,
+                  disabled: false,
+                })),
+                value: role,
+                onPick: (value) => {
+                  role = value;
+                  roleValue.replaceChildren(roleBadge(), icon('chevronDown', { size: 16, className: 'ux-chev' }));
+                  headerBadge?.replaceWith((headerBadge = roleBadge()));
+                  lastPicked = null;
+                  paintCap();
                 },
-                h(
-                  'span',
-                  { class: 'role-option-head' },
-                  h('span', { class: `badge badge-${roleBadgeTone(choice.value)}` }, choice.label),
-                  role === choice.value ? icon('check', { size: 15 }) : null,
-                ),
-                h('span', { class: 'role-option-desc' }, choice.desc),
-              ),
-            ),
-          );
-          const picked = PRE_MEMBER_ROLE_OPTIONS.find((choice) => choice.value === role) || PRE_MEMBER_ROLE_OPTIONS[PRE_MEMBER_ROLE_OPTIONS.length - 1];
-          roleHint.textContent = `${picked.label} — ${picked.desc}. 회장·부회장은 실제 가입 후 팀원 화면에서 지정합니다.`;
-        }
-        drawRoles();
-
-        // --- 티어 (S/A/B/C/루키) — 일반 팀원 시트와 같은 tier-chip ---
-        const tierRow = h('div', { class: 'tier-row' });
-        const tierHint = h('p', { class: 'hint-box' });
-        function drawTiers() {
-          tierRow.replaceChildren(
-            ...TIERS.map((option) =>
-              h(
-                'button',
-                {
-                  class: `tier-chip${tier === option.value ? ' is-active' : ''}`,
-                  type: 'button',
-                  'aria-pressed': tier === option.value ? 'true' : 'false',
-                  onclick: () => {
-                    tier = tier === option.value ? null : option.value;
-                    drawTiers();
-                  },
-                },
-                h('b', null, option.label),
-                h('span', null, option.name),
-              ),
-            ),
-          );
-          const picked = TIERS.find((option) => option.value === tier) || null;
-          tierHint.textContent = picked
-            ? `${picked.label} · ${picked.name} — ${picked.desc}`
-            : '티어를 고르면 한 줄 기준이 표시됩니다. 고른 티어를 다시 누르면 미지정으로 돌아갑니다.';
-        }
-        drawTiers();
-
-        // --- 포지션 (축구/풋살 따로) — 일반 팀원 시트와 같은 vote-seg + pos-list ---
-        const sportSeg = h('div', { class: 'vote-seg', style: { gridTemplateColumns: '1fr 1fr' } });
-        const posList = h('div', { class: 'pos-list' });
-        function drawSports() {
-          sportSeg.replaceChildren(
-            ...['soccer', 'futsal'].map((value) => {
-              const info = SPORTS[value];
-              return h(
-                'button',
-                {
-                  class: `vote-btn${sport === value ? ' is-active vote-ok' : ''}`,
-                  type: 'button',
-                  'aria-pressed': sport === value ? 'true' : 'false',
-                  style: { height: '54px' },
-                  onclick: () => {
-                    sport = value;
-                    drawSports();
-                    drawPositions();
-                  },
-                },
-                h('span', null, info.label),
-                h('span', { class: 'sport-format' }, info.format),
-              );
-            }),
-          );
-        }
-        function drawPositions() {
-          const selected = currentPositionCode();
-          posList.replaceChildren(
-            ...positionsFor(sport).map((option) => {
-              const isOn = selected === option.code;
-              return h(
-                'button',
-                {
-                  class: `pos-option${isOn ? ' is-active' : ''}`,
-                  type: 'button',
-                  'aria-pressed': isOn ? 'true' : 'false',
-                  onclick: () => {
-                    pickPosition(option.code);
-                    drawPositions();
-                  },
-                },
-                h('span', { class: `pos-option-code ${positionGroup(sport, option.code) || ''}` }, option.code),
-                h(
-                  'span',
-                  { class: 'pos-option-main' },
-                  h('span', { class: 'pos-option-name' }, option.name),
-                  h('span', { class: 'pos-option-desc' }, option.desc),
-                ),
-                isOn ? icon('check', { size: 17, className: 'pos-option-check' }) : null,
-              );
-            }),
-          );
-        }
-        drawSports();
-        drawPositions();
-
-        detailNodes.push(
-          h('div', { class: 'field' }, h('span', { class: 'field-label' }, '직책'), roleGrid, roleHint),
-          h('div', { class: 'field' }, h('span', { class: 'field-label' }, '티어'), tierRow, tierHint),
-          h(
-            'div',
-            { class: 'field' },
-            h('span', { class: 'field-label' }, '포지션'),
-            sportSeg,
-            posList,
-            h(
-              'p',
-              { class: 'hint-box' },
-              '축구와 풋살 포지션은 따로 저장됩니다. 가입한 계정과 연결하면 미리 넣어 둔 티어·포지션·등번호가 계정에 옮겨집니다.',
-            ),
-          ),
-          jerseyField.el,
+                note: '회장·부회장은 실제 가입 후 팀원 화면에서 지정합니다.',
+              }),
+          },
+          h('span', { class: 'ux-label' }, '직책'),
+          roleValue,
         );
+
+        // 티어 — 컴팩트 칩 5개
+        const tierControl = tierChipRow({
+          value: tier,
+          onChange: (value) => {
+            tier = value;
+            lastPicked = null;
+            paintCap();
+          },
+        });
+        const tierRow = h('div', { class: 'ux-row' }, h('span', { class: 'ux-label' }, '티어'), tierControl.el);
+
+        // 등번호 — 1줄 입력 행
+        const jerseyRow = uxFieldRow({ label: '등번호', input: jerseyInput });
+
+        rows.push(roleRow, tierRow, posCtl.el, jerseyRow);
       } else {
-        detailNodes.push(
-          h('p', { class: 'hint-box' }, '티어·포지션·직책·등번호는 서버 준비(0034) 후에 수정할 수 있습니다.'),
-        );
+        rows.push(h('p', { class: 'hint-box' }, '티어·포지션·직책·등번호는 서버 준비(0034) 후에 수정할 수 있습니다.'));
       }
 
-      body.appendChild(
-        h(
-          'div',
-          { class: 'stack premem-form' },
-          isEdit
-            ? h(
-                'div',
-                { class: `premem-state${linkedState ? ' is-linked' : ''}` },
-                h('b', null, linkedState ? '계정 연결됨' : '계정 미연결 · 실제 가입 시 계정 연결'),
-                h(
-                  'span',
-                  null,
-                  linkedState
-                    ? `${linked?.display_name ? `${linked.display_name} 계정과 이어져 있습니다.` : '가입한 계정과 이어져 있습니다.'} 연결을 풀으면 계정 미연결 상태로 돌아갑니다.`
-                    : '아직 앱에 가입하지 않은 팀원입니다. 본인이 가입해 팀에 들어오면 아래 [가입한 계정과 연결]에서 그 계정을 골라 연결합니다.',
-                ),
-              )
-            : null,
-          nameField.el,
-          yearField.el,
-          ...detailNodes,
-          h(
-            'p',
-            { class: 'hint-box' },
-            '이름·출생연도·상세 정보는 같은 팀 팀원에게만 보입니다. 나이는 저장하지 않고 화면에서 올해 - 출생연도로 계산합니다.',
+      // 계정 연결 — 가입한 계정과 수동 연결 (isEdit만)
+      let accountRow = null;
+      let accountValue = null;
+      if (isEdit) {
+        const currentName = () => {
+          if (linkUserId === row.linked_user_id && linkedActive) return linked?.display_name || '연결됨';
+          if (!linkUserId) return linked?.display_name && linkedActive ? linked.display_name : '계정 고르기';
+          const picked = members.find((member) => member.user_id === linkUserId);
+          return picked?.display_name || '계정 고르기';
+        };
+        accountValue = h(
+          'span',
+          { class: `ux-val${linkUserId ? '' : ' is-empty'}` },
+          currentName(),
+          icon('chevronDown', { size: 16, className: 'ux-chev' }),
+        );
+        accountRow = h(
+          'button',
+          {
+            class: 'ux-row',
+            type: 'button',
+            'aria-label': '계정 연결 고르기',
+            onclick: () => {
+              const options = [
+                {
+                  value: '',
+                  lead: h('span', { class: 'badge badge-muted ux-pick-badge' }, '없음'),
+                  desc: '계정을 연결하지 않습니다',
+                },
+                ...candidates.map((member) => pickerAccountOption(member, roleLabel)),
+              ];
+              openPicker({
+                title: '계정 연결',
+                subtitle: `${row.name}님과 이어 줄 가입 계정을 골라 주세요`,
+                options,
+                value: linkUserId || '',
+                onPick: (value) => {
+                  linkUserId = value || '';
+                  accountValue.classList.toggle('is-empty', !linkUserId);
+                  accountValue.replaceChildren(currentName(), icon('chevronDown', { size: 16, className: 'ux-chev' }));
+                  syncLinkAction();
+                  paintCap();
+                },
+                note: '이름만으로 자동 연결하지 않습니다. 본인이 초대코드로 팀에 가입한 뒤, 운영진이 그 계정을 직접 골라 연결합니다.',
+                emptyLabel: '연결할 수 있는 팀원 계정이 없습니다.',
+              });
+            },
+          },
+          h('span', { class: 'ux-label' }, '계정 연결'),
+          accountValue,
+        );
+        rows.push(accountRow);
+      }
+
+      body.appendChild(uxGroup(...rows));
+
+      // 연결 상태 한 줄 (연결됨 / 미연결 / 경고)
+      if (isEdit) {
+        if (row?.linked_user_id && !linkedActive) {
+          body.appendChild(
+            h(
+              'p',
+              { class: 'ux-cap is-warn' },
+              '연결된 계정이 지금 이 팀의 활동 팀원이 아닙니다(나갔거나 다른 팀). 다시 연결하거나 연결을 해제해 주세요.',
+            ),
+          );
+        } else if (linkedState) {
+          body.appendChild(
+            h(
+              'p',
+              { class: 'ux-cap' },
+              `${linked?.display_name ? `${linked.display_name} 계정과 이어져 있습니다. ` : '가입한 계정과 이어져 있습니다. '}연결을 풀면 계정 미연결 상태로 돌아갑니다.`,
+            ),
+          );
+        }
+      }
+
+      // 이어 줄 계정을 바꿨으면 [연결] 버튼을 보여 준다(누르기 전에는 저장하지 않는다).
+      const linkAction = isEdit
+        ? h(
+            'div',
+            { class: 'ux-link-action', hidden: true },
+            button('이 계정으로 연결', { block: true, kind: 'primary', iconName: 'link', onClick: () => void link() }),
+          )
+        : null;
+      if (linkAction) {
+        syncLinkAction = () => {
+          linkAction.hidden = !linkUserId || linkUserId === (row?.linked_user_id || '');
+        };
+        body.appendChild(linkAction);
+      }
+
+      cap = uxCap('');
+      body.appendChild(cap);
+      paintCap();
+
+      // ── 되돌릴 수 없는 동작: 하단 위험 구역 ──────────────────────────
+      if (isEdit) {
+        body.appendChild(
+          sheetDanger(
+            h('p', { class: 'ux-danger-title' }, '되돌릴 수 없는 동작'),
+            row?.linked_user_id
+              ? button('계정 연결 해제', { block: true, kind: 'ghost', iconName: 'link', onClick: () => void unlink() })
+              : null,
+            button('명단에서 삭제', {
+              block: true,
+              kind: 'danger',
+              iconName: 'trash',
+              onClick: () => void remove(),
+            }),
           ),
-          isEdit
-            ? h(
-                'div',
-                { class: 'premem-link' },
-                linkPick.el,
-                h(
-                  'p',
-                  { class: 'hint-box' },
-                  '이름만으로 자동 연결하지 않습니다. 본인이 초대코드로 팀에 가입한 뒤, 운영진이 그 계정을 직접 골라 연결합니다.',
-                ),
-                row?.linked_user_id && !linkedActive
-                  ? h(
-                      'p',
-                      { class: 'hint-box is-warn' },
-                      '연결된 계정이 지금 이 팀의 활동 팀원이 아닙니다(나갔거나 다른 팀). 다시 연결하거나 연결을 풀어 주세요.',
-                    )
-                  : null,
-                h(
-                  'div',
-                  { class: 'premem-link-actions' },
-                  button('연결', { kind: 'primary', iconName: 'link', onClick: () => void link() }),
-                  row?.linked_user_id
-                    ? button('연결 해제', { kind: 'ghost', onClick: () => void unlink() })
-                    : null,
-                ),
-              )
-            : null,
-          isEdit
-            ? h(
-                'div',
-                { class: 'sheet-danger premem-delete' },
-                button('명단에서 삭제', {
-                  block: true,
-                  kind: 'danger',
-                  iconName: 'trash',
-                  onClick: () => void remove(),
-                }),
-              )
-            : null,
-        ),
-      );
+        );
+      }
     },
   });
 

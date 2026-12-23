@@ -1,0 +1,955 @@
+/* JOKBAL.L — web-0.18.0 전수 간격 · UI/UX 개편 레이어 (ux.css)
+ *
+ * index.html에서 app → refine → v3 → v9 → pitch-bg 다음 순서로 읽는다.
+ * 기존 레이어의 겉모양은 그대로 두고, 이 파일이 맨 마지막에
+ *   1) 시트·화면 공통 간격(패딩·행 높이·safe-area)을 한 값으로 통일하고
+ *   2) 선택 컨트롤의 모양(세그먼트 · 컴팩트 칩 · 공통 바텀 피커 · 접기)을
+ *      여섯 화면 규칙 하나로 묶는다.
+ * 클래스는 모두 ux- 접두사(js/lib/ux.js가 만든다) 또는 기존 클래스를 덮어쓴다.
+ */
+
+/* ------------------------------------------------------------------ tokens */
+
+:root {
+  /* 간격 사다리 — 화면 좌우 18px, 시트 행 54px, 칩 32~38px */
+  --ux-gutter: 18px;
+  --ux-row-h: 54px;
+  --ux-row-h-tight: 48px;
+  --ux-card-r: 16px;
+  --ux-line: var(--sep-line, var(--line));
+  --ux-line-soft: var(--sep-line-soft, var(--line));
+  --ux-card: var(--sep-card, var(--surface));
+  --ux-shadow: var(--sep-shadow-sm, var(--shadow-1));
+}
+
+/* ------------------------------------------------------------------ 시트 공통 간격
+ * · 본문 좌우 18px — 헤더·푸터와 같은 선
+ * · 푸터가 없는 시트는 본문 아래에 홈 인디케이터(safe-area)만큼 더 비운다
+ * · 푸터가 있으면 푸터가 safe-area를 맡는다(.sheet-footer)
+ */
+
+.sheet-body {
+  padding: 8px var(--ux-gutter) 20px;
+}
+
+.sheet:not(.has-footer) .sheet-body {
+  padding-bottom: calc(20px + env(safe-area-inset-bottom));
+}
+
+.sheet.has-footer .sheet-body {
+  padding-bottom: 16px;
+}
+
+.sheet-head {
+  padding: 12px 16px 8px 20px;
+  gap: 10px;
+}
+
+.sheet-titles {
+  min-width: 0;
+  flex: 1;
+}
+
+.sheet-titles h2 {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-footer {
+  padding: 12px var(--ux-gutter) calc(env(safe-area-inset-bottom) + 14px);
+}
+
+.sheet-footer .btn {
+  min-height: 52px;
+}
+
+/* 시트 안 stack 간격 통일 (16 → 14px, 그룹 사이 12px) */
+.sheet-body .stack {
+  gap: 14px;
+}
+
+/* 시트 안의 카드: 테두리 하나로 — 피치 분리 레이어의 그림자·바탕을 되돌린다 */
+.sheet-body .card {
+  border: 1px solid var(--ux-line);
+  background: var(--ux-card);
+  box-shadow: none;
+}
+
+/* 시트 배경도 테마 토큰을 따른다 */
+html[data-theme] .sheet {
+  background: var(--surface);
+}
+
+/* ------------------------------------------------------------------ 1줄 프로필 헤더 */
+
+.ux-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 4px var(--ux-gutter) 10px 20px;
+}
+
+.ux-head > img,
+.ux-head > .crest,
+.ux-head > .avatar-fallback {
+  flex: 0 0 auto;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--ux-line);
+  font-size: 16px;
+}
+
+.ux-who {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ux-nameline {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.ux-name {
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ux-meta {
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ux-close {
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  background: var(--surface-3);
+  box-shadow: none;
+  color: var(--ink-3);
+}
+
+html[data-theme] .ux-close {
+  background: var(--surface-3);
+  border: 0;
+  box-shadow: none;
+  color: var(--ink-3);
+}
+
+/* 미니 탭 (정보 / 출석 / 관리) — v3-seg 재사용 */
+.ux-tabs {
+  margin: 0 var(--ux-gutter) 12px;
+}
+
+.ux-tabs button {
+  height: 36px;
+  font-size: 13px;
+}
+
+/* 본문 영역 (탭 안쪽) */
+.ux-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ux-tab[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ 컴팩트 리스트 그룹 */
+
+.ux-list {
+  border: 1px solid var(--ux-line);
+  border-radius: var(--ux-card-r);
+  background: var(--ux-card);
+  box-shadow: var(--ux-shadow);
+  overflow: hidden;
+}
+
+.ux-list > .ux-pos-control > .ux-row:first-child {
+  border-top: 0;
+}
+
+.ux-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: var(--ux-row-h);
+  padding: 9px 14px;
+  text-align: left;
+  color: var(--ink);
+}
+
+.ux-row + .ux-row,
+.ux-pos-control > *,
+.ux-adv-body > .ux-row {
+  border-top: 1px solid var(--ux-line-soft);
+}
+
+.ux-row-tight {
+  min-height: var(--ux-row-h-tight);
+}
+
+.ux-label {
+  flex: 0 0 auto;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.ux-val {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.ux-val.is-empty {
+  color: var(--ink-4);
+  font-weight: 650;
+}
+
+.ux-val-txt {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 행 안 토글처럼 제목 + 1줄 설명이 필요한 경우 */
+.ux-row-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.ux-row-title {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.ux-row-sub {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ux-fieldinput-dt {
+  flex: 0 1 auto;
+  width: auto;
+  max-width: 250px;
+  min-width: 0;
+  padding: 0 6px 0 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  letter-spacing: -0.04em;
+}
+
+/* 날짜·시간 입력의 네이티브 아이콘이 글자와 겹치지 않게 */
+.ux-fieldinput-dt::-webkit-calendar-picker-indicator {
+  margin-left: 4px;
+  padding: 0;
+  opacity: 0.6;
+}
+
+.ux-chev {
+  flex: 0 0 auto;
+  color: var(--ink-4);
+}
+
+.ux-row .badge {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+/* 행 안 입력칸: 오른쪽 정렬 · 테두리 한 겹 · 높이 34px */
+.ux-fieldrow {
+  cursor: default;
+}
+
+.ux-fieldinput {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--ux-line);
+  border-radius: 9px;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 16px;
+  font-weight: 600;
+  text-align: right;
+}
+
+html[data-theme='dark'] .ux-fieldinput {
+  background: var(--surface-3);
+}
+
+.ux-fieldinput::placeholder {
+  color: var(--ink-4);
+  font-weight: 500;
+}
+
+.ux-fieldinput:focus {
+  outline: none;
+  border-color: var(--brand);
+}
+
+.ux-fieldinput.is-short {
+  flex: 0 0 82px;
+  width: 82px;
+  text-align: center;
+}
+
+.ux-row:focus-visible,
+.ux-tierchip:focus-visible,
+.ux-pos:focus-visible,
+.ux-pick:focus-visible,
+.ux-sport button:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+/* ------------------------------------------------------------------ 티어 · 포지션 컨트롤 */
+
+.ux-tier {
+  display: inline-flex;
+  gap: 5px;
+}
+
+.ux-tierchip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--ux-line);
+  border-radius: 10px;
+  background: var(--ux-card);
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+html[data-theme] .ux-tierchip:not(.is-active) {
+  background: var(--ux-card);
+}
+
+.ux-tierchip.is-active {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: #fff;
+}
+
+/* 종목 미니 세그먼트 (풋살 / 축구) */
+.ux-sport {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--sep-track-line, var(--line));
+  border-radius: 10px;
+  background: var(--sep-track, var(--surface-3));
+}
+
+.ux-sport button {
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 8px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.ux-sport button.is-active {
+  background: var(--sep-on, var(--surface));
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1px var(--sep-on-line, var(--line-strong));
+}
+
+/* 포지션 컨트롤 묶음 — ux-list 안에서 행 구분선을 이어 받는다 */
+.ux-list > .ux-pos-control:first-child > .ux-row:first-child {
+  border-top: 0;
+}
+
+.ux-posrow {
+  display: flex;
+  gap: 6px;
+  padding: 10px 14px 12px;
+}
+
+.ux-pos {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-width: 0;
+  height: 38px;
+  padding: 0 4px;
+  border: 1px solid var(--ux-line);
+  border-radius: 11px;
+  background: var(--ux-card);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+
+.ux-pos b {
+  font-size: 10.5px;
+  font-weight: 850;
+  letter-spacing: 0.01em;
+}
+
+.ux-pos i {
+  flex: 0 0 auto;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ink-4);
+}
+
+.ux-pos i.gk {
+  background: var(--pos-gk);
+}
+
+.ux-pos i.df {
+  background: var(--pos-df);
+}
+
+.ux-pos i.mf {
+  background: var(--pos-mf);
+}
+
+.ux-pos i.fw {
+  background: var(--pos-fw);
+}
+
+.ux-pos.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-ink);
+}
+
+html[data-theme='dark'] .ux-pos.is-active {
+  border-color: var(--brand-line);
+}
+
+/* 포지션 코드 배지 (피커·선택 값) */
+.ux-pickcode {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  height: 27px;
+  padding: 0 7px;
+  border-radius: 8px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ux-pickcode.gk {
+  background: var(--pos-gk-soft);
+  color: var(--pos-gk-ink);
+}
+
+.ux-pickcode.df {
+  background: var(--pos-df-soft);
+  color: var(--pos-df-ink);
+}
+
+.ux-pickcode.mf {
+  background: var(--pos-mf-soft);
+  color: var(--pos-mf-ink);
+}
+
+.ux-pickcode.fw {
+  background: var(--pos-fw-soft);
+  color: var(--pos-fw-ink);
+}
+
+/* ------------------------------------------------------------------ 1줄 캡션 · 위험 구역 */
+
+.ux-cap {
+  margin: 10px 4px 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.ux-cap:empty {
+  display: none;
+}
+
+.ux-cap b {
+  color: var(--ink-2);
+  font-weight: 750;
+}
+
+.ux-cap.is-warn {
+  color: var(--amber);
+  font-weight: 650;
+}
+
+.ux-cap.is-error {
+  color: var(--red);
+  font-weight: 650;
+}
+
+.sheet-danger.ux-danger {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--ux-line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ux-danger-title {
+  margin: 0 2px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+/* ------------------------------------------------------------------ 출석 요약 1줄 */
+
+.ux-att {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--ux-line);
+  border-radius: 14px;
+  background: var(--ux-card);
+  box-shadow: var(--ux-shadow);
+  text-align: left;
+}
+
+.ux-att .ic {
+  display: inline-flex;
+  color: var(--brand-ink);
+}
+
+.ux-att .t {
+  flex: 1;
+  color: var(--ink-2);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.ux-att .v {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.ux-att .v em {
+  color: var(--brand-ink);
+  font-style: normal;
+}
+
+.ux-att .chev {
+  color: var(--ink-4);
+}
+
+/* 출석 탭 — 이번 달 출석 카드가 탭 몸통을 채운다 */
+.ux-tab .v3-att {
+  padding: 14px 16px;
+  border: 1px solid var(--ux-line);
+  border-radius: var(--ux-card-r);
+  background: var(--ux-card);
+}
+
+/* ------------------------------------------------------------------ 공통 바텀 피커 */
+
+.sheet.ux-picker-sheet {
+  max-height: 86dvh;
+}
+
+.ux-picker-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 16px 10px 20px;
+}
+
+.ux-picker-titles {
+  min-width: 0;
+  flex: 1;
+}
+
+.ux-picker-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.25;
+}
+
+.ux-picker-sub {
+  margin: 3px 0 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ux-picker-body {
+  padding: 0 var(--ux-gutter) calc(18px + env(safe-area-inset-bottom));
+}
+
+.ux-picklist {
+  border: 1px solid var(--ux-line);
+  border-radius: var(--ux-card-r);
+  background: var(--ux-card);
+  overflow: hidden;
+}
+
+.ux-pick {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: var(--ux-row-h);
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ux-line-soft);
+  text-align: left;
+}
+
+.ux-pick:last-child {
+  border-bottom: 0;
+}
+
+.ux-pick-lead {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.ux-pick-lead .ux-pick-badge {
+  min-width: 58px;
+  height: 24px;
+  padding: 0 6px;
+  justify-content: center;
+  font-size: 11.5px;
+}
+
+.ux-pick-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  font-size: 12px;
+}
+
+.ux-pick-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ux-pick-main b {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ux-pick .d {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ux-pick .mark {
+  flex: 0 0 auto;
+  width: 22px;
+  display: inline-flex;
+  justify-content: center;
+  color: transparent;
+}
+
+.ux-pick.is-selected {
+  background: var(--brand-soft);
+}
+
+.ux-pick.is-selected .d {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.ux-pick.is-selected .mark {
+  color: var(--brand-ink);
+}
+
+.ux-pick.is-locked {
+  opacity: 0.45;
+}
+
+.ux-pick.is-locked .mark {
+  color: var(--ink-3);
+}
+
+.ux-pick-empty {
+  margin: 0;
+  padding: 18px 14px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.ux-picker-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 10px 4px 0;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.ux-picker-note svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--ink-4);
+}
+
+/* ------------------------------------------------------------------ 접기 아코디언 */
+
+.ux-adv-wrap {
+  display: block;
+}
+
+.ux-row + .ux-adv-wrap > .ux-adv,
+.ux-adv-wrap + .ux-row {
+  border-top: 1px solid var(--ux-line-soft);
+}
+
+.ux-adv .ux-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-2);
+}
+
+.ux-adv .sum {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ux-adv-chev {
+  transition: transform 0.18s ease;
+}
+
+.ux-adv[aria-expanded='true'] .ux-adv-chev {
+  transform: rotate(180deg);
+}
+
+.ux-adv-body {
+  border-top: 1px solid var(--ux-line-soft);
+}
+
+.ux-adv-pad {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+}
+
+.ux-adv-pad .field-label {
+  margin-bottom: 2px;
+}
+
+.ux-adv-body[hidden] {
+  display: none;
+}
+
+/* ------------------------------------------------------------------ 경기 만들기 등 폼 전용 */
+
+.ux-seg3 {
+  margin: 2px 0 12px;
+}
+
+.ux-seg3 button {
+  height: 40px;
+  font-size: 13px;
+}
+
+.ux-cap-first {
+  margin-top: 2px;
+}
+
+.ux-inline-note {
+  margin: 0 4px;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 550;
+  line-height: 1.5;
+}
+
+/* 구장 4점 등록 — 코너 줄 + 좌표 접기 */
+.ux-corner-row {
+  min-height: 46px;
+  padding: 6px 14px;
+}
+
+.ux-corner-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ux-corner-state.is-set {
+  color: var(--brand-ink);
+  font-weight: 700;
+}
+
+.ux-corner-row .btn {
+  flex: 0 0 auto;
+  min-height: 30px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 11.5px;
+}
+
+.ux-adv-body .corner-card {
+  padding: 10px 14px 12px;
+  border-top: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.ux-adv-body .corner-card + .corner-card {
+  border-top: 1px solid var(--ux-line-soft);
+}
+
+.ux-adv-body .corner-card + .corner-card {
+  margin-top: 0;
+}
+
+/* ------------------------------------------------------------------ 하단 탭바·콘텐츠 여백 통일
+ * 좌우는 앱바와 같은 --page-x(20px), 아래는 탭바 + 홈 인디케이터 + 28px. */
+
+.content {
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom) + 28px);
+}
+
+/* ------------------------------------------------------------------ 시트 안 선택 상태를 밝은/어두운 테마 모두 또렷하게 */
+
+/* ------------------------------------------------------------------ 선택 컨트롤 통일
+ * 경기 수정 시트 등 기존 폼 세그먼트(.seg-field .vote-btn)도 새 시트의 .v3-seg와
+ * 같은 모양으로 — 트랙 위에 흰 판(라이트) / 밝은 판(다크)이 고른 항목으로 올라온다.
+ * (selectedState.test.js가 검사하는 v3.css 규칙은 그대로 두고 이 파일에서 덮는다.)
+ */
+
+.seg-field .vote-btn {
+  border: 1px solid var(--sep-track-line, var(--line-strong));
+  border-radius: 10px;
+  background: var(--sep-track, var(--surface-3));
+  color: var(--ink-2);
+  font-weight: 700;
+}
+
+.seg-field .vote-btn.is-active,
+.seg-field .vote-btn.is-active:active,
+html[data-theme='dark'] .seg-field .vote-btn.is-active,
+html[data-theme='dark'] .seg-field .vote-btn.is-active:active {
+  border-color: var(--sep-on-line, var(--line-strong));
+  background: var(--sep-on, var(--surface));
+  color: var(--ink-hi, var(--ink));
+  font-weight: 800;
+  box-shadow: inset 0 0 0 1px var(--sep-on-line, transparent), var(--sep-on-shadow, none);
+}
+
+/* 회비 입력칸도 iOS 확대가 일어나지 않는 16px로 */
+.dues-input,
+.dues-select {
+  font-size: 16px;
+}
+
+html[data-theme] .ux-row .badge-muted {
+  background: var(--surface-3);
+}
+
+/* 바텀 피커가 열리면 아래 시트는 살짝 어둡게 (시선이 피커로) */
+.sheet-overlay + .sheet-overlay {
+  background: rgba(5, 8, 12, 0.5);
+}
+
+body.sheet-open .tabbar {
+  pointer-events: none;
+}

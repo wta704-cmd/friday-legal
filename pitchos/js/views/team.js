@@ -30,17 +30,19 @@ import {
   handsOverPresidency,
   roleRank,
 } from '../lib/roles.js';
-import {
-  TIERS,
-  SPORTS,
-  tierOf,
-  positionsFor,
-  positionGroup,
-  primaryPosition,
-  sportOf,
-  normalizeMode,
-} from '../lib/positions.js';
+import { TIERS, tierOf, primaryPosition, normalizeMode } from '../lib/positions.js';
 import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDialog, toast, section, list, spinner, mount, emptyState } from '../ui.js';
+import {
+  uxGroup,
+  uxRow,
+  uxCap,
+  uxProfileHead,
+  openPicker,
+  tierChipRow,
+  createPositionControl,
+  positionOption,
+  sheetDanger,
+} from '../lib/ux.js';
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openEditTeam, openJoinTeam } from './teamForms.js';
 import { openVenueBrowser } from './venues.js';
@@ -170,8 +172,8 @@ async function attendanceFor(userId) {
 }
 
 /** 팀원 자세히 보기 맨 위 — 이번 달 출석·출석률·최근 참석 로그(v3). */
-async function paintAttendance(holder, member) {
-  const att = await attendanceFor(member.user_id);
+async function paintAttendance(holder, member, preloaded) {
+  const att = preloaded !== undefined ? preloaded : await attendanceFor(member.user_id);
   if (!att) {
     mount(holder, h('p', { class: 'hint-box' }, '출석 기록을 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요.'));
     return;
@@ -231,21 +233,25 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
   const canRemove = !selfOnly && !isSelf && canRemoveMember(myRole(), member.role);
   let tier = tierOf(member.tier)?.value || null;
   let role = normalizeRole(member.role);
-  let sport = teamMode;
-  let soccer = member.position_soccer || null;
-  let futsal = member.position_futsal || null;
   let saving = false;
   let saveButton = null;
   let sheet = null;
 
-  function currentCode() {
-    return sport === 'soccer' ? soccer : futsal;
-  }
+  // 1줄 헤더 메타: 지금 팀 종목의 포지션 · 등번호 · 나이
+  const primary = primaryPosition(member, teamMode);
+  const meta = [
+    primary ? `${primary.mode === 'soccer' ? '축구' : '풋살'} ${primary.code}` : '포지션 미지정',
+    member.jersey_number != null ? `#${member.jersey_number}` : null,
+    age ? `${age}세` : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 
-  function pick(code) {
-    if (sport === 'soccer') soccer = soccer === code ? null : code;
-    else futsal = futsal === code ? null : code;
-  }
+  const tabs = [
+    { id: 'info', label: '정보' },
+    { id: 'att', label: '출석' },
+    ...(canRemove ? [{ id: 'manage', label: '관리' }] : []),
+  ];
 
   async function save() {
     if (saving) return;
@@ -264,10 +270,14 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
         );
       }
       if (selfOnly) {
-        await teamsApi.setMyPosition(state.teamId, { soccer, futsal });
+        await teamsApi.setMyPosition(state.teamId, { soccer: posCtl.soccer, futsal: posCtl.futsal });
         if (!roleChanged) toast('내 포지션을 저장했습니다.', { kind: 'ok' });
       } else {
-        await teamsApi.setProfile(state.teamId, member.user_id, { tier, soccer, futsal });
+        await teamsApi.setProfile(state.teamId, member.user_id, {
+          tier,
+          soccer: posCtl.soccer,
+          futsal: posCtl.futsal,
+        });
         if (!roleChanged) toast('팀원 정보를 저장했습니다.', { kind: 'ok' });
       }
       sheet?.close();
@@ -282,223 +292,258 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
 
   saveButton = button(selfOnly ? '포지션 저장' : '저장', { block: true, size: 'lg', onClick: () => save() });
 
+  // 포지션 컨트롤 — 종목 미니 세그(풋살/축구) + 풋살 4종 칩 / 축구 10종 바텀 피커.
+  let lastPicked = null;
+  let cap = null;
+  let headerBadge = null;
+  const roleBadge = () => h('span', { class: `badge badge-${roleBadgeTone(role)}` }, roleLabel(role));
+
+  const posCtl = createPositionControl({
+    mode: teamMode,
+    soccer: member.position_soccer || null,
+    futsal: member.position_futsal || null,
+    onChange: ({ picked }) => {
+      lastPicked = picked ? { kind: 'pos', option: picked } : null;
+      paintCap();
+    },
+  });
+
+  function paintCap() {
+    if (!cap) return;
+    const handover = canPickRole && handsOverPresidency(myRole(), member.role, role);
+    if (handover) {
+      cap.className = 'ux-cap is-warn';
+      cap.textContent = `회장은 팀에 한 명입니다. 저장하면 ${member.display_name}님이 회장이 되고 지금 회장은 부회장이 됩니다.`;
+      cap.hidden = false;
+      return;
+    }
+    cap.className = 'ux-cap';
+    let text = '';
+    const pickedPos = lastPicked?.kind === 'pos' ? lastPicked.option : posCtl.code ? positionOption(posCtl.sport, posCtl.code) : null;
+    const tierInfo = tierOf(tier);
+    if (lastPicked?.kind === 'pos' && pickedPos) {
+      text = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
+    } else if (tierInfo) {
+      text = `${tierInfo.label} · ${tierInfo.name} — ${tierInfo.desc}`;
+    } else if (pickedPos) {
+      text = `${pickedPos.code} ${pickedPos.name} — ${pickedPos.desc}`;
+    } else if (selfOnly) {
+      text = '지금 종목의 포지션을 고르면 라인업 자동 배분과 전술판에 쓰입니다.';
+    } else if (!canPickRole) {
+      text = `직책 변경은 회장·부회장만 할 수 있습니다. 지금 직책: ${roleLabel(member.role)}.`;
+    } else {
+      text = '축구·풋살 포지션은 따로 저장됩니다. 고른 항목을 다시 누르면 미지정으로 돌아갑니다.';
+    }
+    cap.textContent = text;
+    cap.hidden = !text;
+  }
+
   sheet = openSheet({
     title: member.display_name,
-    subtitle: selfOnly
-      ? '내 포지션 설정'
-      : [
-          roleLabel(member.role),
-          member.jersey_number != null ? `#${member.jersey_number}` : null,
-          age ? `${age}세` : null,
-        ]
-          .filter(Boolean)
-          .join(' · '),
+    sheetClass: 'ux-member-sheet',
+    customHead: ({ close }) =>
+      uxProfileHead({
+        avatar: personAvatar(member, { size: 46 }),
+        name: member.display_name,
+        badge: (headerBadge = roleBadge()),
+        meta,
+        extra: isSelf ? h('span', { class: 'me-tag' }, '나') : null,
+        onClose: close,
+      }),
     footer: saveButton,
     render: (body) => {
-      const tierRow = h('div', { class: 'tier-row' });
-      const tierHint = h('p', { class: 'hint-box' });
-
-      function drawTiers() {
-        tierRow.replaceChildren(
-          ...TIERS.map((option) =>
-            h(
-              'button',
-              {
-                class: `tier-chip${tier === option.value ? ' is-active' : ''}`,
-                type: 'button',
-                'aria-pressed': tier === option.value ? 'true' : 'false',
-                onclick: () => {
-                  tier = tier === option.value ? null : option.value;
-                  drawTiers();
-                },
-              },
-              h('b', null, option.label),
-              h('span', null, option.name),
-            ),
-          ),
-        );
-        const picked = tierOf(tier);
-        tierHint.textContent = picked
-          ? `${picked.label} · ${picked.name} — ${picked.desc}`
-          : '티어를 고르면 한 줄 기준이 표시됩니다. 고른 티어를 다시 누르면 미지정으로 돌아갑니다.';
-      }
-      drawTiers();
-
-      // 직책: 고를 수 없는 값은 잠금 표시와 함께 흐리게 둔다(서버가 같은 규칙으로 재확인).
-      const roleGrid = h('div', { class: 'role-grid' });
-      const roleHint = h('p', { class: 'hint-box' });
-      function drawRoles() {
-        roleGrid.replaceChildren(
-          ...choices.map((choice) =>
-            h(
-              'button',
-              {
-                class: `role-option${role === choice.value ? ' is-active' : ''}${choice.disabled ? ' is-locked' : ''}`,
-                type: 'button',
-                'aria-pressed': role === choice.value ? 'true' : 'false',
-                disabled: choice.disabled,
-                onclick: () => {
-                  if (choice.disabled) return;
-                  role = choice.value;
-                  drawRoles();
-                },
-              },
-              h(
-                'span',
-                { class: 'role-option-head' },
-                h('span', { class: `badge badge-${roleBadgeTone(choice.value)}` }, choice.label),
-                choice.disabled ? icon('lock', { size: 14, className: 'role-lock' }) : null,
-                role === choice.value && !choice.disabled ? icon('check', { size: 15 }) : null,
-              ),
-              h('span', { class: 'role-option-desc' }, choice.desc),
-            ),
-          ),
-        );
-        const picked = roleOf(role);
-        if (!canPickRole) {
-          roleHint.textContent = `${
-            isSelf ? '본인 직책' : '이 팀원의 직책'
-          }을 바꾸려면 회장·부회장 권한이 필요합니다. 지금 직책: ${roleLabel(member.role)}.`;
-        } else if (handsOverPresidency(myRole(), member.role, role)) {
-          roleHint.textContent = `회장은 팀에 한 명입니다. 저장하면 ${member.display_name}님이 회장이 되고 지금 회장은 부회장이 됩니다.`;
-        } else {
-          roleHint.textContent = `${picked.label} — ${picked.desc}`;
-        }
-      }
-      if (canPickRole) drawRoles();
-
-      const sportSeg = h('div', { class: 'vote-seg', style: { gridTemplateColumns: '1fr 1fr' } });
-      const posList = h('div', { class: 'pos-list' });
-
-      function drawSports() {
-        sportSeg.replaceChildren(
-          ...['soccer', 'futsal'].map((value) => {
-            const info = SPORTS[value];
-            return h(
-              'button',
-              {
-                class: `vote-btn${sport === value ? ' is-active vote-ok' : ''}`,
-                type: 'button',
-                'aria-pressed': sport === value ? 'true' : 'false',
-                style: { height: '54px' },
-                onclick: () => {
-                  sport = value;
-                  drawSports();
-                  drawPositions();
-                },
-              },
-              h('span', null, info.label),
-              h('span', { class: 'sport-format' }, info.format),
-            );
-          }),
-        );
-      }
-
-      function drawPositions() {
-        const selected = currentCode();
-        posList.replaceChildren(
-          ...positionsFor(sport).map((option) => {
-            const isOn = selected === option.code;
-            return h(
-              'button',
-              {
-                class: `pos-option${isOn ? ' is-active' : ''}`,
-                type: 'button',
-                'aria-pressed': isOn ? 'true' : 'false',
-                onclick: () => {
-                  pick(option.code);
-                  drawPositions();
-                },
-              },
-              h('span', { class: `pos-option-code ${positionGroup(sport, option.code) || ''}` }, option.code),
-              h(
-                'span',
-                { class: 'pos-option-main' },
-                h('span', { class: 'pos-option-name' }, option.name),
-                h('span', { class: 'pos-option-desc' }, option.desc),
-              ),
-              isOn ? icon('check', { size: 17, className: 'pos-option-check' }) : null,
-            );
-          }),
-        );
-      }
-
-      drawSports();
-      drawPositions();
-
-      // v3: 이번 달 출석·출석률·최근 참석 로그는 목록이 아니라 여기(자세히 보기)에서.
-      const attCard = h('div', { class: 'card v3-att' }, h('div', { class: 'v3-att-loading' }, spinner('출석을 계산하는 중…')));
-      body.appendChild(attCard);
-      void paintAttendance(attCard, member);
-
-      body.appendChild(
-        h(
-          'div',
-          { class: 'stack' },
-          canPickRole
-            ? h('div', { class: 'field' }, h('span', { class: 'field-label' }, '직책'), roleGrid, roleHint)
-            : h(
-                'p',
-                { class: 'hint-box' },
-                selfOnly
-                  ? `내 직책: ${roleLabel(member.role)}. 직책은 팀 화면에서 운영진이 바꿉니다.`
-                  : `직책: ${roleLabel(member.role)}. 직책 변경은 회장·부회장만 할 수 있습니다.`,
-              ),
-          selfOnly
-            ? h(
-                'p',
-                { class: 'hint-box' },
-                `티어는 운영진이 설정합니다. 지금 티어: ${tierOf(tier)?.label || '미지정'}`,
-              )
-            : h(
-                'div',
-                { class: 'field' },
-                h('span', { class: 'field-label' }, '티어'),
-                tierRow,
-                tierHint,
-              ),
+      // ── 미니 탭: 정보 / 출석 / 관리 ─────────────────────────────────
+      const tabBar = h('div', { class: 'v3-seg ux-tabs', role: 'tablist', 'aria-label': '팀원 상세 보기' });
+      for (const tab of tabs) {
+        tabBar.appendChild(
           h(
+            'button',
+            {
+              class: tab.id === 'info' ? 'is-active' : '',
+              type: 'button',
+              role: 'tab',
+              dataset: { tab: tab.id },
+              'aria-selected': tab.id === 'info' ? 'true' : 'false',
+              onclick: () => selectTab(tab.id),
+            },
+            tab.label,
+          ),
+        );
+      }
+
+      const infoPane = h('div', { class: 'ux-tab' });
+      const attPane = h('div', { class: 'ux-tab', hidden: true });
+      const managePane = h('div', { class: 'ux-tab', hidden: true });
+      const attHolder = h('div', { class: 'card v3-att' }, h('div', { class: 'v3-att-loading' }, spinner('출석을 계산하는 중…')));
+      attPane.appendChild(attHolder);
+      attPane.appendChild(h('p', { class: 'ux-cap' }, '이번 달 경기 기준으로 참석·불참 응답과 출석률을 계산합니다.'));
+
+      let attData;
+      let attPainted = false;
+      let attPainting = false;
+      const attPromise = attendanceFor(member.user_id)
+        .then((att) => {
+          attData = att ?? null;
+          paintAttSummary();
+          return attData;
+        })
+        .catch(() => {
+          attData = null;
+          paintAttSummary();
+          return null;
+        });
+
+      // ── 정보 탭: 직책 · 티어 · 포지션 · 등번호 ─────────────────────
+      const roleValue = h(
+        'span',
+        { class: 'ux-val' },
+        roleBadge(),
+        canPickRole ? icon('chevronDown', { size: 16, className: 'ux-chev' }) : null,
+      );
+
+      function openRolePicker() {
+        openPicker({
+          title: '직책',
+          subtitle: `${member.display_name}님에게 줄 직책을 골라 주세요`,
+          options: choices.map((choice) => ({
+            value: choice.value,
+            lead: h('span', { class: `badge badge-${roleBadgeTone(choice.value)} ux-pick-badge` }, choice.label),
+            desc: choice.desc,
+            disabled: choice.disabled,
+          })),
+          value: role,
+          onPick: (value) => {
+            role = value;
+            roleValue.replaceChildren(roleBadge(), icon('chevronDown', { size: 16, className: 'ux-chev' }));
+            headerBadge.replaceWith((headerBadge = roleBadge()));
+            lastPicked = null;
+            paintCap();
+          },
+          note: '회장은 팀에 한 명이에요. 회장 직책은 지금 회장만 임명하거나 바꿀 수 있어요.',
+        });
+      }
+
+      const roleRow = h(
+        canPickRole ? 'button' : 'div',
+        {
+          class: 'ux-row',
+          type: canPickRole ? 'button' : null,
+          onclick: canPickRole ? openRolePicker : null,
+          'aria-label': canPickRole ? '직책 고르기' : null,
+        },
+        h('span', { class: 'ux-label' }, '직책'),
+        roleValue,
+      );
+
+      const tierRow = selfOnly
+        ? h(
             'div',
-            { class: 'field' },
-            h('span', { class: 'field-label' }, '포지션'),
-            sportSeg,
-            posList,
+            { class: 'ux-row' },
+            h('span', { class: 'ux-label' }, '티어'),
+            h('span', { class: `badge badge-${tierOf(tier) ? 'primary' : 'muted'}` }, tierOf(tier)?.label || '미지정'),
+          )
+        : (() => {
+            const control = tierChipRow({
+              value: tier,
+              onChange: (value) => {
+                tier = value;
+                lastPicked = null;
+                paintCap();
+              },
+            });
+            return h('div', { class: 'ux-row' }, h('span', { class: 'ux-label' }, '티어'), control.el);
+          })();
+
+      const jerseyRow = uxRow({
+        label: '등번호',
+        value: h('span', { class: member.jersey_number != null ? '' : 'is-empty' }, member.jersey_number != null ? `#${member.jersey_number}` : '미지정'),
+      });
+
+      infoPane.appendChild(uxGroup(roleRow, tierRow, posCtl.el, jerseyRow));
+      cap = uxCap('');
+      infoPane.appendChild(cap);
+
+      // 이번 달 출석 1줄 요약 → 출석 탭
+      const attSummaryRow = h(
+        'button',
+        { class: 'ux-att', type: 'button', 'aria-label': '이번 달 출석 자세히 보기', onclick: () => selectTab('att') },
+        h('span', { class: 'ic' }, icon('chart', { size: 16 })),
+        h('span', { class: 't' }, '이번 달 출석'),
+        h('span', { class: 'v' }, '—'),
+        icon('chevron', { size: 15, className: 'chev' }),
+      );
+      function paintAttSummary() {
+        const v = attSummaryRow.querySelector('.v');
+        if (!attData) {
+          v.textContent = '—';
+          return;
+        }
+        v.replaceChildren(
+          `${attData.attended}회`,
+          attData.rate == null ? '' : h('em', null, ` · ${attData.rate}%`),
+        );
+      }
+      attSummaryRow.querySelector('.v').replaceChildren('…');
+      infoPane.appendChild(attSummaryRow);
+
+      // ── 관리 탭: 되돌릴 수 없는 동작만 맨 아래 위험 구역에 ──────────
+      if (canRemove) {
+        managePane.appendChild(
+          sheetDanger(
+            h('p', { class: 'ux-danger-title' }, '되돌릴 수 없는 동작'),
             h(
               'p',
-              { class: 'hint-box' },
-              '축구와 풋살 포지션은 따로 저장됩니다. 라인업 자동 배분에는 지금 종목의 포지션이 쓰입니다.',
+              { class: 'ux-cap ux-cap-first' },
+              '내보내면 이 팀원은 더 이상 팀 일정·투표·라인업을 볼 수 없습니다. 팀 기록은 남습니다.',
             ),
+            button('팀에서 내보내기', {
+              block: true,
+              kind: 'danger',
+              iconName: 'trash',
+              onClick: async () => {
+                const ok = await confirmDialog({
+                  title: `${member.display_name}님을 내보낼까요?`,
+                  message: '팀 기록은 남지만 이 사람은 더 이상 팀 일정·투표·라인업을 볼 수 없습니다.',
+                  confirmLabel: '내보내기',
+                  danger: true,
+                });
+                if (!ok) return;
+                try {
+                  await teamsApi.removeMember(state.teamId, member.user_id);
+                  toast('내보냈습니다.', { kind: 'ok' });
+                  sheet?.close();
+                  await onChanged?.();
+                } catch (error) {
+                  toast(error.message, { kind: 'error', ms: 4000 });
+                }
+              },
+            }),
           ),
-          canRemove
-            ? h(
-                'div',
-                { class: 'sheet-danger' },
-                button('팀에서 내보내기', {
-                  block: true,
-                  kind: 'danger',
-                  iconName: 'trash',
-                  onClick: async () => {
-                    const ok = await confirmDialog({
-                      title: `${member.display_name}님을 내보낼까요?`,
-                      message: '팀 기록은 남지만 이 사람은 더 이상 팀 일정·투표·라인업을 볼 수 없습니다.',
-                      confirmLabel: '내보내기',
-                      danger: true,
-                    });
-                    if (!ok) return;
-                    try {
-                      await teamsApi.removeMember(state.teamId, member.user_id);
-                      toast('내보냈습니다.', { kind: 'ok' });
-                      sheet?.close();
-                      await onChanged?.();
-                    } catch (error) {
-                      toast(error.message, { kind: 'error', ms: 4000 });
-                    }
-                  },
-                }),
-              )
-            : null,
-        ),
-      );
+        );
+      }
+
+      function selectTab(id) {
+        if (id === 'att' && !attPainted) {
+          attPainted = true;
+          attPainting = true;
+          void paintAttendance(attHolder, member, attData).finally(() => {
+            attPainting = false;
+          });
+        }
+        for (const tab of tabs) {
+          const button = tabBar.querySelector(`[data-tab="${tab.id}"]`);
+          button?.classList.toggle('is-active', tab.id === id);
+          button?.setAttribute('aria-selected', tab.id === id ? 'true' : 'false');
+        }
+        infoPane.hidden = id !== 'info';
+        attPane.hidden = id !== 'att';
+        if (canRemove) managePane.hidden = id !== 'manage';
+        body.scrollTop = 0;
+      }
+
+      mount(body, tabBar, infoPane, attPane, canRemove ? managePane : null);
+      paintCap();
+      void attPromise;
     },
   });
 

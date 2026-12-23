@@ -22,6 +22,7 @@ import {
   list,
   emptyState,
 } from '../ui.js';
+import { uxAccordion, uxCap, uxGroup } from '../lib/ux.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 import { openAvatarSheet } from './avatarSheet.js';
 import { praiseBoardCard } from './reviewPraise.js';
@@ -178,14 +179,32 @@ function openProfileEdit(ctx) {
     hint: '팀원 목록·라인업·기록에 표시됩니다.',
     required: true,
   });
-  const mode = select({
-    label: '기본 종목',
-    value: profile.play_mode || 'futsal',
-    options: [
-      { value: 'futsal', label: '풋살' },
-      { value: 'soccer', label: '축구' },
-    ],
-  });
+  // 기본 종목: 2지선다 핵심 선택 = 세그먼트(.v3-seg)
+  let playMode = profile.play_mode === 'soccer' ? 'soccer' : 'futsal';
+  const modeSeg = h('div', { class: 'v3-seg ux-seg3', role: 'group', 'aria-label': '기본 종목' });
+  function drawModeSeg() {
+    modeSeg.replaceChildren(
+      ...[
+        { value: 'futsal', label: '풋살' },
+        { value: 'soccer', label: '축구' },
+      ].map((option) =>
+        h(
+          'button',
+          {
+            class: playMode === option.value ? 'is-active' : '',
+            type: 'button',
+            'aria-pressed': playMode === option.value ? 'true' : 'false',
+            onclick: () => {
+              playMode = option.value;
+              drawModeSeg();
+            },
+          },
+          option.label,
+        ),
+      ),
+    );
+  }
+  drawModeSeg();
   const birth = input({
     label: '출생연도',
     type: 'number',
@@ -213,6 +232,22 @@ function openProfileEdit(ctx) {
     placeholder: '72.5',
   });
 
+  // 신체 정보(출생연도·키·몸무게)는 자주 안 바꾸는 고급 옵션 → 접기
+  const bodyAdvContent = h('div', { class: 'ux-adv-pad' }, birth.el, h('div', { class: 'field-row' }, height.el, weight.el));
+  const bodyAdv = uxAccordion({ label: '신체 정보 (선택)', summary: '출생연도 · 키 · 몸무게', content: bodyAdvContent });
+  const syncBodySummary = () => {
+    const parts = [
+      birth.value ? `${birth.value}년` : null,
+      height.value ? `${height.value}cm` : null,
+      weight.value ? `${weight.value}kg` : null,
+    ].filter(Boolean);
+    bodyAdv.setSummary(parts.length ? parts.join(' · ') : '출생연도 · 키 · 몸무게');
+  };
+  birth.input.addEventListener('input', syncBodySummary);
+  height.input.addEventListener('input', syncBodySummary);
+  weight.input.addEventListener('input', syncBodySummary);
+  syncBodySummary();
+
   const sheet = openSheet({
     title: '프로필 수정',
     subtitle: '키·몸무게·출생연도는 본인만 볼 수 있습니다.',
@@ -221,9 +256,9 @@ function openProfileEdit(ctx) {
         h(
           'div',
           { class: 'stack' },
-          h('div', { class: 'card card-flush' }, h('div', { class: 'field-row' }, height.el, weight.el)),
           name.el,
-          h('div', { class: 'field-row' }, mode.el, birth.el),
+          h('div', { class: 'field' }, h('span', { class: 'field-label' }, '기본 종목'), modeSeg),
+          uxGroup(bodyAdv.el),
           button('저장', {
             block: true,
             size: 'lg',
@@ -235,7 +270,7 @@ function openProfileEdit(ctx) {
                 toast('이름은 1~24자로 입력해 주세요.', { kind: 'error' });
                 return;
               }
-              const patch = { display_name: value, play_mode: mode.value };
+              const patch = { display_name: value, play_mode: playMode };
               const birthValue = birth.value === '' ? null : Number(birth.value);
               const heightValue = height.value === '' ? null : Number(height.value);
               const weightValue = weight.value === '' ? null : Number(weight.value);
@@ -268,7 +303,7 @@ function openProfileEdit(ctx) {
               }
             },
           }),
-          h('p', { class: 'hint-box' }, '비밀번호 변경은 로그인 화면의 [비밀번호를 잊으셨나요?] 재설정 메일로 처리합니다.'),
+          uxCap('비밀번호 변경은 로그인 화면의 [비밀번호를 잊으셨나요?] 재설정 메일로 처리합니다.'),
         ),
       );
     },

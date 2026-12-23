@@ -20,14 +20,25 @@ export function field(label, control, hint = null) {
   );
 }
 
-/** 알약형 선택 줄(구분·종목·포지션). 값 하나를 고른다. */
+/**
+ * 선택 줄(구분·종목·포지션·수준). 값 하나를 고른다.
+ *   · 2~3개 핵심·배타적이고 하나만 고르는 자리(구분·종목) → 세그먼트(.v3-seg)
+ *   · 3~5개 빠른 비교·다중 선택(포지션·수준) → 컴팩트 칩 그리드(.v9-choice)
+ */
 export function segRow(options, value, onChange, { multi = false, values = null } = {}) {
   let selected = value;
   let many = Array.isArray(values) ? [...values] : [];
-  const row = h('div', {
-    class: `v9-choice${multi ? ' is-multi' : ''}`,
-    style: { gridTemplateColumns: `repeat(${Math.min(options.length, 5)}, minmax(0, 1fr))` },
-  });
+  const asSeg = !multi && options.length <= 3;
+  const row = h(
+    asSeg ? 'div' : 'div',
+    asSeg
+      ? { class: 'v3-seg', role: 'group' }
+      : {
+          class: `v9-choice${multi ? ' is-multi' : ''}`,
+          style: { gridTemplateColumns: `repeat(${Math.min(options.length, 5)}, minmax(0, 1fr))` },
+        },
+  );
+  if (asSeg) row.setAttribute('aria-label', options.map((option) => option.label).join(' / '));
   function isOn(option) {
     return multi ? many.includes(option.value) : selected === option.value;
   }
@@ -37,9 +48,11 @@ export function segRow(options, value, onChange, { multi = false, values = null 
         h(
           'button',
           {
-            class: `v9-choice-btn${isOn(option) ? ' is-active' : ''}`,
+            class: asSeg ? (isOn(option) ? 'is-active' : '') : `v9-choice-btn${isOn(option) ? ' is-active' : ''}`,
             type: 'button',
-            'aria-pressed': isOn(option) ? 'true' : 'false',
+            role: asSeg ? 'tab' : null,
+            'aria-pressed': asSeg ? null : isOn(option) ? 'true' : 'false',
+            'aria-selected': asSeg ? (isOn(option) ? 'true' : 'false') : null,
             onclick: () => {
               if (multi) {
                 const has = many.includes(option.value);

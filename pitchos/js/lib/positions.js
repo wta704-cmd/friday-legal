@@ -5,8 +5,10 @@
 // GK/DF/MF/FW를 파생하는 규칙은 0013 마이그레이션의 position_group()과 같아야 한다
 // (라인업 자동 배분·전술판이 이 넓은 구분을 쓴다).
 
+// 0035 — 맨 앞 SS(신계)가 최상위, 그 아래 S·A·B·C·rookie 순(높은 티어부터).
 export const TIERS = [
-  { value: 'S', label: 'S', name: '에이스', desc: '경기 흐름을 바꾸는 팀 최상위 기량이에요.' },
+  { value: 'SS', label: 'SS', name: '신계', desc: '경기 결과를 직접 지배하는 최상위 기량이에요.' },
+  { value: 'S', label: 'S', name: '에이스', desc: '경기 흐름을 바꾸는 팀의 에이스 기량이에요.' },
   { value: 'A', label: 'A', name: '주전', desc: '안정적인 기량과 판단으로 팀을 이끌어요.' },
   { value: 'B', label: 'B', name: '평균', desc: '기본기가 탄탄하고 경기 운영이 됩니다.' },
   { value: 'C', label: 'C', name: '성장 중', desc: '기본기는 갖췄고 실전 경험을 쌓는 단계예요.' },

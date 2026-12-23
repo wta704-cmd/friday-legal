@@ -845,8 +845,21 @@ export function toast(message, { kind = 'info', ms = 2800 } = {}) {
 
 let sheetDepth = 0;
 
-export function openSheet({ title, subtitle = null, render, footer = null, onClose = null, closable = true }) {
+export function openSheet({
+  title,
+  subtitle = null,
+  render,
+  footer = null,
+  onClose = null,
+  closable = true,
+  // 2026-12-23 (web-0.18.0): 1줄 프로필 헤더·바텀 피커처럼 기본 헤더 대신
+  // 직접 그린 헤더를 쓰는 시트. 함수면 ({ close }) => Node로 부른다.
+  customHead = null,
+  sheetClass = '',
+}) {
   const overlay = h('div', { class: 'sheet-overlay' });
+  // 겹쳐 여는 시트(팀원 상세 위의 바텀 피커)가 항상 위에 쌓이도록 깊이마다 z를 올린다.
+  overlay.style.zIndex = String(60 + Math.max(0, sheetDepth) * 2);
   const body = h('div', { class: 'sheet-body' });
   const closeButton = closable
     ? h(
@@ -855,15 +868,24 @@ export function openSheet({ title, subtitle = null, render, footer = null, onClo
         icon('x', { size: 18 }),
       )
     : null;
-  const head = h(
-    'div',
-    { class: 'sheet-head' },
-    h('div', { class: 'sheet-titles' }, h('h2', null, title), subtitle ? h('p', null, subtitle) : null),
-    closeButton,
-  );
+  const head = customHead
+    ? typeof customHead === 'function'
+      ? customHead({ close })
+      : customHead
+    : h(
+        'div',
+        { class: 'sheet-head' },
+        h('div', { class: 'sheet-titles' }, h('h2', null, title), subtitle ? h('p', null, subtitle) : null),
+        closeButton,
+      );
   const sheet = h(
     'div',
-    { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title },
+    {
+      class: `sheet${sheetClass ? ` ${sheetClass}` : ''}${footer ? ' has-footer' : ''}`,
+      role: 'dialog',
+      'aria-modal': 'true',
+      'aria-label': title,
+    },
     h('div', { class: 'sheet-grabber' }),
     head,
     body,
@@ -887,7 +909,11 @@ export function openSheet({ title, subtitle = null, render, footer = null, onClo
   }
 
   function onKey(event) {
-    if (event.key === 'Escape' && closable) close();
+    if (event.key !== 'Escape' || !closable) return;
+    // 겹쳐 연 시트는 맨 위 한 장만 닫는다(피커에서 Esc를 눌렀다고 상세 시트까지 닫히지 않게).
+    const open = [...document.querySelectorAll('.sheet-overlay')].filter((el) => !el.classList.contains('closing'));
+    if (open[open.length - 1] !== overlay) return;
+    close();
   }
 
   document.body.appendChild(overlay);

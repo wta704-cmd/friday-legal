@@ -85,9 +85,10 @@ import {
   pitchBoard,
   avatarStack,
 } from '../ui.js';
+import { uxGroup, uxAccordion } from '../lib/ux.js';
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 import { openCreateTeam, openJoinTeam } from './teamForms.js';
-import { openVenueBrowser, venueCard, venuePicker, courtVisual } from './venues.js';
+import { openVenueBrowser, venueCard, venuePicker, pickVenue, courtVisual } from './venues.js';
 import { openWatchUpload } from './records.js';
 import { matchReviewCard, matchPraiseCard } from './reviewPraise.js';
 
@@ -1231,49 +1232,184 @@ function nextSaturdayEvening() {
 export function openCreateMatch(ctx) {
   const team = currentTeam();
   let indoor = false;
-  let indoorRow = null;
+  let kind = 'match'; // 'match' | 'scrimmage' | 'practice'
+  let venueSel = null;
 
-  const kickoff = input({
-    label: '경기 일시',
+  // 1단 3지선다: 매칭 / 자체전 / 팀 연습 — 예전 2단 세그(종류 + 경기 구분)를 하나로.
+  const KINDS = [
+    { value: 'match', label: '매칭' },
+    { value: 'scrimmage', label: '자체전' },
+    { value: 'practice', label: '팀 연습' },
+  ];
+
+  const kickoffInput = h('input', {
+    class: 'ux-fieldinput ux-fieldinput-dt',
     type: 'datetime-local',
     value: nextSaturdayEvening(),
-    hint: '투표는 경기 48시간 전 22시(한국시간)에 자동 마감됩니다.',
+    'aria-label': '경기 일시',
   });
-  const opponent = input({ label: '상대 팀 이름', placeholder: '예: 화이트울브스', maxlength: 40 });
-  const typeHint = h('p', { class: 'field-hint' });
+  const opponentInput = h('input', {
+    class: 'ux-fieldinput',
+    type: 'text',
+    placeholder: '예: 화이트울브스',
+    maxlength: 40,
+    'aria-label': '상대 팀 이름',
+  });
 
-  const kindField = segmentField(
-    '종류',
-    [
-      { value: 'match', label: '경기' },
-      { value: 'practice', label: '팀 연습' },
-    ],
-    'match',
-    () => syncFields(),
+  const seg = h('div', { class: 'v3-seg ux-seg3', role: 'tablist', 'aria-label': '경기 종류' });
+
+  const kickoffRow = h(
+    'label',
+    { class: 'ux-row ux-fieldrow' },
+    h('span', { class: 'ux-label' }, '경기 일시'),
+    kickoffInput,
   );
-  const typeField = segmentField(
-    '경기 구분',
-    [
-      { value: 'scrimmage', label: '자체전' },
-      { value: 'match', label: '매칭' },
-    ],
-    'match',
-    () => syncFields(),
+  const opponentRow = h(
+    'label',
+    { class: 'ux-row ux-fieldrow' },
+    h('span', { class: 'ux-label' }, '상대 팀 이름'),
+    opponentInput,
   );
 
-  // 경기일 때만 구분(자체전/매칭)을 묻는다. 자체전은 상대 팀 이름이 없고,
-  // 팀 연습은 구분 자체가 없다. 쿼터 수는 생성 시 묻지 않는다.
-  function syncFields() {
-    const practice = kindField.value === 'practice';
-    typeField.el.hidden = practice;
-    opponent.el.hidden = practice || typeField.value === 'scrimmage';
-    typeHint.textContent = practice
-      ? '팀 연습은 참석 투표와 라인업만 씁니다.'
-      : typeField.value === 'scrimmage'
-        ? '자체전은 우리 팀을 둘·셋으로 나눠 경기해요. 팀은 경기 상세에서 자동으로 짤 수 있습니다.'
-        : '상대 팀과 하는 경기입니다. 상대 팀 이름을 적으면 제목이 자동으로 정해져요.';
+  // 구장: 1줄 행 → 누르면 구장 고르기 시트(pickVenue).
+  const venueVal = h('span', { class: 'ux-val is-empty' });
+  const venueRow = h(
+    'button',
+    { class: 'ux-row', type: 'button', 'aria-label': '구장 고르기', onclick: () => openVenuePick() },
+    h('span', { class: 'ux-label' }, '구장'),
+    venueVal,
+  );
+
+  function paintVenue() {
+    if (!venueSel) {
+      venueVal.className = 'ux-val is-empty';
+      venueVal.replaceChildren('구장 선택', icon('chevronDown', { size: 16, className: 'ux-chev' }));
+      return;
+    }
+    venueVal.className = 'ux-val';
+    venueVal.replaceChildren(
+      h('span', { class: 'ux-val-txt' }, venueSel.name || '구장'),
+      icon('chevronDown', { size: 16, className: 'ux-chev' }),
+    );
   }
+
+  function openVenuePick() {
+    pickVenue({
+      mode: team.mode,
+      initial: venueSel,
+      onPick: (venue) => {
+        venueSel = venue;
+        // 구장이 실내/야외를 알고 있으면 그 값을 따르고 [실내 구장] 스위치는 숨긴다.
+        if (typeof venue?.is_indoor === 'boolean') indoor = venue.is_indoor;
+        paintVenue();
+        syncSummary();
+        if (indoorRow) indoorRow.hidden = typeof venue?.is_indoor === 'boolean';
+        if (indoorToggle) {
+          indoorToggle.classList.toggle('is-on', indoor);
+          indoorToggle.setAttribute('aria-checked', String(indoor));
+        }
+      },
+    });
+  }
+
+  // 고급 설정(접기): 실내 구장 스위치 + 기본값으로 쓰는 투표 마감·쿼터 안내.
+  let indoorRow = null;
+  let indoorToggle = null;
+  const advSummary = h('span', { class: 'sum' });
+  function syncSummary() {
+    advSummary.textContent = `투표 마감 48h 전 · ${DEFAULT_QUARTERS}쿼터×${DEFAULT_QUARTER_MINUTES}분 · ${indoor ? '실내' : '야외'}`;
+  }
+
+  indoorRow = h(
+    'div',
+    { class: 'ux-row', hidden: typeof venueSel?.is_indoor === 'boolean' },
+    h(
+      'div',
+      { class: 'ux-row-main' },
+      h('span', { class: 'ux-row-title' }, '실내 구장'),
+      h('span', { class: 'ux-row-sub' }, 'GPS 없이 시간·심박만 기록합니다.'),
+    ),
+    (indoorToggle = switchToggle({
+      checked: false,
+      label: '실내 구장',
+      onChange: (next) => {
+        indoor = next;
+        syncSummary();
+      },
+    })),
+  );
+  syncSummary();
+
+  const advBody = [
+    indoorRow,
+    h(
+      'div',
+      { class: 'ux-row' },
+      h('span', { class: 'ux-label' }, '투표 마감'),
+      h('span', { class: 'ux-val' }, '경기 48시간 전 22:00'),
+    ),
+    h(
+      'div',
+      { class: 'ux-row' },
+      h('span', { class: 'ux-label' }, '쿼터'),
+      h('span', { class: 'ux-val' }, `${DEFAULT_QUARTERS}쿼터 × ${DEFAULT_QUARTER_MINUTES}분`),
+    ),
+  ];
+  const advHead = h(
+    'button',
+    {
+      class: 'ux-row ux-adv',
+      type: 'button',
+      'aria-expanded': 'false',
+      onclick: () => {
+        const next = advHead.getAttribute('aria-expanded') !== 'true';
+        advHead.setAttribute('aria-expanded', next ? 'true' : 'false');
+        advBodyEl.hidden = !next;
+      },
+    },
+    h('span', { class: 'ux-label' }, icon('chevronDown', { size: 15, className: 'ux-chev ux-adv-chev' }), '고급 설정'),
+    advSummary,
+  );
+  const advBodyEl = h('div', { class: 'ux-adv-body', hidden: true }, advBody);
+  const adv = h('div', { class: 'ux-adv-wrap' }, advHead, advBodyEl);
+
+  const typeHint = h('p', { class: 'ux-cap ux-cap-first' });
+
+  function syncFields() {
+    opponentRow.hidden = kind !== 'match';
+    typeHint.textContent =
+      kind === 'practice'
+        ? '팀 연습은 참석 투표와 라인업만 씁니다.'
+        : kind === 'scrimmage'
+          ? '자체전은 우리 팀을 둘·셋으로 나눠 경기해요. 팀은 경기 상세에서 자동으로 짤 수 있습니다.'
+          : '매칭은 상대 팀 이름을 적으면 제목이 자동으로 정해져요.';
+  }
+
+  function drawSeg() {
+    seg.replaceChildren(
+      ...KINDS.map((option) =>
+        h(
+          'button',
+          {
+            class: kind === option.value ? 'is-active' : '',
+            type: 'button',
+            role: 'tab',
+            'aria-selected': kind === option.value ? 'true' : 'false',
+            onclick: () => {
+              if (kind === option.value) return;
+              kind = option.value;
+              drawSeg();
+              syncFields();
+            },
+          },
+          option.label,
+        ),
+      ),
+    );
+  }
+  drawSeg();
   syncFields();
+  paintVenue();
 
   const createButton = button('경기 만들기', {
     block: true,
@@ -1281,7 +1417,7 @@ export function openCreateMatch(ctx) {
     iconName: 'plus',
     onClick: async (event) => {
       const target = event.currentTarget;
-      const iso = fmt.fromLocalInput(kickoff.value);
+      const iso = fmt.fromLocalInput(kickoffInput.value);
       if (!iso) {
         toast('경기 일시를 선택해 주세요.', { kind: 'error' });
         return;
@@ -1290,8 +1426,8 @@ export function openCreateMatch(ctx) {
         toast('지난 시각으로는 만들 수 없습니다.', { kind: 'error' });
         return;
       }
-      const practice = kindField.value === 'practice';
-      const scrimmage = !practice && typeField.value === 'scrimmage';
+      const practice = kind === 'practice';
+      const scrimmage = kind === 'scrimmage';
       target.disabled = true;
       try {
         await matchesApi.create({
@@ -1299,15 +1435,19 @@ export function openCreateMatch(ctx) {
           kind: practice ? 'practice' : 'match',
           matchType: practice ? null : scrimmage ? 'scrimmage' : 'match',
           kickoff: iso,
-          pitchName: venue.value?.name || '',
-          venueId: venue.value?.id || null,
-          indoor: typeof venue.value?.is_indoor === 'boolean' ? venue.value.is_indoor : indoor,
+          pitchName: venueSel?.name || '',
+          venueId: venueSel?.id || null,
+          indoor: typeof venueSel?.is_indoor === 'boolean' ? venueSel.is_indoor : indoor,
           quarterCount: DEFAULT_QUARTERS,
           quarterMinutes: DEFAULT_QUARTER_MINUTES,
-          opponent: scrimmage ? '' : opponent.value.trim(),
+          opponent: scrimmage ? '' : opponentInput.value.trim(),
         });
         toast(
-          practice ? '팀 연습을 만들었습니다.' : scrimmage ? '자체전을 만들었습니다. 팀은 경기 상세에서 짜세요.' : '경기를 만들었습니다.',
+          practice
+            ? '팀 연습을 만들었습니다.'
+            : scrimmage
+              ? '자체전을 만들었습니다. 팀은 경기 상세에서 짜세요.'
+              : '경기를 만들었습니다.',
           { kind: 'ok', ms: 3600 },
         );
         sheet.close();
@@ -1321,53 +1461,19 @@ export function openCreateMatch(ctx) {
     },
   });
 
-  // 구장은 카탈로그(전국)에서 고르거나 직접 입력한다. 고른 구장이 실내/야외를 알고 있으면
-  // 아래 실내 스위치를 숨기고 구장 값을 따른다(0020 create_match가 p_venue로 채운다).
-  const venue = venuePicker({
-    mode: team.mode,
-    onChange: (selection) => {
-      const known = typeof selection?.is_indoor === 'boolean';
-      if (known) indoor = selection.is_indoor;
-      if (indoorRow) indoorRow.hidden = known;
-    },
-  });
-
   const sheet = openSheet({
     title: '경기 만들기',
     subtitle: `${team.name} · ${fmt.MODE_LABEL[team.mode] || team.mode}`,
+    sheetClass: 'ux-match-sheet',
     footer: createButton,
     render: (body) => {
       body.appendChild(
         h(
           'div',
           { class: 'stack' },
-          h('div', { class: 'field-row' }, kindField.el),
-          typeField.el,
+          seg,
+          uxGroup(kickoffRow, opponentRow, venueRow, adv),
           typeHint,
-          kickoff.el,
-          opponent.el,
-          h(
-            'div',
-            { class: 'field' },
-            h('span', { class: 'field-label' }, '구장'),
-            venue.el,
-          ),
-          h(
-            'p',
-            { class: 'hint-box' },
-            `쿼터는 기본 ${DEFAULT_QUARTERS}쿼터 × ${DEFAULT_QUARTER_MINUTES}분으로 시작합니다. 경기가 끝나면 경기 상세나 기록 화면에서 실제 쿼터 수로 늘려 저장하세요.`,
-          ),
-          (indoorRow = h(
-            'div',
-            { class: 'share-row', hidden: typeof venue.value?.is_indoor === 'boolean' },
-            h(
-              'div',
-              { class: 'share-row-main' },
-              h('span', { class: 'share-title' }, '실내 구장'),
-              h('span', { class: 'share-sub' }, 'GPS 없이 시간·심박만 기록합니다.'),
-            ),
-            switchToggle({ checked: false, label: '실내 구장', onChange: (next) => (indoor = next) }),
-          )),
         ),
       );
     },
@@ -1705,6 +1811,17 @@ function openPitchForm(ctx) {
   const cornerFields = CORNERS.map((corner) => {
     const lat = input({ label: '위도', type: 'number', step: '0.000001', inputmode: 'decimal', placeholder: '37.5…' });
     const lon = input({ label: '경도', type: 'number', step: '0.000001', inputmode: 'decimal', placeholder: '127.0…' });
+    // 1줄 코너 행에 보이는 상태(미입력 / 좌표). 위도·경도 입력칸 자체는 접기 안에 있다.
+    const stateEl = h('span', { class: 'ux-corner-state' }, '미입력');
+    function syncState() {
+      const a = lat.input.value.trim();
+      const b = lon.input.value.trim();
+      const set = Boolean(a && b);
+      const n = Number(a);
+      const m = Number(b);
+      stateEl.classList.toggle('is-set', set);
+      stateEl.textContent = set && Number.isFinite(n) && Number.isFinite(m) ? `${n.toFixed(5)}, ${m.toFixed(5)}` : set ? '입력됨' : '미입력';
+    }
     const here = button('현재 위치', {
       kind: 'soft',
       size: 'sm',
@@ -1716,6 +1833,7 @@ function openPitchForm(ctx) {
           const coords = await geoPosition();
           lat.input.value = coords.latitude.toFixed(6);
           lon.input.value = coords.longitude.toFixed(6);
+          syncState();
           toast(`정확도 ±${Math.round(coords.accuracy)}m로 기록했습니다.`, { kind: 'ok' });
         } catch (error) {
           toast(error.message, { kind: 'error', ms: 4600 });
@@ -1724,7 +1842,10 @@ function openPitchForm(ctx) {
         }
       },
     });
-    return { ...corner, lat, lon, here };
+    lat.input.addEventListener('input', syncState);
+    lon.input.addEventListener('input', syncState);
+    syncState();
+    return { ...corner, lat, lon, here, stateEl, syncState };
   });
 
   /**
@@ -1741,6 +1862,7 @@ function openPitchForm(ctx) {
       corner.lat.input.value = String(prefill.corners[index].lat);
       corner.lon.input.value = String(prefill.corners[index].lon);
     });
+    cornerFields.forEach((corner) => corner.syncState());
     if (!widthTouched && prefill.width !== null) width.input.value = String(prefill.width);
     if (!heightTouched && prefill.height !== null) height.input.value = String(prefill.height);
     if (prefill.isIndoor !== null) {
@@ -1771,16 +1893,30 @@ function openPitchForm(ctx) {
   const sheet = openSheet({
     title: '구장 4점 등록',
     subtitle: '골대 뒤 왼쪽부터 시계 방향으로 네 꼭짓점을 찍습니다.',
+    sheetClass: 'ux-pitch-sheet',
     render: (body) => {
+      // 좌표 8칸(위도·경도)은 보통 [현재 위치]로 채우므로 접기 안에 둔다.
+      const coordsAcc = uxAccordion({
+        label: '좌표 직접 입력',
+        summary: '4점 · 위도·경도 8칸',
+        content: h(
+          'div',
+          { class: 'ux-adv-pad' },
+          ...cornerFields.map((corner) =>
+            h(
+              'div',
+              { class: 'corner-card' },
+              h('div', { class: 'corner-head' }, h('span', { class: 'corner-title' }, corner.label)),
+              h('div', { class: 'field-row' }, corner.lat.el, corner.lon.el),
+            ),
+          ),
+        ),
+      });
       body.appendChild(
         h(
           'div',
           { class: 'stack' },
-          h(
-            'p',
-            { class: 'hint-box' },
-            '내 골대 뒤 왼쪽 → 오른쪽 → 상대 골대 오른쪽 → 왼쪽 순서로, 구장 네 귀퉁이에 서서 [현재 위치]를 누르면 정확합니다.',
-          ),
+          h('p', { class: 'ux-cap ux-cap-first' }, '내 골대 뒤 왼쪽 → 오른쪽 → 상대 골대 오른쪽 → 왼쪽 순서로, 구장 네 귀퉁이에 서서 [현재 위치]를 누르면 정확합니다.'),
           name.el,
           h(
             'div',
@@ -1801,13 +1937,21 @@ function openPitchForm(ctx) {
             ),
             indoorToggle,
           ),
-          ...cornerFields.map((corner) =>
-            h(
-              'div',
-              { class: 'corner-card' },
-              h('div', { class: 'corner-head' }, h('span', { class: 'corner-title' }, corner.label), corner.here),
-              h('div', { class: 'field-row' }, corner.lat.el, corner.lon.el),
+          uxGroup(
+            ...cornerFields.map((corner) =>
+              h(
+                'div',
+                { class: 'ux-row ux-corner-row' },
+                h(
+                  'div',
+                  { class: 'ux-row-main' },
+                  h('span', { class: 'ux-row-title' }, corner.label),
+                  corner.stateEl,
+                ),
+                corner.here,
+              ),
             ),
+            coordsAcc.el,
           ),
           button('구장 저장', {
             block: true,
@@ -2252,7 +2396,7 @@ function openRosterImportSheet(match, rows, { onSaved } = {}) {
   });
 
   function tierText(tiers) {
-    const parts = ['S', 'A', 'B', 'C', 'rookie']
+    const parts = ['SS', 'S', 'A', 'B', 'C', 'rookie']
       .filter((key) => tiers[key])
       .map((key) => `${key === 'rookie' ? '루키' : key} ${tiers[key]}`);
     if (tiers.none) parts.push(`미지정 ${tiers.none}`);

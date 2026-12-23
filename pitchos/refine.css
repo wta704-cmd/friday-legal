@@ -2299,6 +2299,11 @@ select.input {
   font-variant-numeric: tabular-nums;
 }
 
+.tier-badge.t-ss {
+  background: var(--amber);
+  color: #3d2600;
+}
+
 .tier-badge.t-s {
   background: #fdf0c8;
   color: #8a5a00;
@@ -2337,7 +2342,7 @@ select.input {
 /* 시트: 티어 고르기 */
 .tier-row {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 6px;
 }
 

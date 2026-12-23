@@ -1667,6 +1667,11 @@ html[data-theme='dark'] .tier-badge.t-s {
   color: #fbbf24;
 }
 
+html[data-theme='dark'] .tier-badge.t-ss {
+  background: rgba(245, 166, 35, 0.32);
+  color: #ffe08a;
+}
+
 html[data-theme='dark'] .kpi.tone-red .kpi-icon,
 html[data-theme='dark'] .list-row-icon.tone-red,
 html[data-theme='dark'] .empty-icon.danger,

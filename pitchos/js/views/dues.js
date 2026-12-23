@@ -23,6 +23,7 @@ import {
   chip,
   setChildren,
 } from '../ui.js';
+import { openPicker, uxCap, uxGroup } from '../lib/ux.js';
 import * as fmt from '../lib/format.js';
 import {
   buildDuesRows,
@@ -425,37 +426,78 @@ function openManualEntry(team, monthlyAmount, onSaved) {
   const dateField = h('input', { class: 'dues-input', type: 'date', value: today, 'aria-label': '거래 날짜' });
   const amountField = h('input', { class: 'dues-input', type: 'number', inputmode: 'numeric', min: '1', step: '1000', placeholder: '예: 45000', 'aria-label': '금액' });
   const nameField = h('input', { class: 'dues-input', type: 'text', placeholder: '예: 인하대 풋살장 (대관)', maxlength: '40', 'aria-label': '거래처·내용' });
-  const memberSelect = h(
-    'select',
-    { class: 'dues-select', 'aria-label': '입금한 팀원' },
-    h('option', { value: '' }, '팀원 선택(선택)'),
-    ...state.members.filter((member) => member.status === 'active').map((member) => h('option', { value: member.user_id }, member.display_name)),
+  // 입금/출금 = 2지선다 핵심 선택 → 세그먼트(.v3-seg)
+  let memberId = '';
+  const memberVal = h(
+    'span',
+    { class: 'ux-val is-empty' },
+    '선택 안 함',
+    icon('chevronDown', { size: 16, className: 'ux-chev' }),
   );
-  const memberRow = h('label', { class: 'dues-field' }, h('span', null, '입금한 팀원'), memberSelect);
-  const kindRow = h(
-    'div',
-    { class: 'dues-kind' },
-    ...[
-      { value: 'income', label: '입금' },
-      { value: 'expense', label: '출금' },
-    ].map((option) =>
-      h(
-        'button',
-        {
-          class: `chip${option.value === kind ? ' is-active' : ''}`,
-          type: 'button',
-          'data-kind': option.value,
-          onclick: (event) => {
-            kind = option.value;
-            for (const node of kindRow.querySelectorAll('.chip')) node.classList.toggle('is-active', node.dataset.kind === kind);
-            memberRow.hidden = kind !== 'income';
+  const memberRow = h(
+    'button',
+    {
+      class: 'ux-row',
+      type: 'button',
+      'aria-label': '입금한 팀원 고르기',
+      onclick: () => {
+        const active = state.members.filter((member) => member.status === 'active');
+        openPicker({
+          title: '입금한 팀원',
+          subtitle: '이 입금을 이번 달 납부로 연결할 팀원을 골라 주세요',
+          options: [
+            { value: '', lead: h('span', { class: 'badge badge-muted ux-pick-badge' }, '없음'), desc: '팀원과 연결하지 않습니다' },
+            ...active.map((member) => ({
+              value: member.user_id,
+              lead: personAvatar(member, { size: 30, className: 'ux-pick-avatar' }),
+              title: member.display_name,
+              desc: '팀원',
+            })),
+          ],
+          value: memberId,
+          onPick: (value) => {
+            memberId = value || '';
+            const picked = active.find((member) => member.user_id === memberId);
+            memberVal.classList.toggle('is-empty', !picked);
+            memberVal.replaceChildren(picked?.display_name || '선택 안 함', icon('chevronDown', { size: 16, className: 'ux-chev' }));
           },
-        },
-        option.label,
-      ),
-    ),
+          note: '입금이면 팀원을 골라 주면 이번 달 납부로 잡힙니다.',
+        });
+      },
+    },
+    h('span', { class: 'ux-label' }, '입금한 팀원'),
+    memberVal,
   );
-  memberRow.hidden = true;
+  const memberGroup = uxGroup(memberRow);
+  memberGroup.hidden = true;
+
+  const kindSeg = h('div', { class: 'v3-seg ux-seg3', role: 'tablist', 'aria-label': '입출금 구분' });
+  function drawKind() {
+    kindSeg.replaceChildren(
+      ...[
+        { value: 'income', label: '입금' },
+        { value: 'expense', label: '출금' },
+      ].map((option) =>
+        h(
+          'button',
+          {
+            class: option.value === kind ? 'is-active' : '',
+            type: 'button',
+            role: 'tab',
+            'aria-selected': option.value === kind ? 'true' : 'false',
+            onclick: () => {
+              if (kind === option.value) return;
+              kind = option.value;
+              drawKind();
+              memberGroup.hidden = kind !== 'income';
+            },
+          },
+          option.label,
+        ),
+      ),
+    );
+  }
+  drawKind();
 
   const save = button('추가', { block: true, size: 'lg', iconName: 'check' });
   const sheet = openSheet({
@@ -467,12 +509,12 @@ function openManualEntry(team, monthlyAmount, onSaved) {
         h(
           'div',
           { class: 'stack' },
-          kindRow,
+          kindSeg,
           h('label', { class: 'dues-field' }, h('span', null, '날짜'), dateField),
           h('label', { class: 'dues-field' }, h('span', null, '금액'), amountField),
           h('label', { class: 'dues-field' }, h('span', null, '거래처·내용'), nameField),
-          memberRow,
-          h('p', { class: 'field-hint' }, '지출은 대관비·음료비처럼 통장에서 나간 돈입니다. 입금이면 팀원을 골라 주면 이번 달 납부로 잡힙니다.'),
+          memberGroup,
+          uxCap('지출은 대관비·음료비처럼 통장에서 나간 돈입니다. 입금이면 팀원을 골라 주면 이번 달 납부로 잡힙니다.'),
         ),
       );
     },
@@ -496,7 +538,7 @@ function openManualEntry(team, monthlyAmount, onSaved) {
       amount,
       counterparty_name: nameField.value.trim() || null,
       memo: null,
-      matched_user_id: kind === 'income' ? memberSelect.value || null : null,
+      matched_user_id: kind === 'income' ? memberId || null : null,
     };
     try {
       await duesApi.insertMany(buildDuesRows(team.id, [entry], { createdBy: state.profile?.id || null, source: 'manual' }));

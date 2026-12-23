@@ -3,7 +3,7 @@
 // 아직 앱에 가입하지 않은 팀원은 계정(user_id)이 없다. 가짜 계정을 만들지 않고
 // 이름 + 출생연도(birth_year)로 명단에 둔다. 나이는 저장하지 않는다 —
 // 화면에서만 new Date().getFullYear() - birth_year 로 계산한다.
-// 0034부터는 일반 팀원(team_members)처럼 티어(S/A/B/C/rookie)·축구/풋살 상세 포지션·
+// 0034부터는 일반 팀원(team_members)처럼 티어(0035: SS/S/A/B/C/rookie)·축구/풋살 상세 포지션·
 // 표시용 직책(주장·코치·서기·선수)·등번호(0~99)를 함께 수정할 수 있다.
 // 이름만으로 가입 계정을 자동 연결하지 않는다: 연결은 운영진이 직접 고른다.
 // DOM·네트워크 없이 여기 있는 함수만 web/tests에서 그대로 불러 검증한다.
@@ -23,9 +23,9 @@ export const PRE_MEMBER_JERSEY_MAX = 99;
 const SOCCER_POSITION_CODES = ['GK', 'CB', 'LB', 'RB', 'CDM', 'CM', 'CAM', 'LW', 'RW', 'ST'];
 const FUTSAL_POSITION_CODES = ['GK', 'FIXO', 'ALA', 'PIVO'];
 
-// 아래 값들은 DB CHECK 제약(0034)과 같은 목록이어야 한다.
+// 아래 값들은 DB CHECK 제약(0035)과 같은 목록이어야 한다.
 
-/** 티어 문자열 → TIERS의 value(S/A/B/C/rookie) 또는 null(미지정·모르는 값). */
+/** 티어 문자열 → TIERS의 value(SS/S/A/B/C/rookie) 또는 null(미지정·모르는 값). */
 export function normalizePreMemberTier(value) {
   const key = String(value ?? '').trim().toLowerCase();
   if (!key) return null;
@@ -47,7 +47,7 @@ export function validatePreMemberDetails({ tier = null, role = null, soccer = nu
   const tierText = String(tier ?? '').trim();
   const cleanTier = normalizePreMemberTier(tierText);
   if (tierText && !cleanTier) {
-    return { ok: false, code: 'tier', message: '티어는 S·A·B·C·루키 중에서 골라 주세요.' };
+    return { ok: false, code: 'tier', message: '티어는 SS·S·A·B·C·루키 중에서 골라 주세요.' };
   }
 
   const roleText = String(role ?? '').trim().toLowerCase();
@@ -94,7 +94,7 @@ export function validatePreMemberDetails({ tier = null, role = null, soccer = nu
   };
 }
 
-/** 명단 행의 티어 값(S/A/B/C/rookie) 또는 null(미지정). */
+/** 명단 행의 티어 값(SS/S/A/B/C/rookie) 또는 null(미지정). */
 export function preMemberTier(row) {
   return tierOf(row?.tier)?.value || null;
 }
@@ -104,7 +104,7 @@ export function preMemberRole(row) {
   return normalizePreMemberRole(row?.role);
 }
 
-/** 티어 칩 필터 — 'ALL'(전체) / 'NONE'(미지정) / 'S'·'A'·'B'·'C'·'rookie'. */
+/** 티어 칩 필터 — 'ALL'(전체) / 'NONE'(미지정) / 'SS'·'S'·'A'·'B'·'C'·'rookie'. */
 export function preMemberMatchesTier(row, filter = 'ALL') {
   if (filter === 'ALL') return true;
   const tier = preMemberTier(row);
