@@ -3163,7 +3163,7 @@ export function openStoreSheet(ctx, focusId = null) {
   // 배너 클릭과 `#/store` 해시가 겹쳐도 시트가 두 장 쌓이지 않게.
   if (storeSheetOpen) return;
   storeSheetOpen = true;
-  openSheet({
+  const sheet = openSheet({
     title: 'JOKBAL.L 스토어',
     subtitle: STORE_STATUS.label,
     onClose: () => {
@@ -3207,7 +3207,8 @@ export function openStoreSheet(ctx, focusId = null) {
               class: 'btn btn-ghost btn-block',
               type: 'button',
               onclick: () => {
-                window.location.hash = '#/my';
+                // 시트를 닫고 그 항목을 마이 화면 해시로 바꿔치기한다(뒤로가기=홈).
+                sheet.close({ to: '#/my' });
               },
             },
             '스토어 오픈 알림은 1:1 문의로 남겨 주세요',
@@ -3374,8 +3375,9 @@ async function build(root, ctx) {
   // `#/store`로 들어오면(광고 배너의 내부 링크·외부에서 붙여 넣은 주소) 스토어 시트를
   // 바로 연다. 스토어는 별도 탭이 아니라 이 화면의 시트라서 주소를 남기지 않는다.
   if (String(window.location.hash).startsWith('#/store')) {
+    // 먼저 주소를 홈으로 바꾸고(replace) 스토어 시트를 연다(push) — 시트 뒤로가기 = 홈.
+    if (history.replaceState) history.replaceState(history.state ?? null, '', '#/home');
     openStoreSheet(null);
-    if (history.replaceState) history.replaceState(null, '', '#/home');
   }
 
   return screen;
@@ -3417,7 +3419,11 @@ export async function openMatchById(ctx, matchId) {
     return false;
   }
 
-  window.location.hash = '#/home';
+  // 딥링크로 들어온 화면을 홈으로 맞춘다 — 해시를 쌓지 않고(replaceState) 그린다.
+  if (window.location.hash !== '#/home') {
+    if (history.replaceState) history.replaceState(history.state ?? null, '', '#/home');
+    await ctx.render?.();
+  }
   await openMatchSheet(match, ctx);
   return true;
 }

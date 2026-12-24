@@ -6,6 +6,7 @@ import { crestColor, crestInitials, avatarTone } from './lib/crest.js';
 import { avatarSrc } from './lib/avatar.js';
 import { layoutQuarter, PITCH_BOX } from './lib/pitch.js';
 import { PULL_THRESHOLD, pullDistance, pullLabel, isArmed, canStartPull, isPullGesture } from './lib/pull.js';
+import { createSheetHistory, sheetTokenFromState, SHEET_STATE_KEY } from './lib/sheetHistory.js';
 
 // ---------------------------------------------------------------------------
 // Elements
@@ -844,7 +845,109 @@ export function toast(message, { kind = 'info', ms = 2800 } = {}) {
   return item;
 }
 
-let sheetDepth = 0;
+// ---------------------------------------------------------------------------
+// 시트·모달 히스토리 연동
+// ---------------------------------------------------------------------------
+// 기기 뒤로가기 한 번 = 맨 위 오버레이 한 장만 닫힌다. 오버레이 한 장을 열 때
+// 히스토리 항목을 하나 쌓고(pushState), X·배경·Esc·코드 close()로 닫으면 그 항목을
+// history.back()으로 지운다. 닫자마자 다른 오버레이를 여는 흐름은 back() 대신
+// 지금 항목을 새 토큰으로 바꿔치기한다(lib/sheetHistory.js).
+
+const sheetHistory = createSheetHistory();
+const overlayDismissers = new Map(); // token -> popstate로 닫을 때 부르는 함수
+let sheetBackTimer = null;
+
+function activeOverlayCount() {
+  return document.querySelectorAll('.sheet-overlay:not(.closing), .modal-overlay:not(.closing)').length;
+}
+
+/** body.sheet-open(스크롤 잠금·탭바 차단)은 열린 오버레이가 있을 때만 — 항상 다시 계산한다. */
+function syncSheetOpenClass() {
+  document.body.classList.toggle('sheet-open', activeOverlayCount() > 0);
+}
+
+function currentSheetToken() {
+  return sheetTokenFromState(window.history.state);
+}
+
+function sheetStateFor(token) {
+  const base = window.history.state && typeof window.history.state === 'object' ? window.history.state : {};
+  return { ...base, [SHEET_STATE_KEY]: token };
+}
+
+/** 오버레이를 열기 직전: 토큰 발급 + 히스토리 항목 추가(또는 방금 닫은 항목을 이어받기). */
+function beginOverlayHistory() {
+  const { token, history: mode } = sheetHistory.open();
+  try {
+    if (mode === 'replace') {
+      if (sheetBackTimer !== null) {
+        clearTimeout(sheetBackTimer);
+        sheetBackTimer = null;
+      }
+      window.history.replaceState(sheetStateFor(token), '', window.location.href);
+    } else {
+      window.history.pushState(sheetStateFor(token), '', window.location.href);
+    }
+  } catch {
+    /* 히스토리를 못 쓰는 환경이면 연동 없이 그대로 연다 */
+  }
+  return token;
+}
+
+function scheduleSheetBack() {
+  if (sheetBackTimer !== null) return;
+  sheetBackTimer = setTimeout(() => {
+    sheetBackTimer = null;
+    if (!sheetHistory.takeBack()) return;
+    try {
+      window.history.back();
+    } catch {
+      /* ignore */
+    }
+  }, 0);
+}
+
+/** close() — 현재 항목이 이 오버레이 토큰이면 history.back() 단계를 예약한다. */
+function finishOverlayHistory(token) {
+  const result = sheetHistory.close(token, currentSheetToken());
+  if (result.history === 'back') scheduleSheetBack();
+  return result;
+}
+
+/** 시트를 닫은 직후의 화면 이동 — 히스토리를 새로 쌓지 않고 닫은 항목을 새 해시로 바꿔치기한다. */
+export function replaceRoute(hash) {
+  if (sheetBackTimer !== null) {
+    clearTimeout(sheetBackTimer);
+    sheetBackTimer = null;
+  }
+  sheetHistory.cancelBacks();
+  try {
+    window.history.replaceState(null, '', hash);
+  } catch {
+    window.location.hash = hash;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', (event) => {
+    const stateToken = sheetTokenFromState(event.state ?? window.history.state);
+    const { close: closing, resync } = sheetHistory.pop(stateToken);
+    // 위에서부터 한 장씩 — 히스토리는 이미 뒤로 갔으므로 여기서는 DOM만 닫는다.
+    for (const token of closing) {
+      const dismiss = overlayDismissers.get(token);
+      if (dismiss) dismiss();
+    }
+    if (resync !== null) {
+      try {
+        window.history.replaceState(sheetStateFor(resync), '', window.location.href);
+      } catch {
+        /* ignore */
+      }
+    }
+    syncSheetOpenClass();
+    if (sheetHistory.pendingBacks > 0) scheduleSheetBack();
+  });
+}
 
 export function openSheet({
   title,
@@ -858,9 +961,10 @@ export function openSheet({
   customHead = null,
   sheetClass = '',
 }) {
+  const token = beginOverlayHistory();
   const overlay = h('div', { class: 'sheet-overlay' });
   // 겹쳐 여는 시트(팀원 상세 위의 바텀 피커)가 항상 위에 쌓이도록 깊이마다 z를 올린다.
-  overlay.style.zIndex = String(60 + Math.max(0, sheetDepth) * 2);
+  overlay.style.zIndex = String(60 + Math.max(0, activeOverlayCount()) * 2);
   const body = h('div', { class: 'sheet-body' });
   const closeButton = closable
     ? h(
@@ -898,15 +1002,43 @@ export function openSheet({
   });
 
   let closed = false;
-  function close() {
+  /** DOM에서만 걷는다 — 히스토리는 부르는 쪽이 정리한다. */
+  function teardown() {
     if (closed) return;
     closed = true;
+    overlayDismissers.delete(token);
     overlay.classList.add('closing');
     setTimeout(() => overlay.remove(), 260);
-    sheetDepth = Math.max(0, sheetDepth - 1);
-    if (sheetDepth === 0) document.body.classList.remove('sheet-open');
     document.removeEventListener('keydown', onKey);
     onClose?.();
+    syncSheetOpenClass();
+  }
+
+  /** popstate — 사용자가 기기 뒤로가기로 닫았다(히스토리는 이미 이동). */
+  function dismiss() {
+    teardown();
+  }
+
+  /**
+   * X·배경·Esc·코드 close().
+   * `close({ to: '#/my' })`는 시트 항목을 그 화면 해시로 바꿔치기하며 이동한다
+   * (시트 안 버튼으로 다른 화면에 가는 흐름 — back()과 해시 이동이 엇갈리지 않게).
+   */
+  function close({ to = null } = {}) {
+    if (closed) return;
+    if (to) {
+      teardown();
+      sheetHistory.closeWithReplace(token);
+      try {
+        window.history.replaceState(null, '', to);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+      } catch {
+        window.location.hash = to;
+      }
+      return;
+    }
+    teardown();
+    finishOverlayHistory(token);
   }
 
   function onKey(event) {
@@ -917,9 +1049,9 @@ export function openSheet({
     close();
   }
 
+  overlayDismissers.set(token, dismiss);
   document.body.appendChild(overlay);
-  sheetDepth += 1;
-  document.body.classList.add('sheet-open');
+  syncSheetOpenClass();
   document.addEventListener('keydown', onKey);
   requestAnimationFrame(() => overlay.classList.add('open'));
   Promise.resolve(render?.(body, { close, sheet })).catch((error) => {
@@ -937,16 +1069,35 @@ export function confirmDialog({
   requireText = null,
 }) {
   return new Promise((resolve) => {
+    const token = beginOverlayHistory();
     const overlay = h('div', { class: 'modal-overlay' });
     let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
+    const teardown = () => {
+      overlayDismissers.delete(token);
       overlay.classList.add('closing');
       setTimeout(() => overlay.remove(), 200);
       document.removeEventListener('keydown', onKey);
+      syncSheetOpenClass();
+    };
+    const settle = (value) => {
+      if (settled) return;
+      settled = true;
       resolve(value);
     };
+    /** 확인·취소·배경·Esc — 히스토리 항목도 함께 정리한다. */
+    const finish = (value) => {
+      if (settled) return;
+      teardown();
+      finishOverlayHistory(token);
+      settle(value);
+    };
+    /** popstate(기기 뒤로가기) — 모달만 닫고 취소(false)와 같이 처리한다. */
+    const dismiss = () => {
+      if (settled) return;
+      teardown();
+      settle(false);
+    };
+    overlayDismissers.set(token, dismiss);
     function onKey(event) {
       if (event.key === 'Escape') finish(false);
     }
@@ -994,6 +1145,7 @@ export function confirmDialog({
     });
     document.addEventListener('keydown', onKey);
     document.body.appendChild(overlay);
+    syncSheetOpenClass();
     requestAnimationFrame(() => overlay.classList.add('open'));
     if (textInput) setTimeout(() => textInput.focus(), 140);
   });

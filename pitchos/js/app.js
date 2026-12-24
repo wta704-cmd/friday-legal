@@ -36,7 +36,35 @@ const tabbar = document.getElementById('tabbar');
 
 let booted = false;
 let rendering = false;
+let pendingRender = false;
 let lastTabId = null;
+
+/** 히스토리를 쌓지 않고 주소만 바꾼다(첫 진입 해시·같은 탭 재탭·로그인 후 첫 해시). */
+function replaceLocationHash(hash) {
+  try {
+    window.history.replaceState(window.history.state ?? null, '', hash);
+  } catch {
+    window.location.hash = hash;
+  }
+}
+
+/**
+ * 부팅 직후 주소 정리: 공유 딥링크 `?match=`는 이미 세션 저장소에 옮겼으니 주소에서
+ * 지우고, 해시가 없으면 `#/home`으로 맞춘다. 어느 쪽도 히스토리에 쌓지 않는다 —
+ * 첫 화면에서 뒤로 1회가 곧 이전 페이지(웹)/앱 종료(PWA)여야 한다.
+ */
+function normalizeBootUrl() {
+  try {
+    const url = new URL(window.location.href);
+    const hadMatch = url.searchParams.has('match');
+    if (hadMatch) url.searchParams.delete('match');
+    if (hadMatch || !window.location.hash) {
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${window.location.hash || '#/home'}`);
+    }
+  } catch {
+    if (!window.location.hash) window.location.hash = '#/home';
+  }
+}
 
 function currentRoute() {
   return parseRoute(window.location.hash);
@@ -59,8 +87,15 @@ function buildTabbar() {
           'aria-label': tab.label,
           onclick: () => {
             const route = currentRoute();
-            if (route.tab === tab.id && !route.seg) render();
-            else window.location.hash = routeHash(tab.id);
+            const base = routeHash(tab.id);
+            if (route.tab === tab.id) {
+              // 같은 탭을 다시 누름: 하위 구역·경기 선택을 접고 기본 화면으로 돌아간다.
+              // 히스토리는 쌓지 않는다(replaceState) — 뒤로가기가 탭을 핑퐁하지 않게.
+              if (window.location.hash !== base) replaceLocationHash(base);
+              render();
+            } else {
+              window.location.hash = base;
+            }
           },
         },
         icon(tab.icon, { size: 23, strokeWidth: 1.7 }),
@@ -127,7 +162,8 @@ function clearDeepLinkMatch() {
     const url = new URL(window.location.href);
     if (url.searchParams.has('match')) {
       url.searchParams.delete('match');
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      // 지금 항목에 시트 토큰(jokbalSheet)이 있으면 그대로 둔다.
+      window.history.replaceState(window.history.state ?? null, '', `${url.pathname}${url.search}${url.hash}`);
     }
   } catch {
     /* replaceState를 막는 환경이면 그냥 둔다 */
@@ -164,7 +200,12 @@ async function render() {
     await boot();
     return;
   }
-  if (rendering) return;
+  if (rendering) {
+    // 렌더 중에 들어온 탭 클릭·hashchange를 버리지 않는다 — 지금 렌더가 끝나면
+    // 최신 해시로 한 번 더 그린다(스켈레톤 동안 누른 탭이 사라지지 않게).
+    pendingRender = true;
+    return;
+  }
   rendering = true;
   try {
     const route = currentRoute();
@@ -197,6 +238,10 @@ async function render() {
     }
   } finally {
     rendering = false;
+    if (pendingRender) {
+      pendingRender = false;
+      void render();
+    }
   }
 }
 
@@ -325,7 +370,7 @@ async function boot() {
     if (banner) document.body.prepend(banner);
     const hint = installHint();
     if (hint) document.body.append(hint);
-    if (!window.location.hash) window.location.hash = '#/home';
+    normalizeBootUrl();
     await render();
     appRendered = true;
     finishSplash();
@@ -365,7 +410,8 @@ async function onSignedIn() {
     buildTabbar();
     // 로그인 전에 열려 있던 해시(#/team?team=… · #/store · #/records?match=…)는 그대로
     // 둔다 — 로그인 화면에서 돌아왔다고 사용자가 고른 화면을 잃지 않게.
-    if (!window.location.hash || window.location.hash === '#/auth') window.location.hash = '#/home';
+    if (!window.location.hash || window.location.hash === '#/auth') replaceLocationHash('#/home');
+    normalizeBootUrl();
     await render();
     setupServiceWorker();
     void openSharedMatch();

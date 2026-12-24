@@ -41,6 +41,7 @@ import {
   select,
   chip,
   mount,
+  replaceRoute,
 } from '../ui.js';
 import { appHeader, openTeamSwitcher, renderScreen, iconButton, noTeamState } from './common.js';
 
@@ -1357,10 +1358,13 @@ async function build(root, ctx) {
   const picked = selection.kind !== 'recent';
 
   const goMatch = (matchId) => {
-    window.location.hash = `#/records?match=${encodeURIComponent(matchId)}`;
+    // 경기 선택은 화면 전치다 — 히스토리를 새로 쌓지 않는다(해제 후 뒤로가기로 되살아나지 않게).
+    replaceRoute(`#/records?match=${encodeURIComponent(matchId)}`);
+    ctx.render();
   };
   const goLabel = (label) => {
-    window.location.hash = `#/records?label=${encodeURIComponent(label)}`;
+    replaceRoute(`#/records?label=${encodeURIComponent(label)}`);
+    ctx.render();
   };
 
   content.appendChild(
@@ -1373,7 +1377,10 @@ async function build(root, ctx) {
             current: selection.kind === 'label' ? selection.label : null,
             onPick: (label) => {
               if (label) goLabel(label);
-              else window.location.hash = '#/records';
+              else {
+                replaceRoute('#/records');
+                ctx.render();
+              }
             },
           });
           return;
@@ -1381,7 +1388,8 @@ async function build(root, ctx) {
         goMatch(value);
       },
       onClear: () => {
-        window.location.hash = '#/records';
+        replaceRoute('#/records');
+        ctx.render();
       },
     }),
   );
@@ -1681,7 +1689,10 @@ async function build(root, ctx) {
           ? `#/records?label=${encodeURIComponent(ctx.route.label)}`
           : '#/records';
       const hash = activeSeg === 'dashboard' ? base : `${base}&seg=${activeSeg}`;
-      if (window.location.hash !== hash) history.replaceState(null, '', hash);
+      // 렌더 중에 다른 탭으로 옮겼으면 해시를 되돌리지 않는다(F-1: 탭 클릭 유실 방지).
+      // history.state의 시트 토큰(jokbalSheet)은 그대로 둔다.
+      const live = String(window.location.hash || '');
+      if (live.startsWith('#/records') && live !== hash) history.replaceState(history.state ?? null, '', hash);
     }
   }
 

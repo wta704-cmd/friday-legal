@@ -26,7 +26,7 @@ import {
   toInt,
   todayInSeoul,
 } from '../lib/board.js';
-import { h, button, icon, chip, personAvatar, openSheet, confirmDialog, toast, emptyState, spinner } from '../ui.js';
+import { h, button, icon, chip, personAvatar, openSheet, confirmDialog, toast, emptyState, spinner, replaceRoute } from '../ui.js';
 import { appHeader, renderScreen, iconButton } from './common.js';
 import { authorOf, field, segRow, copyText, timeAgo } from './boardkit.js';
 import { reportButton, sanctionBanner } from './report.js';
@@ -659,7 +659,9 @@ async function build(root, ctx) {
           'aria-selected': seg.id === active ? 'true' : 'false',
           onclick: () => {
             if (seg.id === active) return;
-            window.location.hash = routeHash('board', seg.id);
+            // 구역 전치는 히스토리에 쌓지 않는다 — 뒤로가기는 탭 단위로 움직인다.
+            replaceRoute(routeHash('board', seg.id));
+            ctx.render();
           },
         },
         seg.label,

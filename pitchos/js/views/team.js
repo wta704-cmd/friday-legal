@@ -31,7 +31,7 @@ import {
   roleRank,
 } from '../lib/roles.js';
 import { TIERS, tierOf, primaryPosition, normalizeMode } from '../lib/positions.js';
-import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDialog, toast, section, list, spinner, mount, emptyState } from '../ui.js';
+import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDialog, toast, section, list, spinner, mount, emptyState, replaceRoute } from '../ui.js';
 import {
   uxGroup,
   uxCap,
@@ -54,7 +54,7 @@ import {
   normalizePreMemberRole,
 } from '../lib/preMembers.js';
 import { splitMatches } from '../lib/homeFeed.js';
-import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL } from '../lib/tabs.js';
+import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL, parseRoute } from '../lib/tabs.js';
 import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
 import { openReportSheet, reportButton } from './report.js';
 
@@ -846,8 +846,11 @@ async function buildTeamList(root, ctx) {
 
   if (ctx.route?.code) {
     const code = ctx.route.code;
+    // 초대 링크 주소(#/join/CODE)를 먼저 팀 목록 주소로 바꾸고(replace) 가입 시트를 연다(push).
+    // 시트 뒤로가기 = 팀 목록, 한 번 더 = 이전 페이지 — 뒤로가기에서 초대 주소가 되살아나
+    // 가입 시트가 다시 열리지 않는다.
+    if (history.replaceState) history.replaceState(history.state ?? null, '', '#/team');
     openJoinTeam({ initialCode: code, onDone: () => ctx.render() });
-    if (history.replaceState) history.replaceState(null, '', '#/team');
   }
 
   return screen;
@@ -886,7 +889,9 @@ async function buildTeamDetail(root, ctx, team) {
             type: 'button',
             'aria-label': '팀 목록',
             onclick: () => {
-              window.location.hash = '#/team';
+              // 목록으로 돌아가는 화면 전환 — 해시를 쌓지 않는다(뒤로가기 핑퐁 방지).
+              replaceRoute('#/team');
+              ctx.render();
             },
           },
           icon('back', { size: 18 }),
@@ -961,7 +966,11 @@ async function buildTeamDetail(root, ctx, team) {
     }
     if (history.replaceState) {
       const hash = teamDetailHash(team.id, seg);
-      if (window.location.hash !== hash) history.replaceState(null, '', hash);
+      // 렌더 중에 다른 화면으로 옮겼으면 해시를 되돌리지 않는다.
+      const live = parseRoute(window.location.hash);
+      const stillHere = live.tab === 'team' && TEAM_SEGMENTS.includes(live.seg) && (!live.team || live.team === team.id);
+      // history.state의 시트 토큰(jokbalSheet)은 그대로 둔다.
+      if (stillHere && window.location.hash !== hash) history.replaceState(history.state ?? null, '', hash);
     }
   }
 
@@ -1261,7 +1270,7 @@ function manageSection(team, ctx) {
                 await loadTeams();
                 selectTeam(state.teams[0]?.id || null);
                 toast('팀에서 나왔습니다.', { kind: 'ok' });
-                window.location.hash = '#/team';
+                replaceRoute('#/team');
                 ctx.render();
               } catch (error) {
                 toast(error.message, { kind: 'error', ms: 4000 });
