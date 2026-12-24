@@ -7,7 +7,7 @@
  *     라이트: body #eceef1 · 프레임(--bg) #f5f6f8 / 다크: body·프레임(--bg) #0b0f14.
  *     (값은 v3.css의 html[data-theme='light'|'dark'] --bg·body 규칙과 refine.css의
  *      .app-frame이 그대로 맡는다 — 이 파일은 더 이상 배경을 덮어쓰지 않는다.)
- *   · 기본 프로필 아바타(assets/default-pitch-avatar.svg)와 숫자 배지(num:0~99),
+ *   · 기본 프로필 아바타(공식 로고 icons/icon-512.png)와 숫자 배지(num:0~99),
  *     등번호 제거·포지션 설명 위치(PR #128)는 배경과 무관하므로 그대로 유지한다.
  *
  * 이 파일의 아래 절반은 PR #124의 전경 분리 레이어다. 단색 바탕 위에서도

@@ -4,14 +4,14 @@
 //   · 상단 한 줄: 뒤로(<) · 제목 · 저장 알약 버튼(고른 것이 없으면 잠김)
 //   · 가운데 큰 원형 미리보기 + 오른쪽 아래 카메라 배지(누르면 사진첩)
 //   · 캡슐 탭: 단색 | 캐릭터 | 숫자 (같은 폭)
-//       단색   — 크림·스카이·슬레이트·미스트·네이비·그린·로즈·라벤더 8색 원형 스와치(5 + 3열, 'solid:<키>')
-//       캐릭터 — 기본 축구 필드 + 족발 캐릭터 9종을 5열 원형 그리드로
+//       단색   — 큐레이션 14색 원형 스와치 + 무지개 링 직접 색상 타일(5열 3행, 'solid:<키>' · 'solid:#rrggbb')
+//       캐릭터 — 기본(족발 로고) + 족발 캐릭터 9종을 5열 원형 그리드로
 //       숫자   — 0~99 한가운데 입력 + 자주 쓰는 번호 12개(원형 배지, 'num:<숫자>')
 // 사진은 카메라 배지로 고르면 탭 자리에 원형 크롭(끌어서 위치, 슬라이더로 확대)이 열린다.
 // 사진을 이미 쓰고 있으면 미리보기 아래 작은 '사진 삭제' 글자만 둔다.
 //
 // 고르는 동안에는 저장하지 않고 미리보기만 바꾼 뒤, 오른쪽 위 '저장'을 눌러 한 번에 저장한다.
-// 저장 값은 그대로 profiles.avatar_path(사진) / avatar_preset(단색 'solid:…' 0038 · 캐릭터 10종 · 'num:0'~'num:99' 0037).
+// 저장 값은 그대로 profiles.avatar_path(사진) / avatar_preset(단색 'solid:…' 0038·0042 · 캐릭터 10종 · 'num:0'~'num:99' 0037).
 
 import { h, icon, openSheet, setChildren, toast } from '../ui.js';
 import { profiles, avatars } from '../api.js';
@@ -32,6 +32,7 @@ import {
   cropLayout,
   hasPhoto,
   normalizeAvatarNumber,
+  normalizeSolidToken,
   numberAvatarSrc,
   numberPresetKey,
   parseSolidPreset,
@@ -47,9 +48,9 @@ import {
 /** 숫자 탭에 바로 누를 수 있게 세워 두는 자주 쓰는 번호 — 나머지 0~99는 가운데 칸에 직접 입력. */
 export const QUICK_NUMBER_PICKS = [1, 7, 8, 9, 10, 11, 14, 17, 19, 22, 23, 99];
 
-/** 단색 미리보기 한 줄 설명 — '단색 · 그린'. */
-export function solidSubtitle(key) {
-  const meta = solidMeta(key);
+/** 단색 미리보기 한 줄 설명 — '단색 · 그린' 또는 '단색 · #E85D3F'. */
+export function solidSubtitle(token) {
+  const meta = solidMeta(token);
   return meta ? `단색 · ${meta.label}` : '단색';
 }
 
@@ -63,6 +64,8 @@ export function openAvatarSheet({ onSaved } = {}) {
   let tab = savedNumber !== null ? 'number' : savedSolid !== null ? 'solid' : 'character';
   let preset = savedPreset;
   let solid = savedSolid;
+  // 직접 고른 색(#rrggbb) — 이미 저장된 직접 색이 있으면 그것으로 시작한다.
+  let customHex = savedSolid && savedSolid.startsWith('#') ? savedSolid : '#e85d3f';
   let numberText = savedNumber !== null ? String(savedNumber) : '';
   let photo = null; // { source, width, height, url } — 새로 고른 사진(아직 저장 전)
   let photoDropped = false; // 이미 저장된 사진을 지우기로 함
@@ -294,8 +297,8 @@ export function openAvatarSheet({ onSaved } = {}) {
           ? `지금은 ${what}을 저장할 수 없어요. 잠시 후 다시 시도해 주세요.`
           : error?.message || '저장하지 못했습니다. 잠시 후 다시 시도해 주세요.';
       if (code === '23514') {
-        // 기술 상세는 콘솔에만 남긴다(0037·0038 이전 서버: CHECK 제약이 숫자·단색 프리셋을 받지 않는다).
-        console.warn('[jokbal] 프로필 프리셋 저장 실패(0037/0038 이전 서버?)', code, error?.message || '');
+        // 기술 상세는 콘솔에만 남긴다(0037·0038·0042 이전 서버: CHECK 제약이 이 프리셋을 받지 않는다).
+        console.warn('[jokbal] 프로필 프리셋 저장 실패(0037/0038/0042 이전 서버?)', code, error?.message || '');
       }
       note.textContent = message;
       note.hidden = false;
@@ -308,7 +311,7 @@ export function openAvatarSheet({ onSaved } = {}) {
   }
 
   // -------------------------------------------------------------------------
-  // 1) 단색 — 크림·스카이·슬레이트·미스트·네이비·그린·로즈·라벤더 8색, 5열 원형 스와치(5 + 3) (0038)
+  // 1) 단색 — 큐레이션 14색 + 무지개 링 직접 색상 타일, 5열 원형 스와치(5 × 3) (0038 → 0042)
   // -------------------------------------------------------------------------
   function activeSolidKey() {
     if (picked.solid) return solid;
@@ -317,45 +320,106 @@ export function openAvatarSheet({ onSaved } = {}) {
   }
 
   function solidPanel() {
-    const active = activeSolidKey();
-    const tiles = AVATAR_SOLIDS.map((meta) => {
-      const tile = h(
+    const colorInput = h('input', {
+      class: 'av-solid-color',
+      type: 'color',
+      value: customHex,
+      tabindex: '-1',
+      'aria-label': '직접 색상 고르기',
+      oninput: () => {
+        const token = normalizeSolidToken(colorInput.value);
+        if (token) applySolid(token);
+      },
+    });
+    colorInput.value = customHex;
+
+    const customFace = h('span', { class: 'av-solid-custom-face' });
+
+    function applySolid(token) {
+      if (busy) return;
+      solid = token;
+      picked.solid = true;
+      if (token.startsWith('#')) customHex = token;
+      note.hidden = true;
+      syncSolidTiles();
+      paint();
+    }
+
+    const tiles = AVATAR_SOLIDS.map((meta) =>
+      h(
         'button',
         {
-          class: `av-solid${meta.key === active ? ' is-active' : ''}`,
+          class: 'av-solid',
           type: 'button',
           title: meta.label,
           'aria-label': `${meta.label} 단색`,
-          'aria-pressed': meta.key === active ? 'true' : 'false',
+          'aria-pressed': 'false',
           dataset: { solid: meta.key },
-          onclick: () => {
-            if (busy) return;
-            solid = meta.key;
-            picked.solid = true;
-            note.hidden = true;
-            grid.querySelectorAll('.av-solid').forEach((node) => {
-              const on = node === tile;
-              node.classList.toggle('is-active', on);
-              node.setAttribute('aria-pressed', on ? 'true' : 'false');
-            });
-            paint();
-          },
+          onclick: () => applySolid(meta.key),
         },
         h(
           'span',
           { class: 'av-solid-dot', style: { background: meta.color, color: solidInk(meta.color) } },
           h('span', { class: 'av-solid-check' }, icon('check', { size: 18, strokeWidth: 3 })),
         ),
-      );
-      return tile;
-    });
-    const grid = h('div', { class: 'av-solid-grid', role: 'group', 'aria-label': '단색 고르기' }, ...tiles);
-    return grid;
+      ),
+    );
+
+    // 직접 색상 — 무지개 링 안에 플러스를 두고, 누르면 <input type="color">가 열린다.
+    // 색을 고르면 타일 안이 그 색과 체크로 바뀌고 미리보기·저장 값은 'solid:#rrggbb'가 된다.
+    const customTile = h(
+      'button',
+      {
+        class: 'av-solid av-solid-custom',
+        type: 'button',
+        title: '직접 색상 고르기',
+        'aria-label': '직접 색상 고르기',
+        'aria-pressed': 'false',
+        onclick: () => {
+          if (busy) return;
+          colorInput.value = customHex;
+          colorInput.click();
+        },
+      },
+      h('span', { class: 'av-solid-dot av-solid-custom-dot' }, customFace),
+    );
+
+    const grid = h(
+      'div',
+      { class: 'av-solid-grid', role: 'group', 'aria-label': '단색 고르기' },
+      ...tiles,
+      customTile,
+    );
+
+    function syncSolidTiles() {
+      const active = picked.solid ? solid : activeSolidKey();
+      grid.querySelectorAll('.av-solid:not(.av-solid-custom)').forEach((node) => {
+        const on = node.dataset.solid === active;
+        node.classList.toggle('is-active', on);
+        node.setAttribute('aria-pressed', on ? 'true' : 'false');
+      });
+      const customOn = typeof active === 'string' && active.startsWith('#');
+      customTile.classList.toggle('is-active', customOn);
+      customTile.setAttribute('aria-pressed', customOn ? 'true' : 'false');
+      customTile.dataset.solid = customOn ? active : 'custom';
+      if (customOn) {
+        customFace.style.background = active;
+        customFace.style.color = solidInk(active);
+        setChildren(customFace, icon('check', { size: 18, strokeWidth: 3 }));
+      } else {
+        customFace.style.background = '';
+        customFace.style.color = '';
+        setChildren(customFace, icon('plus', { size: 22, strokeWidth: 2.5 }));
+      }
+    }
+
+    syncSolidTiles();
+    return h('div', { class: 'av-solid-wrap' }, grid, colorInput);
   }
 
   // -------------------------------------------------------------------------
-  // 2) 캐릭터 — 기본 축구 필드 + 족발 캐릭터 9종, 5열 원형 그리드
-  // -------------------------------------------------------------------------
+  // 2) 캐릭터 — 기본(족발 로고) + 족발 캐릭터 9종, 5열 원형 그리드
+  // ---------------------------------------------------------------------------
   function activeCharKey() {
     if (picked.character) return preset;
     if (!(savedPhoto && !photoDropped) && savedNumber === null && savedSolid === null) return savedPreset;
