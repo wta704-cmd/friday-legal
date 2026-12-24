@@ -987,6 +987,9 @@ let matchLineupRevealColumn = !lineupRevealSchemaRecentlyMissing();
 // 보고, 실패하면 이 값을 내려 9인자로만 보낸다(탭을 닫기 전까지 유지).
 let createMatchVenueArg = true;
 
+// 0040(scrimmage_team_summary)이 아직 없는 서버에서는 한 번 실패한 뒤로는 부르지 않는다.
+let scrimmageSummaryMissing = false;
+
 export const matches = {
   list(teamId) {
     const columns = () =>
@@ -1079,6 +1082,28 @@ export const matches = {
       method: 'POST',
       body: { p_match: matchId, p_payload: payload },
     });
+  },
+
+  /**
+   * 자체전 팀별 티어 집계(0040 · scrimmage_team_summary) — 일반 팀원 카드용.
+   * 남의 개인 티어는 team_member_directory에서 NULL로 내려오므로, 팀 비율 막대·평균·밸런스는
+   * 이 집계(티어별 인원수·점수 합·평균)로 그린다. 개인별 티어는 돌려주지 않는다.
+   * 0040 이전 서버(PGRST202)면 null을 돌려주고, 화면은 지금처럼 팀원 값으로 계산한다.
+   */
+  scrimmageSummary(matchId) {
+    if (scrimmageSummaryMissing) return Promise.resolve(null);
+    return request('/rpc/scrimmage_team_summary', {
+      method: 'POST',
+      body: { p_match: matchId },
+    })
+      .then((data) => data || null)
+      .catch((error) => {
+        if (isMissingFunction(error, 'scrimmage_team_summary')) {
+          scrimmageSummaryMissing = true;
+          return null;
+        }
+        throw error;
+      });
   },
 
   rsvps(matchId) {
@@ -1301,6 +1326,11 @@ export const matchPraises = {
 const PRE_MEMBER_COLUMNS_BASE = 'id,team_id,name,birth_year,linked_user_id,created_at,updated_at';
 const PRE_MEMBER_COLUMNS_DETAILS = 'role,tier,position,position_soccer,position_futsal,jersey_number';
 const PRE_MEMBER_COLUMNS = `${PRE_MEMBER_COLUMNS_BASE},${PRE_MEMBER_COLUMNS_DETAILS}`;
+// 0040: 팀원 전체가 읽는 명단은 masked 뷰(team_pre_member_directory)로 읽는다. team_pre_members
+// 테이블을 직접 읽는 것은 운영진만 허용된다(0040). 0040 이전 서버에서는
+// 뷰가 없어(PGRST205) 테이블로 돌아간다.
+const PRE_MEMBER_VIEW = 'team_pre_member_directory';
+let preMemberViewMissing = false;
 const PRE_MEMBER_DETAIL_SCHEMA_KEY = 'jokbal.schema.preMemberDetails';
 const PRE_MEMBER_DETAIL_TTL = 30 * 60_000;
 let preMemberSchemaMissing = false;
@@ -1402,17 +1432,28 @@ export const teamPreMembers = {
     return preMemberDetailsAvailable();
   },
 
-  /** 가입 전 명단 — RLS가 같은 팀 팀원에게만 내려준다. */
+  /** 가입 전 명단 — 0040 masked 뷰(같은 팀 팀원) · 0040 이전엔 테이블(RLS가 같은 팀 팀원에게만). */
   list(teamId) {
     if (preMemberSchemaMissing) return Promise.reject(preMembersUnavailable());
-    const load = (select) =>
+    const fetchList = (relation, select) =>
       request(
-        `/team_pre_members${qs({
+        `/${relation}${qs({
           team_id: `eq.${teamId}`,
           select,
           order: 'name.asc,birth_year.asc',
         })}`,
-      ).catch((error) => mapPreMemberError(error));
+      );
+    const loadFromTable = (select) => fetchList('team_pre_members', select).catch((error) => mapPreMemberError(error));
+    const load = (select) => {
+      if (preMemberViewMissing) return loadFromTable(select);
+      return fetchList(PRE_MEMBER_VIEW, select).catch((error) => {
+        if (isMissingRelation(error, PRE_MEMBER_VIEW)) {
+          preMemberViewMissing = true;
+          return loadFromTable(select);
+        }
+        return mapPreMemberError(error);
+      });
+    };
     if (!preMemberDetailsAvailable()) return load(PRE_MEMBER_COLUMNS_BASE);
     return load(PRE_MEMBER_COLUMNS)
       .then((rows) => {

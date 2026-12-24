@@ -31,6 +31,7 @@ import {
   roleRank,
 } from '../lib/roles.js';
 import { TIERS, tierOf, primaryPosition, normalizeMode } from '../lib/positions.js';
+import { canSeeTier } from '../lib/tiers.js';
 import { h, crest, personAvatar, badge, button, chip, icon, openSheet, confirmDialog, toast, section, list, spinner, mount, emptyState, replaceRoute } from '../ui.js';
 import {
   uxGroup,
@@ -222,6 +223,7 @@ function sportPositionLabel(member, teamMode) {
 }
 // 팀원 설정 시트: 직책(회장·부회장·주장·코치·서기·선수) + 티어 + 축구/풋살 포지션.
 // selfOnly=true면 본인이 자기 포지션만 고치는 시트다(직책·티어는 운영진 몫).
+// 0040: 일반 팀원은 남의 개인 티어를 볼 수 없다(운영진·본인만) — 타인 시트에서는 티어 줄 자체를 뺀다.
 function memberSheet(member, { team, onChanged, selfOnly = false }) {
   const teamMode = normalizeMode(team?.mode);
   // 0025가 올라간 서버에서만 오는 나이. 없으면 이 줄은 그대로 빠진다.
@@ -230,7 +232,9 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
   const choices = selfOnly ? [] : roleChoicesFor(myRole(), member.role, { self: isSelf });
   const canPickRole = choices.some((choice) => !choice.disabled);
   const canRemove = !selfOnly && !isSelf && canRemoveMember(myRole(), member.role);
-  let tier = tierOf(member.tier)?.value || null;
+  // 0040: 운영진이거나 본인 줄일 때만 티어를 보여 준다. 일반 팀원이 보는 남의 시트에는 티어를 그리지 않는다.
+  const showTier = canSeeTier(member, { canManage: canManage(), myUserId: state.profile?.id });
+  let tier = showTier ? tierOf(member.tier)?.value || null : null;
   let role = normalizeRole(member.role);
   let saving = false;
   let saveButton = null;
@@ -424,23 +428,26 @@ function memberSheet(member, { team, onChanged, selfOnly = false }) {
         roleValue,
       );
 
-      const tierRow = selfOnly
-        ? h(
-            'div',
-            { class: 'ux-row' },
-            h('span', { class: 'ux-label' }, '티어'),
-            h('span', { class: `badge badge-${tierOf(tier) ? 'primary' : 'muted'}` }, tierOf(tier)?.label || '미지정'),
-          )
-        : (() => {
-            const control = tierChipRow({
-              value: tier,
-              onChange: (value) => {
-                tier = value;
-                paintCap();
-              },
-            });
-            return h('div', { class: 'ux-row' }, h('span', { class: 'ux-label' }, '티어'), control.el);
-          })();
+      // 0040: 일반 팀원에게는 남의 티어 줄을 아예 그리지 않는다(운영진·본인만).
+      const tierRow = !showTier
+        ? null
+        : selfOnly
+          ? h(
+              'div',
+              { class: 'ux-row' },
+              h('span', { class: 'ux-label' }, '티어'),
+              h('span', { class: `badge badge-${tierOf(tier) ? 'primary' : 'muted'}` }, tierOf(tier)?.label || '미지정'),
+            )
+          : (() => {
+              const control = tierChipRow({
+                value: tier,
+                onChange: (value) => {
+                  tier = value;
+                  paintCap();
+                },
+              });
+              return h('div', { class: 'ux-row' }, h('span', { class: 'ux-label' }, '티어'), control.el);
+            })();
 
       infoPane.appendChild(uxGroup(roleRow, tierRow, posCtl.el));
       cap = uxCap('');
@@ -1051,6 +1058,18 @@ function memberZone(team, ctx, onRosterCount = null) {
   }
 
   function drawChips() {
+    // 총 인원 = 활동 팀원 + 계정 미연결(가입 전) 팀원
+    const total = rosterCount(state.members, pre.view.rows);
+    headCount.textContent = `팀원 ${total}명`;
+    onRosterCount?.(total);
+    // 0040: 티어별 필터는 운영진만 — 일반 팀원에게는 티어 칩(인원 분포)을 그리지 않는다.
+    if (!manager) {
+      filter = 'ALL';
+      chipRow.hidden = true;
+      chipRow.replaceChildren();
+      return;
+    }
+    chipRow.hidden = false;
     const active = activeMembers();
     const preRows = preList();
     // 티어 칩 인원 — 일반 팀원과 가입 전 팀원(0034 상세정보)을 함께 센다.
@@ -1065,10 +1084,6 @@ function memberZone(team, ctx, onRosterCount = null) {
         active.filter((member) => tierOfMember(member) === option.value).length +
         preRows.filter((row) => preMemberTier(row) === option.value).length;
     }
-    // 총 인원 = 활동 팀원 + 계정 미연결(가입 전) 팀원
-    const total = rosterCount(state.members, pre.view.rows);
-    headCount.textContent = `팀원 ${total}명`;
-    onRosterCount?.(total);
     const entries = [
       ['ALL', '전체'],
       ...TIERS.map((option) => [option.value, option.label]),
@@ -1193,29 +1208,33 @@ function memberZone(team, ctx, onRosterCount = null) {
   drawPreAction();
   void pre.load();
 
+  // Element.append는 null을 문자열 "null"로 붙이므로 빈 칸은 걸러 낸다.
   zone.append(
-    h(
-      'div',
-      { class: 'v3-sec' },
-      headCount,
-      manager ? h('span', null, '눌러서 직책·포지션·출석') : h('span', null, '눌러서 출석 보기'),
-    ),
-    chipRow,
-    listHolder,
-    preAction,
-    h(
-      'div',
-      { class: 'v3-note' },
-      icon('info', { size: 13 }),
+    ...[
       h(
-        'span',
-        null,
-        '목록은 포지션·나이만 — 이번 달 출석과 출석률은 팀원을 눌러\u00A0',
-        h('b', null, '자세히 보기'),
-        '\u00A0에서 확인합니다.',
+        'div',
+        { class: 'v3-sec' },
+        headCount,
+        manager ? h('span', null, '눌러서 직책·포지션·출석') : h('span', null, '눌러서 출석 보기'),
       ),
-    ),
-    manageSection(team, ctx),
+      // 0040: 티어 필터는 운영진에게만 — 일반 팀원에게는 칩 줄 자체를 붙이지 않는다.
+      manager ? chipRow : null,
+      listHolder,
+      preAction,
+      h(
+        'div',
+        { class: 'v3-note' },
+        icon('info', { size: 13 }),
+        h(
+          'span',
+          null,
+          '목록은 포지션·나이만 — 이번 달 출석과 출석률은 팀원을 눌러\u00A0',
+          h('b', null, '자세히 보기'),
+          '\u00A0에서 확인합니다.',
+        ),
+      ),
+      manageSection(team, ctx),
+    ].filter(Boolean),
   );
 
   return zone;

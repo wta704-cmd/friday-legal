@@ -709,20 +709,22 @@ function round1(value) {
 }
 
 /**
- * 팀원 목록의 티어 비율(1티어~6티어 + 미지정).
+ * 티어별 인원수(0040 scrimmage_team_summary의 tiers 등)에서 비율 막대·범례를 만든다.
+ *   · counts의 키는 '1'..'6' 또는 'none'(미지정). 모르는 키는 'none'으로 합친다.
  *   · 막대는 ratio(0~1)를 그대로 flex-grow로 쓰고, 요약 숫자는 pct(합이 100)를 쓴다.
- *   · 미지정(NULL)은 'none' 버킷으로 함께 센다(점수는 3점).
  * @returns {{ total:number, known:number, unknown:number, items:Array<{value,label,grade,color,count,ratio,pct}> }}
  */
-export function tierMix(members) {
-  const list = Array.isArray(members) ? members : [];
+export function tierMixFromCounts(source) {
   const counts = { none: 0 };
   for (const key of TIER_KEYS) counts[key] = 0;
-  for (const member of list) {
-    const key = tierKeyOf(member?.tier);
-    counts[key] = (counts[key] || 0) + 1;
+  if (source && typeof source === 'object') {
+    for (const [key, value] of Object.entries(source)) {
+      const count = Math.max(0, Math.trunc(Number(value) || 0));
+      const bucket = TIER_KEYS.includes(String(key)) ? String(key) : 'none';
+      counts[bucket] = (counts[bucket] || 0) + count;
+    }
   }
-  const total = list.length;
+  const total = TIER_KEYS.reduce((sum, key) => sum + counts[key], 0) + counts.none;
   const items = MIX_BUCKETS.filter((bucket) => counts[bucket.value] > 0).map((bucket) => ({
     ...bucket,
     count: counts[bucket.value],
@@ -740,6 +742,45 @@ export function tierMix(members) {
     item.pct = pct[index];
   });
   return { total, known: total - counts.none, unknown: counts.none, items, counts };
+}
+
+/**
+ * 팀원 목록의 티어 비율(1티어~6티어 + 미지정).
+ *   · 막대는 ratio(0~1)를 그대로 flex-grow로 쓰고, 요약 숫자는 pct(합이 100)를 쓴다.
+ *   · 미지정(NULL)은 'none' 버킷으로 함께 센다(점수는 3점).
+ * @returns {{ total:number, known:number, unknown:number, items:Array<{value,label,grade,color,count,ratio,pct}> }}
+ */
+export function tierMix(members) {
+  const list = Array.isArray(members) ? members : [];
+  const counts = { none: 0 };
+  for (const key of TIER_KEYS) counts[key] = 0;
+  for (const member of list) {
+    const key = tierKeyOf(member?.tier);
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  return tierMixFromCounts(counts);
+}
+
+/**
+ * 저장된 자체전 편성(hydrateTeams 결과)에 서버가 준 팀별 집계(scrimmage_team_summary, 0040)를 얹는다.
+ *   · 일반 팀원에게는 남의 개인 티어가 NULL로 내려오므로(0040), 팀 비율 막대·평균·밸런스는
+ *     개인 값 대신 이 집계(count/total/avg/tiers)로 그린다.
+ *   · summary가 없으면(운영진 보기이거나 0040 이전 서버) saved를 그대로 돌려준다.
+ *   · 팀 순서는 저장된 편성과 집계가 같은 순서(ord)다.
+ */
+export function applyScrimmageSummary(saved, summary) {
+  if (!saved || !Array.isArray(saved.teams) || !Array.isArray(summary?.teams)) return saved;
+  const num = (value) => (value === null || value === undefined || value === '' ? NaN : Number(value));
+  const teams = saved.teams.map((team, index) => {
+    const stat = summary.teams[index];
+    if (!stat || !stat.tiers || typeof stat.tiers !== 'object') return team;
+    const mix = tierMixFromCounts(stat.tiers);
+    const count = Number.isFinite(num(stat.count)) ? num(stat.count) : mix.total;
+    const total = Number.isFinite(num(stat.total)) ? num(stat.total) : team.total;
+    const avg = Number.isFinite(num(stat.avg)) ? num(stat.avg) : count ? round1(total / count) : 0;
+    return { ...team, count, total, avg, tiers: stat.tiers, mix, summary: true };
+  });
+  return { ...saved, teams };
 }
 
 /** 팀 평균 티어 점수 편차(평균 차이)에 따른 밸런스 등급. */

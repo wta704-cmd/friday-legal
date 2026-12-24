@@ -27,6 +27,7 @@ import { addressText, directionsOptions, openDirections } from '../lib/venueLink
 import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl, copyToClipboard } from '../lib/share.js';
 import { calibrationPrefill, calibrationSummary } from '../lib/venueShare.js';
 import {
+  applyScrimmageSummary,
   buildTeams,
   describeOverlap,
   describeSpread,
@@ -47,6 +48,7 @@ import {
   summarizeRoster,
 } from '../lib/rosterImport.js';
 import { tierOf } from '../lib/positions.js';
+import { canSeeTier } from '../lib/tiers.js';
 import { matchTiming } from '../lib/quarters.js';
 import {
   HOME_SECTIONS,
@@ -1064,7 +1066,15 @@ export async function openMatchSheet(match, ctx) {
     render: async (body) => {
       async function draw() {
         mount(body, spinner('경기 정보를 불러오는 중…'));
-        const [rsvps, lineups] = await Promise.all([loadRsvps(match.id, true), matchesApi.lineups(match.id)]);
+        const [rsvps, lineups, scrimmageSummary] = await Promise.all([
+          loadRsvps(match.id, true),
+          matchesApi.lineups(match.id),
+          // 0040: 일반 팀원에게는 남의 개인 티어가 NULL로 내려온다 — 팀 비율·평균·밸런스는
+          // 서버 집계(scrimmage_team_summary)로 그린다. 운영진·자체전이 아니면 부르지 않는다.
+          !canManage() && isScrimmage(match) && match.scrimmage_teams
+            ? matchesApi.scrimmageSummary(match.id).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         const c = counts(rsvps);
         const manager = canManage();
         const closed = isClosed(match);
@@ -1114,6 +1124,7 @@ export async function openMatchSheet(match, ctx) {
                     draw();
                     void ctx.render();
                   },
+                  summary: scrimmageSummary,
                 })
               : null,
             // 경기 리뷰(별점 + 한줄 의견, 운영진 전용 토글) · 칭찬 카드(익명 배지 + 내가 받은 칭찬).
@@ -2274,9 +2285,11 @@ function tierMixLegend(mix) {
   );
 }
 
-/** 팀 명단 한 줄 — 포지션 배지 + 이름 + 티어 배지. */
+/** 팀 명단 한 줄 — 포지션 배지 + 이름 + 티어 배지(0040: 운영진·본인만). */
 function plabRosterList(team, { compact = false } = {}) {
   if (!team.members.length) return h('p', { class: 'muted small pad' }, '이 팀에 선수가 없습니다.');
+  const manager = canManage();
+  const myId = state.profile?.id;
   return h(
     'div',
     { class: `plab-roster${compact ? ' is-compact' : ''}` },
@@ -2291,7 +2304,8 @@ function plabRosterList(team, { compact = false } = {}) {
           player.name,
           player.guest ? h('span', { class: 'me-badge is-guest' }, '용병') : null,
         ),
-        tierBadge(player),
+        // 0040: 일반 팀원은 자기 줄에만 티어 배지를 본다(남의 줄·팀 비율은 그대로).
+        canSeeTier(player, { canManage: manager, myUserId: myId }) ? tierBadge(player) : null,
       ),
     ),
   );
@@ -2299,7 +2313,8 @@ function plabRosterList(team, { compact = false } = {}) {
 
 /** 저장된 자체전 팀 카드 — 명단·티어 비율 막대·팀 평균을 한 카드에. */
 function plabTeamSummaryCard(team, { mine = false, compact = false } = {}) {
-  const mix = tierMix(team.members);
+  // 0040: 일반 팀원은 개인 티어가 NULL이라 서버 집계로 만든 team.mix를 쓴다(운영진은 기존처럼 tierMix).
+  const mix = team.mix || tierMix(team.members);
   return h(
     'div',
     {
@@ -2445,10 +2460,11 @@ function downloadRosterTemplateFile() {
 }
 
 /** 경기 상세의 자체전 팀 카드. 저장된 편성이 있으면 팀원 누구나 자기 조끼를 본다. */
-function scrimmageCard(match, rows, { onSaved } = {}) {
+function scrimmageCard(match, rows, { onSaved, summary = null } = {}) {
   const manager = canManage();
   const players = scrimmagePlayers(match, rows);
-  const saved = hydrateTeams(match.scrimmage_teams, players);
+  // 0040: 일반 팀원은 남의 티어가 NULL이므로, 서버 집계(summary)를 얹어 팀 비율·평균·밸런스를 유지한다.
+  const saved = applyScrimmageSummary(hydrateTeams(match.scrimmage_teams, players), summary);
   const recent = recentScrimmagesFor(match);
   const overlap = saved ? overlapSummary(saved.teams, recent) : null;
   const myId = state.profile?.id;
@@ -2818,6 +2834,8 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
 
   function teamCard(team, teamIndex) {
     const mix = tierMix(team.members);
+    // 0040: 개인 티어 배지는 운영진·본인 줄에만(이 시트는 운영진이 열지만 화면 규칙을 한 번 더 지킨다).
+    const viewer = { canManage: canManage(), myUserId: state.profile?.id };
     return h(
       'div',
       {
@@ -2864,7 +2882,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
                     h('span', { class: 'plab-player-score' }, `${player.score}점`),
                   ),
                 ),
-                tierBadge(player),
+                canSeeTier(player, viewer) ? tierBadge(player) : null,
               ),
             )
           : [h('p', { class: 'muted small pad' }, '이 팀에 선수가 없습니다.')]),

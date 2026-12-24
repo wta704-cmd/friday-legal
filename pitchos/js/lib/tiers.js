@@ -119,3 +119,20 @@ export function tierScore(value) {
 export function tierKeyOf(value) {
   return tierOf(value)?.value || 'none';
 }
+
+/**
+ * 이 팀원의 개인 티어를 지금 화면에 보여도 되는가 (0040 타인 티어 비공개).
+ *   · 운영진(canManage — 회장·부회장·주장·코치·서기) → 팀원 전원
+ *   · 본인(myUserId)                              → 자기 티어만
+ *   · 그 밖의 일반 팀원                           → 남의 티어는 숨긴다
+ * 서버(team_member_directory · team_pre_member_directory)도 같은 규칙으로
+ * 남의 tier를 NULL로 내려준다 — 화면은 이 함수로 한 번 더 가린다.
+ * 팀원 행은 user_id, 가입 전 명단 행은 linked_user_id를 쓴다.
+ */
+export function canSeeTier(member, { canManage = false, myUserId = null } = {}) {
+  if (canManage) return true;
+  if (myUserId === null || myUserId === undefined || myUserId === '') return false;
+  const ownerId = member?.user_id ?? member?.linked_user_id ?? null;
+  if (ownerId === null || ownerId === undefined || ownerId === '') return false;
+  return String(ownerId) === String(myUserId);
+}
