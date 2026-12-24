@@ -157,14 +157,14 @@ html[data-theme] .v12-board,
 html[data-theme] .v12-item,
 html[data-theme] .v12-teamlist,
 html[data-theme] .v12-teamcard,
-html[data-theme] .v12-teambar-share {
+html[data-theme] .v12-teambar-share,
+html[data-theme] .v12-matchbar {
   background: var(--sep-card);
   border: 1px solid var(--sep-line);
   box-shadow: var(--sep-shadow);
 }
 
 /* 점선 안내 바 — 투명 대신 불투명 면 위에 점선 보더 */
-html[data-theme] .v12-moved,
 html[data-theme] .v12-other {
   background: var(--sep-card);
   border: 1px dashed var(--sep-line);
@@ -231,4 +231,17 @@ html[data-theme] .content .v9-list-head {
  * 붙어 보인다. 제목 바 아래에만 숨 쉴 틈을 준다(홈의 .section 은 자체 gap 사용). */
 html[data-theme] .content .v12-sec > .v3-sec {
   margin-bottom: 8px;
+}
+
+/* web-0.20.7: 홈·기록 첫 화면의 섹션 제목(.sec-inline)은 제목 카드 바 대신 맨글자
+ * 인라인 타이포로. 목록·카드와 같은 박스가 겹쳐 보이던 감성을 빼고 밀도를 높인다.
+ * 높이는 터치 44px(오른쪽 '전체 보기' 링크 포함). */
+html[data-theme] .content .sec-inline > .section-head {
+  min-height: 44px;
+  margin: 0;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
 }

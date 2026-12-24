@@ -53,11 +53,12 @@ import {
   boardSummaryRows,
   isScrimmageMatch,
   myMatchBadge,
+  otherResultsMode,
   otherTeamResults,
   resultBadge,
   splitMatches,
 } from '../lib/homeFeed.js';
-import { STORE_STATUS, formatPrice, storeHighlights, storeByGroup } from '../lib/storeCatalog.js';
+import { STORE_STATUS, formatPrice, homeStoreVisible, storeHighlights, storeByGroup } from '../lib/storeCatalog.js';
 import {
   HOME_AD_HEIGHT,
   HOME_AD_SLOT_ID,
@@ -3005,12 +3006,23 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
 
 // 홈 화면 — ① 다가오는 경기 ② 다른 팀 매치 결과 ③ 게시판 요약보기 ④ 스토어.
 // 섹션 제목과 순서는 lib/homeFeed.js의 HOME_SECTIONS가 정본이다(테스트가 같다).
+//
+// web-0.20.7 첫 화면 정리: 빈 구역은 큰 빈 카드 대신 숨기거나 슬림 1줄 링크로 줄이고,
+// 스토어는 정식 오픈(STORE_STATUS.open) 전까지 숨긴다. 섹션 제목도 테두리 박스 대신
+// 인라인 타이포(.sec-inline)로 둔다.
+
+/** 홈의 섹션 제목 — 카드 박스가 아닌 인라인 타이포 헤더(pitch-bg.css .sec-inline). */
+function homeSection(title, action = null) {
+  const el = section(title, action);
+  el.classList.add('sec-inline');
+  return el;
+}
+
 function homeSectionHead(id, note = null, action = null) {
   const meta = HOME_SECTIONS.find((item) => item.id === id);
-  return section(
+  return homeSection(
     meta ? meta.title : id,
     note ? h('span', { class: 'section-note' }, note) : action,
-    ...[],
   );
 }
 
@@ -3104,70 +3116,35 @@ async function upcomingSection(team, content, ctx, upcoming) {
       ),
     );
   }
-  // 라인업은 팀 상세로 옮겼다 — 여기서는 어디로 갔는지만 한 줄로 알려 준다.
-  content.appendChild(
-    h(
-      'button',
-      {
-        class: 'v12-moved',
-        type: 'button',
-        onclick: () => {
-          window.location.hash = routeHashForTeam(team.id, 'lineup');
-        },
-      },
-      icon('users', { size: 15 }),
-      h('span', null, '라인업·지난경기·구장은 ', h('b', null, '팀 탭'), '에서 봅니다.'),
-      icon('chevron', { size: 14, className: 'chev' }),
-    ),
-  );
 }
 
-/** 팀 상세 해시 — 팀 탭의 팀 목록에서 들어간다. */
-function routeHashForTeam(teamId, seg = 'members') {
-  return `#/team?team=${encodeURIComponent(teamId)}&seg=${seg}`;
-}
-
-/** ② 다른 팀 매치 결과 — 내가 가입한 다른 팀의 지난 경기. */
+/** ② 다른 팀 매치 결과 — 내가 가입한 다른 팀의 지난 경기. 결과가 없으면 큰 빈 카드 대신
+ * 다른 팀이 없을 때만 슬림 1줄 `팀 추가` 링크를 두고, 그 밖에는 구역을 숨긴다(null). */
 function otherResultsSection(rows, ctx) {
-  const head = section(
-    '다른 팀 매치 결과',
-    h('span', { class: 'section-note' }, rows.length ? `${rows.length}건` : '내 다른 팀'),
-  );
-  if (!rows.length) {
-    const others = state.teams.filter((item) => item.id !== state.teamId);
+  const mode = otherResultsMode({ rows, teams: state.teams, currentTeamId: state.teamId });
+  if (mode === 'hidden') return null;
+  if (mode === 'slim-add') {
     return h(
       'div',
       { class: 'v12-sec' },
-      head,
       h(
-        'div',
-        { class: 'card v12-empty' },
-        h('span', { class: 'v12-empty-icon' }, icon('team', { size: 20 })),
-        h(
-          'div',
-          { class: 'v12-empty-main' },
-          h('b', null, others.length ? '아직 다른 팀의 지난 경기가 없어요' : '아직 다른 팀이 없어요'),
-          h(
-            'span',
-            null,
-            others.length
-              ? '다른 팀에서 경기가 끝나면 결과가 여기에 모입니다.'
-              : '팀을 하나 더 만들거나 초대코드로 참여하면 그 팀 경기 결과도 여기에서 볼 수 있습니다.',
-          ),
-        ),
-        h(
-          'div',
-          { class: 'v12-empty-actions' },
-          button('팀 추가', {
-            kind: 'soft',
-            size: 'sm',
-            iconName: 'plus',
-            onClick: () => openJoinTeam({ onDone: () => ctx.render() }),
-          }),
-        ),
+        'button',
+        {
+          class: 'v12-slim',
+          type: 'button',
+          onclick: () => openJoinTeam({ onDone: () => ctx.render() }),
+        },
+        h('span', { class: 'ic' }, icon('plus', { size: 15 })),
+        h('span', { class: 'tt' }, '팀 추가'),
+        h('span', { class: 'sub' }, '다른 팀 경기 결과도 여기에 모여요'),
+        icon('chevron', { size: 14, className: 'chev' }),
       ),
     );
   }
+  const head = homeSection(
+    '다른 팀 매치 결과',
+    h('span', { class: 'section-note' }, `${rows.length}건`),
+  );
   return h(
     'div',
     { class: 'v12-sec' },
@@ -3219,9 +3196,9 @@ async function openOtherTeamResult(team, match, ctx) {
   }
 }
 
-/** ③ 게시판 요약보기 — 최근 글 몇 줄 + 게시판으로. */
+/** ③ 게시판 요약보기 — 최근 글 몇 줄 + 게시판으로. 글이 없으면 큰 빈 카드 대신 슬림 1줄 안내. */
 function boardSummarySection(rows, ctx) {
-  const head = section(
+  const head = homeSection(
     '게시판 요약보기',
     h(
       'button',
@@ -3242,27 +3219,18 @@ function boardSummarySection(rows, ctx) {
       { class: 'v12-sec' },
       head,
       h(
-        'div',
-        { class: 'card v12-empty' },
-        h('span', { class: 'v12-empty-icon' }, icon('board', { size: 20 })),
-        h(
-          'div',
-          { class: 'v12-empty-main' },
-          h('b', null, '아직 게시판 글이 없어요'),
-          h('span', null, '인원 모집·매칭·양도·자유 글을 올리면 최근 글이 여기에 보입니다.'),
-        ),
-        h(
-          'div',
-          { class: 'v12-empty-actions' },
-          button('게시판 열기', {
-            kind: 'soft',
-            size: 'sm',
-            iconName: 'arrowRight',
-            onClick: () => {
-              window.location.hash = '#/board';
-            },
-          }),
-        ),
+        'button',
+        {
+          class: 'v12-slim',
+          type: 'button',
+          onclick: () => {
+            window.location.hash = '#/board';
+          },
+        },
+        h('span', { class: 'ic' }, icon('board', { size: 15 })),
+        h('span', { class: 'tt' }, '아직 게시판 글이 없어요'),
+        h('span', { class: 'sub' }, '인원 모집·매칭 글 올려 보기'),
+        icon('chevron', { size: 14, className: 'chev' }),
       ),
     );
   }
@@ -3305,13 +3273,14 @@ function boardSummarySection(rows, ctx) {
   );
 }
 
-/** ④ 스토어 — 팀 장비 진열대(판매 준비 중). 전체 보기는 시트로. */
+/** ④ 스토어 — 팀 장비 진열대(판매 준비 중). 정식 오픈 전에는 홈에 그리지 않는다. */
 function storeSection(ctx) {
+  if (!homeStoreVisible()) return null;
   const items = storeHighlights();
   return h(
     'div',
     { class: 'v12-sec' },
-    section(
+    homeSection(
       '스토어',
       h(
         'button',
@@ -3530,12 +3499,11 @@ async function build(root, ctx) {
       byTeam.set(item.id, rows || []);
     }),
   );
-  content.appendChild(
-    otherResultsSection(
-      otherTeamResults({ teams: state.teams, currentTeamId: team.id, matchesByTeam: byTeam, now, limit: 4 }),
-      ctx,
-    ),
+  const otherSec = otherResultsSection(
+    otherTeamResults({ teams: state.teams, currentTeamId: team.id, matchesByTeam: byTeam, now, limit: 4 }),
+    ctx,
   );
+  if (otherSec) content.appendChild(otherSec);
 
   // ③ 게시판 요약보기 — 최근 글 3개(한 번의 요청).
   let posts = [];
@@ -3546,18 +3514,9 @@ async function build(root, ctx) {
   }
   content.appendChild(boardSummarySection(boardSummaryRows(posts, { limit: 3, now }), ctx));
 
-  // ④ 스토어 — 팀 장비 진열(판매 준비 중).
-  content.appendChild(storeSection(ctx));
-
-  content.appendChild(
-    h(
-      'p',
-      { class: 'foot-note' },
-      canManage()
-        ? '경기 생성·마감·라인업은 운영진(회장·부회장·주장·코치·서기)이 할 수 있습니다. GPS 기록은 폰·워치 앱에서 남기면 이 화면에 그대로 나타납니다.'
-        : '라인업·지난경기·구장은 팀 탭에서 팀을 눌러 확인합니다. GPS 기록은 폰·워치 앱에서 남깁니다.',
-    ),
-  );
+  // ④ 스토어 — 정식 오픈 전에는 그리지 않는다(null).
+  const storeSec = storeSection(ctx);
+  if (storeSec) content.appendChild(storeSec);
 
   // `#/store`로 들어오면(광고 배너의 내부 링크·외부에서 붙여 넣은 주소) 스토어 시트를
   // 바로 연다. 스토어는 별도 탭이 아니라 이 화면의 시트라서 주소를 남기지 않는다.

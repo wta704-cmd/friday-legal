@@ -117,6 +117,18 @@ export function resultBadge(match) {
   return { text: '완료', tone: 'muted' };
 }
 
+/**
+ * 홈 '다른 팀 매치 결과' 구역을 어떻게 그릴지 — 첫 화면에 큰 빈 카드를 남기지 않는다.
+ *   · list      결과가 있으면 목록
+ *   · slim-add  결과도 없고 다른 팀도 없을 때만 슬림 1줄 `+ 팀 추가` 링크
+ *   · hidden    다른 팀은 있는데 지난 경기가 아직 없으면 구역을 통째로 숨긴다
+ */
+export function otherResultsMode({ rows = [], teams = [], currentTeamId = null } = {}) {
+  if ((rows || []).length) return 'list';
+  const hasOtherTeam = (teams || []).some((team) => team && team.id !== currentTeamId);
+  return hasOtherTeam ? 'hidden' : 'slim-add';
+}
+
 const CATEGORY_LABEL = { match: '매칭', transfer: '양도' };
 
 export function boardCategoryLabel(category) {

@@ -1,5 +1,9 @@
-// 기록 탭: ① 어떤 경기를 선택하시겠습니까?(초록 브리드) ② 대시보드·쿼터별·히트맵
+// 기록 탭: ① 컴팩트 경기 선택 바(누르면 경기 선택 시트) ② 대시보드·쿼터별·히트맵
 // ③ 내 세션.
+//
+// 첫 화면은 대시보드다(web-0.20.7). 예전 첫 카드였던 438px 경기 선택기는 맨 위
+// 1줄 선택 바(누르면 바텀 시트)로 접어, 가장 최근 기록 있는 경기의 KPI·세그가
+// 첫 화면에 바로 보이게 한다.
 //
 // 이 웹은 GPS를 직접 기록하지 않는다. 폰·워치 앱이 남긴 세션을 읽고, 애플워치
 // 피트니스 기록(GPX)은 여기서 올려 거리·속도·스프린트·쿼터 지표로 바꿔 저장한다.
@@ -21,9 +25,11 @@ import {
   PRACTICE_KINDS,
   focusSessions,
   normalizeLabel,
+  pickMeta,
   pickerBadge,
   pickerMatches,
   practiceLabel as practiceLabelFor,
+  selectionSummary,
   sessionTitle,
 } from '../lib/recordsFocus.js';
 import {
@@ -1115,13 +1121,20 @@ export function openWatchUpload(ctx, { matchId: wantedMatchId = null, practiceLa
 // ---------------------------------------------------------------------------
 
 // ---------------------------------------------------------------------------
-// ① 어떤 경기를 선택하시겠습니까? — 기록 탭의 첫 카드(초록 빛이 숨쉬는 제목)
+// ① 컴팩트 경기 선택 바 + 경기 선택 시트
 // ---------------------------------------------------------------------------
 
-/** 선택 카드에 한 줄로 서는 경기. 누르면 그 경기의 기록으로 화면이 바뀐다. */
+/** 섹션 제목 — 테두리 박스 대신 인라인 타이포(pitch-bg.css .sec-inline). */
+function inlineSection(title, action = null, ...children) {
+  const el = section(title, action, ...children);
+  el.classList.add('sec-inline');
+  return el;
+}
+
+/** 선택 시트에 한 줄로 서는 경기. 누르면 그 경기의 기록으로 화면이 바뀐다. */
 function pickRow(match, { active = false, onClick = null } = {}) {
   const tone = pickerBadge(match);
-  const kind = match.kind === 'practice' ? '팀 연습' : match.match_type === 'scrimmage' ? '자체전' : '매칭';
+  const meta = pickMeta(match);
   return h(
     'button',
     {
@@ -1137,8 +1150,10 @@ function pickRow(match, { active = false, onClick = null } = {}) {
       h(
         'b',
         null,
-        match.title || '경기',
-        h('i', { class: `tag${match.match_type === 'scrimmage' ? ' is-mine' : ''}` }, kind),
+        meta.title,
+        meta.showKind
+          ? h('i', { class: `tag${match.match_type === 'scrimmage' ? ' is-mine' : ''}` }, meta.kind)
+          : null,
       ),
       h('span', null, [fmt.formatClock(match.kickoff_at), match.pitch_name || '구장 미정'].filter(Boolean).join(' · ')),
     ),
@@ -1148,70 +1163,87 @@ function pickRow(match, { active = false, onClick = null } = {}) {
 }
 
 /**
- * 기록 탭 첫 카드. 제목의 초록 브리드(v12-glow)는 CSS가 숨쉬듯 밝아졌다 어두워진다
- * (prefers-reduced-motion에서는 멈춘다).
+ * 기록 탭 맨 위의 컴팩트 경기 선택 바(1줄, 52px). 누르면 경기 선택 시트가 열린다.
+ * 예전 첫 카드(438px)를 대신해 대시보드가 첫 화면에 바로 오게 한다.
  */
-function matchPickerCard({ matches, selection, onPick, onClear }) {
-  const picked = selection.kind !== 'recent';
+function matchBar({ selection, matches, fallbackTitle, onOpen }) {
+  const summary = selectionSummary(selection, matches, { fallbackTitle });
+  const date = summary.match ? fmt.formatMonthDay(summary.match.kickoff_at) : '';
   return h(
-    'section',
-    { class: 'card v12-picker', 'aria-label': '경기 선택' },
-    h(
-      'div',
-      { class: 'v12-picker-head' },
-      h('h2', { class: 'v12-glow' }, '어떤 경기를 선택하시겠습니까?'),
-      h(
-        'p',
-        null,
-        picked
-          ? '고른 경기의 기록만 보입니다. 다른 경기는 눌러서 바꿀 수 있어요.'
-          : '등록된 경기를 고르면 그 경기의 기록·히트맵을 바로 엽니다.',
-      ),
-    ),
-    matches.length
-      ? h(
-          'div',
-          { class: 'list v12-picker-list' },
-          ...matches.map((match) =>
-            pickRow(match, {
-              active: selection.kind === 'match' && selection.matchId === match.id,
-              onClick: () => onPick(match.id),
-            }),
-          ),
-        )
-      : h(
-          'p',
-          { class: 'hint-box' },
-          '아직 등록된 경기가 없습니다. 아래 [다른 경기가 있어요.]로 플랩·용병 기록을 남길 수 있어요.',
-        ),
-    selection.kind === 'label'
-      ? h(
-          'div',
-          { class: 'v12-picked' },
-          icon('flag', { size: 15 }),
-          h('div', { class: 'main' }, h('b', null, selection.label), h('span', null, '등록된 경기가 아닌 기록')),
-          h('span', { class: 'on' }, '보는 중'),
-        )
-      : null,
-    h(
-      'button',
-      { class: 'v12-other', type: 'button', onclick: () => onPick('other') },
-      h('span', { class: 'tt' }, '다른 경기가 있어요.'),
-      h('span', { class: 'sub' }, '플랩 · 용병 · 기타'),
-      icon('chevron', { size: 15, className: 'chev' }),
-    ),
-    picked
-      ? h(
-          'button',
-          {
-            class: 'v12-clear',
-            type: 'button',
-            onclick: onClear,
-          },
-          '선택 해제하고 전체 기록 보기',
-        )
-      : null,
+    'button',
+    {
+      class: 'v12-matchbar',
+      type: 'button',
+      'aria-haspopup': 'dialog',
+      'aria-label': '경기 선택',
+      onclick: onOpen,
+    },
+    h('span', { class: 'ic' }, icon(summary.icon, { size: 17 })),
+    h('b', { class: 'tt' }, date ? `${summary.title} · ${date}` : summary.title),
+    summary.kind ? h('span', { class: 'kind' }, summary.kind) : null,
+    summary.badge ? badge(summary.badge.text, summary.badge.tone) : null,
+    h('span', { class: 'chg' }, '변경', icon('chevronDown', { size: 14 })),
   );
+}
+
+/** 경기 선택 시트 — 예전 첫 화면의 경기 선택 카드를 바텀 시트로 옮긴 것. */
+function openMatchPickerSheet({ matches, selection, onChoose }) {
+  const picked = selection.kind !== 'recent';
+  openSheet({
+    title: '어떤 경기를 볼까요?',
+    subtitle: '고른 경기의 기록·히트맵을 바로 엽니다.',
+    render: (body, { close }) => {
+      const choose = (value) => {
+        close();
+        onChoose(value);
+      };
+      body.appendChild(
+        h(
+          'div',
+          { class: 'stack v12-pick-sheet' },
+          matches.length
+            ? h(
+                'div',
+                { class: 'list v12-picker-list' },
+                ...matches.map((match) =>
+                  pickRow(match, {
+                    active: selection.matchId === match.id,
+                    onClick: () => choose(match.id),
+                  }),
+                ),
+              )
+            : h(
+                'p',
+                { class: 'hint-box' },
+                '아직 등록된 경기가 없습니다. 아래 [다른 경기가 있어요.]로 플랩·용병 기록을 볼 수 있어요.',
+              ),
+          selection.kind === 'label'
+            ? h(
+                'div',
+                { class: 'v12-picked' },
+                icon('flag', { size: 15 }),
+                h('div', { class: 'main' }, h('b', null, selection.label), h('span', null, '등록된 경기가 아닌 기록')),
+                h('span', { class: 'on' }, '보는 중'),
+              )
+            : null,
+          h(
+            'button',
+            { class: 'v12-other', type: 'button', onclick: () => choose('other') },
+            h('span', { class: 'tt' }, '다른 경기가 있어요.'),
+            h('span', { class: 'sub' }, '플랩 · 용병 · 기타'),
+            icon('chevron', { size: 15, className: 'chev' }),
+          ),
+          picked
+            ? h(
+                'button',
+                { class: 'v12-clear', type: 'button', onclick: () => choose('recent') },
+                '선택 해제하고 최근 기록 보기',
+              )
+            : null,
+        ),
+      );
+    },
+  });
 }
 
 /** 플랩 · 용병 · 기타(직접 입력) 고르기. */
@@ -1367,30 +1399,38 @@ async function build(root, ctx) {
     ctx.render();
   };
 
+  const barMatches = pickerMatches(state.matches || [], Date.now(), { limit: 6 });
   content.appendChild(
-    matchPickerCard({
-      matches: pickerMatches(state.matches || [], Date.now(), { limit: 6 }),
+    matchBar({
       selection,
-      onPick: (value) => {
-        if (value === 'other') {
-          openPracticeSheet({
-            current: selection.kind === 'label' ? selection.label : null,
-            onPick: (label) => {
-              if (label) goLabel(label);
-              else {
-                replaceRoute('#/records');
-                ctx.render();
-              }
-            },
-          });
-          return;
-        }
-        goMatch(value);
-      },
-      onClear: () => {
-        replaceRoute('#/records');
-        ctx.render();
-      },
+      matches: barMatches,
+      fallbackTitle: selection.kind === 'match' ? matchTitle(selection.matchId) : selection.label || '개인 연습',
+      onOpen: () =>
+        openMatchPickerSheet({
+          matches: barMatches,
+          selection,
+          onChoose: (value) => {
+            if (value === 'other') {
+              openPracticeSheet({
+                current: selection.kind === 'label' ? selection.label : null,
+                onPick: (label) => {
+                  if (label) goLabel(label);
+                  else {
+                    replaceRoute('#/records');
+                    ctx.render();
+                  }
+                },
+              });
+              return;
+            }
+            if (value === 'recent') {
+              replaceRoute('#/records');
+              ctx.render();
+              return;
+            }
+            goMatch(value);
+          },
+        }),
     }),
   );
 
@@ -1555,7 +1595,7 @@ async function build(root, ctx) {
     { id: 'heatmap', label: '히트맵' },
   ];
   let activeSeg = segViews.some((view) => view.id === ctx.route?.seg) ? ctx.route.seg : 'dashboard';
-  const segBar = h('div', { class: 'v3-seg', role: 'tablist', 'aria-label': '기록 보기' });
+  const segBar = h('div', { class: 'v3-seg rec-seg', role: 'tablist', 'aria-label': '기록 보기' });
   const segBody = h('div', { class: 'stack v3-seg-body' });
   const heatSlotDash = h('div', { class: 'heat-slot' });
   const heatSlotHeat = h('div', { class: 'heat-slot' });
@@ -1644,7 +1684,7 @@ async function build(root, ctx) {
   const quartersView = h(
     'div',
     { class: 'stack' },
-    section(
+    inlineSection(
       '쿼터별 비교',
       h('span', { class: 'section-note' }, `${focusTitle} · ${fmt.formatMonthDay(sessions[0].started_at)}`),
       h('div', { class: 'card' }, sessionChips, chartHolder),
@@ -1731,7 +1771,7 @@ async function build(root, ctx) {
 
 /** 내 세션 목록 — 고른 경기와 무관하게 내 기록 전부(최근 순). */
 function sessionListSection(allSessions, bySession) {
-  return section(
+  return inlineSection(
     '내 세션',
     h('span', { class: 'section-note' }, `${allSessions.length}건`),
     h(

@@ -100,6 +100,14 @@ export function storeHighlights(items = STORE_ITEMS, limit = STORE_HIGHLIGHTS) {
   return ranked.slice(0, Math.max(0, limit));
 }
 
+/**
+ * 홈 첫 화면의 스토어 구역을 그릴지 — 정식 오픈(STORE_STATUS.open) 전에는 숨긴다.
+ * 준비 중 카드 3장이 첫 화면을 차지하지 않게(web-0.20.7). `#/store` 시트는 그대로 열린다.
+ */
+export function homeStoreVisible(status = STORE_STATUS) {
+  return Boolean(status?.open);
+}
+
 /** 그룹별로 묶은 진열대 — 전체 보기 시트가 쓴다. */
 export function storeByGroup(items = STORE_ITEMS, groups = STORE_GROUPS) {
   return groups

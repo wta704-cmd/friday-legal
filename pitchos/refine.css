@@ -4085,8 +4085,8 @@ summary,
 .heat-view-reset {
   top: 8px;
   right: 8px;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   border: 0;
   background: rgba(255, 255, 255, 0.86);
   color: var(--ink-2);
@@ -4110,6 +4110,7 @@ summary,
 }
 
 .heat-chips .chip {
+  min-width: 44px;
   padding: 0 9px;
   font-size: 13px;
 }
