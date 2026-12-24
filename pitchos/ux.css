@@ -1659,3 +1659,571 @@ html[data-theme='dark'] .av-tab.is-active {
   line-height: 1.4;
   text-align: center;
 }
+
+/* ------------------------------------------------------------------
+   첫 로그인 전체 화면 — 본인 정보 설정 · 팀 가입 2단계 마법사 (web-0.20.6)
+   둘 다 바텀시트가 아니라 화면 전체를 채운다(하단 탭바는 숨김).
+------------------------------------------------------------------ */
+
+.app.setup-screen {
+  background:
+    radial-gradient(115% 45% at 50% -8%, var(--brand-soft) 0%, transparent 62%),
+    var(--bg);
+}
+
+.setup-page,
+.wizard-page {
+  min-height: 100dvh;
+  padding-bottom: 0;
+  background: transparent;
+}
+
+.setup-inner,
+.wizard-inner {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 480px;
+  margin: 0 auto;
+  padding: calc(env(safe-area-inset-top) + 22px) 18px calc(env(safe-area-inset-bottom) + 22px);
+}
+
+.setup-page {
+  --av-green: #0b7a3c;
+  --av-green-press: #0a6a34;
+  --av-halo: var(--surface);
+}
+
+.setup-head {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.setup-kicker {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+}
+
+.setup-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+
+.setup-sub {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.setup-hero {
+  margin-top: 4px;
+}
+
+.setup-hero .av-hero-ring {
+  margin: 0 0 8px;
+}
+
+.setup-form .field {
+  margin: 0;
+}
+
+.setup-form .input {
+  border-color: var(--line-strong);
+  background: var(--surface);
+}
+
+.setup-form .input:focus {
+  border-color: var(--brand);
+  background: var(--surface);
+}
+
+.setup-page .av-hero-ring,
+.setup-page .av-hero-face {
+  width: 104px;
+  height: 104px;
+}
+
+.setup-avatar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.setup-avatar-panel {
+  min-height: 132px;
+}
+
+.setup-save {
+  margin-top: 4px;
+}
+
+.setup-error,
+.wizard-error {
+  margin: 0;
+}
+
+.setup-note {
+  text-align: center;
+}
+
+/* ---------------------------------------------------------- 팀 가입 마법사 */
+
+.wizard-top {
+  display: grid;
+  grid-template-columns: 44px 1fr 72px;
+  align-items: center;
+  gap: 8px;
+}
+
+.wizard-back {
+  justify-self: start;
+}
+
+.wizard-top-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  min-width: 0;
+}
+
+.wizard-progress {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+  font-size: 10.5px;
+  font-weight: 850;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+.wizard-step-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 15.5px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  white-space: nowrap;
+}
+
+.wizard-skip {
+  justify-self: end;
+  min-height: 44px;
+  padding: 0 4px;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 750;
+}
+
+.wizard-skip:disabled,
+.wizard-back:disabled {
+  opacity: 0.45;
+}
+
+.wizard-bar {
+  height: 4px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.wizard-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand-data, #22c55e);
+  transition: width 0.22s ease;
+}
+
+.wizard-body {
+  flex: 1;
+}
+
+.wizard-team {
+  padding: 0 0 4px;
+}
+
+.wizard-head {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 2px 2px 0;
+}
+
+.wizard-title {
+  margin: 0;
+  color: var(--ink);
+  font-size: 21px;
+  font-weight: 850;
+  letter-spacing: -0.035em;
+  line-height: 1.3;
+}
+
+.wizard-sub,
+.wizard-hint {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.wizard-hint {
+  padding: 12px 2px 0;
+  color: var(--ink-4);
+}
+
+/* Step 1 — 넓은 포지션 4장 큰 카드 (2×2) */
+
+.wiz-groups {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.wiz-group {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 104px;
+  padding: 13px 13px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 17px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s, transform 0.12s;
+}
+
+.wiz-group:active {
+  transform: scale(0.985);
+}
+
+.wiz-group-code {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 850;
+  letter-spacing: 0.02em;
+}
+
+.wiz-group.g-gk .wiz-group-code {
+  background: var(--pos-gk-soft);
+  color: var(--pos-gk-ink);
+}
+
+.wiz-group.g-df .wiz-group-code {
+  background: var(--pos-df-soft);
+  color: var(--pos-df-ink);
+}
+
+.wiz-group.g-mf .wiz-group-code {
+  background: var(--pos-mf-soft);
+  color: var(--pos-mf-ink);
+}
+
+.wiz-group.g-fw .wiz-group-code {
+  background: var(--pos-fw-soft);
+  color: var(--pos-fw-ink);
+}
+
+.wiz-group-label {
+  color: var(--ink);
+  font-size: 17px;
+  font-weight: 850;
+  letter-spacing: -0.03em;
+}
+
+.wiz-group-desc {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.wiz-group.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+
+.wiz-group.is-active .wiz-group-desc {
+  color: var(--ink-2);
+}
+
+.wiz-details-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.wiz-details-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wiz-details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.wiz-detail {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 13px;
+  border: 1.5px solid var(--line);
+  border-radius: 13px;
+  background: var(--surface-2);
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.wiz-detail b {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.wiz-detail span {
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 750;
+}
+
+.wiz-detail.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.wiz-detail.is-active span {
+  color: var(--brand-ink);
+}
+
+.wizard-pos-desc {
+  margin: 0;
+}
+
+.wizard-pos-desc.is-empty {
+  color: var(--ink-4);
+  font-weight: 600;
+}
+
+/* Step 2 — 티어 6장 큰 카드 */
+
+.wiz-tiers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wiz-tier {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  width: 100%;
+  padding: 11px 40px 11px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface);
+  text-align: left;
+  box-shadow: var(--shadow-1);
+  cursor: pointer;
+  transition: border-color 0.16s, background 0.16s;
+}
+
+.wiz-tier-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.wiz-tier-grade {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 850;
+  letter-spacing: -0.025em;
+}
+
+.wiz-tier-name {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.wiz-tier-desc {
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.wiz-tier-check {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  margin-top: -11px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: transparent;
+}
+
+.wiz-tier.is-active {
+  border-color: var(--brand);
+  background: var(--brand-soft);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--brand) 16%, transparent);
+}
+
+.wiz-tier.is-active .wiz-tier-check {
+  background: var(--brand);
+  color: #fff;
+}
+
+.wiz-tier.is-active .wiz-tier-desc {
+  color: var(--ink-2);
+}
+
+.wizard-tier-note {
+  margin: 0;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  line-height: 1.5;
+  word-break: keep-all;
+}
+
+.wizard-tier-note.is-empty {
+  color: var(--ink-4);
+  font-weight: 600;
+}
+
+/* 하단 버튼은 화면 아래에 붙는 한 줄 */
+
+.wizard-footer {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  padding-bottom: calc(env(safe-area-inset-bottom) + 2px);
+  background: linear-gradient(to top, var(--bg) 72%, transparent);
+}
+
+@media (max-height: 700px) {
+  .wiz-group {
+    min-height: 92px;
+    padding: 10px 11px;
+  }
+
+  .wiz-tier {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+}
+
+/* 다크 테마 — 흰 면으로 굳지 않게 토큰 면으로 되돌린다 */
+
+html[data-theme='dark'] .app.setup-screen {
+  background:
+    radial-gradient(115% 45% at 50% -8%, rgba(21, 163, 74, 0.18) 0%, transparent 62%),
+    var(--bg);
+}
+
+html[data-theme='dark'] .setup-kicker,
+html[data-theme='dark'] .wizard-progress {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .wiz-group,
+html[data-theme='dark'] .wiz-detail,
+html[data-theme='dark'] .wiz-tier,
+html[data-theme='dark'] .wiz-details-block {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+html[data-theme='dark'] .wiz-group.is-active,
+html[data-theme='dark'] .wiz-detail.is-active,
+html[data-theme='dark'] .wiz-tier.is-active {
+  background: rgba(34, 197, 94, 0.14);
+  border-color: #34c26b;
+}
+
+html[data-theme='dark'] .wiz-detail.is-active {
+  color: #d1fae5;
+}
+
+html[data-theme='dark'] .wiz-tier-check {
+  background: var(--surface-3);
+}
+
+html[data-theme='dark'] .wiz-tier.is-active .wiz-tier-check {
+  background: #0e803c;
+}
+
+html[data-theme='dark'] .wizard-tier-note {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+html[data-theme='dark'] .wiz-group-desc,
+html[data-theme='dark'] .wiz-tier-desc {
+  color: var(--ink-2);
+}
+
+html[data-theme='dark'] .wizard-footer {
+  background: linear-gradient(to top, var(--bg) 72%, transparent);
+}

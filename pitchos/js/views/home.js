@@ -35,6 +35,8 @@ import {
   overlapSummary,
   recentScrimmageTeams,
   swapPlayers,
+  teamBalance,
+  tierMix,
 } from '../lib/scrimmage.js';
 import {
   buildScrimmageRoster,
@@ -2212,6 +2214,171 @@ function jerseyDot(color) {
   return h('span', { class: 'jersey-dot', style: { background: color } });
 }
 
+// ---------------------------------------------------------------------------
+// 플랩식 팀 현황 — 티어 비율 막대 · 팀 평균 · 밸런스 편차 (web-0.20.6)
+// ---------------------------------------------------------------------------
+
+function positionKey(position) {
+  const key = String(position || '').trim().toUpperCase();
+  return ['GK', 'DF', 'MF', 'FW'].includes(key) ? key.toLowerCase() : 'none';
+}
+
+function positionBadge(position) {
+  const key = String(position || '').trim().toUpperCase();
+  const label = ['GK', 'DF', 'MF', 'FW'].includes(key) ? key : '미지정';
+  return h('span', { class: `plab-pos is-${positionKey(position)}` }, label);
+}
+
+function avgText(value) {
+  return Number(value || 0).toFixed(1);
+}
+
+/** 티어 누적 가로 비율 막대 — 조각의 flex-grow가 인원 비율이다. */
+function tierMixBar(mix, { compact = false } = {}) {
+  if (!mix?.items?.length) return h('div', { class: 'tier-mix-bar is-empty' }, h('span', null, '티어 정보 없음'));
+  return h(
+    'div',
+    {
+      class: `tier-mix-bar${compact ? ' is-compact' : ''}`,
+      role: 'img',
+      'aria-label': mix.items.map((item) => `${item.label} ${item.count}명 ${item.pct}%`).join(', '),
+    },
+    ...mix.items.map((item) =>
+      h('span', {
+        class: `tier-mix-seg t-${item.value}`,
+        style: { flexGrow: String(item.count) },
+        title: `${item.label} ${item.count}명 (${item.pct}%)`,
+        dataset: { tier: item.value, pct: String(item.pct) },
+      }),
+    ),
+  );
+}
+
+/** 막대 아래 티어별 인원 수 요약 — 1티어 2명 33% · 3티어 1명 17% … */
+function tierMixLegend(mix) {
+  if (!mix?.items?.length) return null;
+  return h(
+    'div',
+    { class: 'tier-mix-legend' },
+    ...mix.items.map((item) =>
+      h(
+        'span',
+        { class: `tier-mix-legend-item t-${item.value}` },
+        h('i', { class: `tier-mix-dot t-${item.value}`, 'aria-hidden': 'true' }),
+        h('b', null, item.label),
+        h('span', null, `${item.count}명`),
+        h('em', null, `${item.pct}%`),
+      ),
+    ),
+  );
+}
+
+/** 팀 명단 한 줄 — 포지션 배지 + 이름 + 티어 배지. */
+function plabRosterList(team, { compact = false } = {}) {
+  if (!team.members.length) return h('p', { class: 'muted small pad' }, '이 팀에 선수가 없습니다.');
+  return h(
+    'div',
+    { class: `plab-roster${compact ? ' is-compact' : ''}` },
+    ...team.members.map((player) =>
+      h(
+        'div',
+        { class: 'plab-roster-row', dataset: { user: player.user_id || '' } },
+        positionBadge(player.position),
+        h(
+          'span',
+          { class: 'plab-roster-name' },
+          player.name,
+          player.guest ? h('span', { class: 'me-badge is-guest' }, '용병') : null,
+        ),
+        tierBadge(player),
+      ),
+    ),
+  );
+}
+
+/** 저장된 자체전 팀 카드 — 명단·티어 비율 막대·팀 평균을 한 카드에. */
+function plabTeamSummaryCard(team, { mine = false, compact = false } = {}) {
+  const mix = tierMix(team.members);
+  return h(
+    'div',
+    {
+      class: `plab-team-card${mine ? ' is-mine' : ''}${compact ? ' is-compact' : ''}`,
+      style: { '--team-color': team.color },
+    },
+    h(
+      'div',
+      { class: 'plab-team-head' },
+      jerseyDot(team.color),
+      h(
+        'span',
+        { class: 'plab-team-name' },
+        team.name,
+        mine ? h('span', { class: 'me-badge' }, '내 팀') : null,
+      ),
+      h('span', { class: 'plab-team-avg' }, `평균 ${avgText(team.avg)}`),
+      h('span', { class: 'plab-team-count' }, `${team.count}명`),
+    ),
+    tierMixBar(mix, { compact }),
+    tierMixLegend(mix),
+    plabRosterList(team, { compact }),
+  );
+}
+
+/** 팀별 평균 티어 점수·밸런스 편차 비교 — 팀 교환(스왑) 때마다 다시 그린다. */
+function plabBalanceCard(teams) {
+  const balance = teamBalance(teams);
+  if (!balance.teams.some((team) => team.count > 0)) return null;
+  return h(
+    'div',
+    { class: `plab-balance is-${balance.tone}` },
+    h(
+      'div',
+      { class: 'plab-balance-head' },
+      h('b', null, '팀 밸런스 비교'),
+      h('span', { class: `plab-balance-chip is-${balance.tone}` }, `균형 ${balance.label}`),
+    ),
+    h(
+      'div',
+      { class: 'plab-balance-rows' },
+      ...balance.teams.map((team) =>
+        h(
+          'div',
+          { class: 'plab-balance-row', dataset: { team: team.key || '' } },
+          jerseyDot(team.color || '#94a3b8'),
+          h('span', { class: 'plab-balance-name' }, team.name),
+          h('span', { class: 'plab-balance-avg' }, `평균 ${avgText(team.avg)}`),
+          h(
+            'span',
+            { class: 'plab-balance-bar', 'aria-hidden': 'true' },
+            h('i', { style: { width: `${Math.min(100, Math.max(0, (team.avg / 6) * 100))}%` } }),
+          ),
+          h('span', { class: 'plab-balance-total' }, `${team.total}점`),
+        ),
+      ),
+    ),
+    h(
+      'p',
+      { class: 'plab-balance-note' },
+      `평균 차이 ${balance.avgGap.toFixed(1)}점 · 팀 점수 차이 ${balance.totalGap}점`
+    ),
+  );
+}
+
+/** 자체전 팀 카드의 상태 배지 — 예정/확정 + 경기 10분 전 공개 규칙. */
+function scrimmageStatusBadges({ saved, reveal }) {
+  const revealLabel = reveal?.locked
+    ? '경기 10분 전 공개'
+    : reveal?.reason === 'manager'
+      ? '경기 10분 전 공개'
+      : '공개됨';
+  return h(
+    'span',
+    { class: 'plab-status-row' },
+    h('span', { class: `plab-status${saved ? ' is-confirmed' : ''}` }, saved ? '확정' : '예정'),
+    h('span', { class: `plab-status is-reveal${reveal?.locked ? '' : ' is-open'}` }, revealLabel),
+  );
+}
+
 function teamSummaryRow(team, { mine = false } = {}) {
   const rows = team.members.map((member) => member.row).filter(Boolean);
   return h(
@@ -2301,7 +2468,12 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
     h(
       'div',
       { class: 'card-head' },
-      h('h3', { class: 'card-title' }, '자체전 팀'),
+      h(
+        'div',
+        { class: 'plab-card-title' },
+        h('h3', { class: 'card-title' }, '자체전 팀'),
+        scrimmageStatusBadges({ saved: Boolean(saved), reveal }),
+      ),
       h('span', { class: 'card-sub' }, recent.length ? `${players.length}명 참석 · ${recent[0].label} 이력 반영` : `${players.length}명 참석`),
     ),
     hidden
@@ -2310,16 +2482,17 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
           { class: 'hint-box' },
           h('b', null, `팀 편성은 ${revealText}에 공개됩니다`),
           h('br'),
-          '그때 내 조끼 색과 팀을 볼 수 있어요.',
+          '그때 내 조끼 색과 팀, 팀원 명단을 볼 수 있어요.',
         )
       : saved
         ? h(
             'div',
-            { class: 'stack' },
+            { class: 'stack plab-board' },
+            plabBalanceCard(saved.teams),
             h(
               'div',
-              { class: 'scrimmage-teams' },
-              ...saved.teams.map((team) => teamSummaryRow(team, { mine: team === myTeam })),
+              { class: 'plab-team-list' },
+              ...saved.teams.map((team) => plabTeamSummaryCard(team, { mine: team === myTeam, compact: true })),
             ),
             overlapLine(overlap),
           )
@@ -2328,7 +2501,7 @@ function scrimmageCard(match, rows, { onSaved } = {}) {
             { class: 'hint-box' },
             manager
               ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요. 엑셀 양식으로 명단을 올리면 용병까지 함께 짤 수 있어요.'
-              : '운영진이 팀을 짜면 여기에서 내 조끼 색을 볼 수 있습니다.',
+              : '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
           ),
     hidden ? null : myTeam
       ? h(
@@ -2575,6 +2748,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
   let result = restoredSplit() || split();
   teamCount = result.teams.length;
   const grid = h('div', { class: 'scrimmage-grid' });
+  const balanceHost = h('div', { class: 'plab-balance-host' });
   const summaryLabel = h('span', { class: 'section-note' });
   const overlapLabel = h('div', { class: 'scrimmage-overlap-row' });
   const notice = h('p', { class: 'scrimmage-notice' });
@@ -2642,21 +2816,24 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
   }
 
   function teamCard(team, teamIndex) {
+    const mix = tierMix(team.members);
     return h(
       'div',
       {
-        class: 'scrimmage-team',
+        class: 'scrimmage-team plab-team-card is-sheet',
         dataset: { team: String(teamIndex) },
-        style: { background: `color-mix(in srgb, ${team.color} 8%, #fff)` },
+        style: { background: `color-mix(in srgb, ${team.color} 8%, #fff)`, '--team-color': team.color },
       },
       h(
         'div',
-        { class: 'scrimmage-team-head' },
+        { class: 'scrimmage-team-head plab-team-head' },
         jerseyDot(team.color),
-        h('span', { class: 'scrimmage-team-name' }, team.name),
-        h('span', { class: 'scrimmage-team-stat' }, `평균 ${team.avg}`),
-        h('span', { class: 'scrimmage-team-count' }, `${team.count}명`),
+        h('span', { class: 'scrimmage-team-name plab-team-name' }, team.name),
+        h('span', { class: 'scrimmage-team-stat plab-team-avg' }, `평균 ${avgText(team.avg)}`),
+        h('span', { class: 'scrimmage-team-count plab-team-count' }, `${team.count}명`),
       ),
+      tierMixBar(mix),
+      tierMixLegend(mix),
       positionDistribution(team),
       h(
         'div',
@@ -2669,6 +2846,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
                   class: `scrimmage-player${sameSelection(teamIndex, player) ? ' is-picked' : ''}`,
                   type: 'button',
                   'aria-pressed': sameSelection(teamIndex, player) ? 'true' : 'false',
+                  dataset: { user: player.user_id || '' },
                   onclick: () => pick(teamIndex, player),
                 },
                 player.row
@@ -2678,7 +2856,12 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
                   'span',
                   { class: 'scrimmage-player-main' },
                   h('span', { class: 'scrimmage-player-name' }, player.name, player.guest ? h('span', { class: 'me-badge is-guest' }, '용병') : null),
-                  h('span', { class: 'scrimmage-player-meta' }, `${player.position} · ${player.score}점`),
+                  h(
+                    'span',
+                    { class: 'scrimmage-player-meta' },
+                    positionBadge(player.position),
+                    h('span', { class: 'plab-player-score' }, `${player.score}점`),
+                  ),
                 ),
                 tierBadge(player),
               ),
@@ -2708,6 +2891,9 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
         ? '팀마다 최소 1명이 필요해요. 팀 수를 줄이거나 참석 인원을 더 모아 주세요.'
         : blockReason || '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
     notice.classList.toggle('is-warn', (emptyTeam || Boolean(blockReason)) && !selection);
+    const balanceNode = plabBalanceCard(result.teams);
+    if (balanceNode) balanceHost.replaceChildren(balanceNode);
+    else balanceHost.replaceChildren();
     grid.replaceChildren(...result.teams.map((team, index) => teamCard(team, index)));
     if (animate) {
       grid.classList.remove('is-fresh');
@@ -2802,6 +2988,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
                 ),
           ),
           h('div', { class: 'section-head-row' }, h('h3', { class: 'card-title' }, '편성'), summaryLabel),
+          balanceHost,
           overlapLabel,
           grid,
           notice,

@@ -815,6 +815,18 @@ export const teams = {
     });
   },
 
+  /**
+   * 가입 직후 본인 티어를 한 번만 저장한다(0039 · set_my_initial_tier).
+   * 서버가 이미 정한 티어(tier is not null)는 덮어쓰지 않는다 — 초기 미지정일 때만
+   * 본인 행에 '1'..'6'을 넣는다. 0039 전 서버에서는 PGRST202(함수 없음)로 실패한다.
+   */
+  setMyInitialTier(teamId, tier) {
+    return request('/rpc/set_my_initial_tier', {
+      method: 'POST',
+      body: { p_team: teamId, p_tier: tier },
+    });
+  },
+
   members(teamId) {
     const load = (select) =>
       request(

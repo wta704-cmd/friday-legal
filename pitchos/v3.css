@@ -1868,3 +1868,146 @@ html[data-theme='dark'] .venue-tab.is-active {
 html[data-theme='dark'] .switch:not(.is-on) {
   background: var(--line-strong);
 }
+
+/* ------------------------------------------------------------------
+   플랩식 팀 현황 — 다크 테마 값 (web-0.20.6)
+------------------------------------------------------------------ */
+
+html[data-theme='dark'] .plab-status.is-confirmed {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .plab-status.is-reveal {
+  background: rgba(245, 166, 35, 0.18);
+  color: #fcd34d;
+}
+
+html[data-theme='dark'] .plab-status.is-reveal.is-open {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .plab-balance {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+html[data-theme='dark'] .plab-balance.is-good {
+  background: rgba(34, 197, 94, 0.1);
+  border-color: rgba(34, 197, 94, 0.3);
+}
+
+html[data-theme='dark'] .plab-balance.is-mid {
+  background: rgba(245, 166, 35, 0.1);
+  border-color: rgba(245, 166, 35, 0.3);
+}
+
+html[data-theme='dark'] .plab-balance.is-warn {
+  background: rgba(239, 68, 68, 0.1);
+  border-color: rgba(239, 68, 68, 0.3);
+}
+
+html[data-theme='dark'] .plab-balance-chip.is-good {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .plab-balance-chip.is-mid {
+  background: rgba(245, 166, 35, 0.18);
+  color: #fcd34d;
+}
+
+html[data-theme='dark'] .plab-balance-chip.is-warn {
+  background: rgba(239, 68, 68, 0.18);
+  color: #fca5a5;
+}
+
+html[data-theme='dark'] .plab-team-card {
+  background: var(--surface-2);
+  border-color: var(--line);
+}
+
+html[data-theme='dark'] .plab-team-card.is-mine {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(34, 197, 94, 0.35);
+}
+
+html[data-theme='dark'] .scrimmage-team.plab-team-card.is-sheet {
+  background: var(--surface-2) !important;
+  border: 0;
+}
+
+html[data-theme='dark'] .tier-mix-bar {
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-1,
+html[data-theme='dark'] .tier-mix-dot.t-1 {
+  background: #fbbf24;
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-2,
+html[data-theme='dark'] .tier-mix-dot.t-2 {
+  background: #facc15;
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-3,
+html[data-theme='dark'] .tier-mix-dot.t-3 {
+  background: #22c55e;
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-4,
+html[data-theme='dark'] .tier-mix-dot.t-4 {
+  background: #60a5fa;
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-5,
+html[data-theme='dark'] .tier-mix-dot.t-5 {
+  background: #a78bfa;
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-6,
+html[data-theme='dark'] .tier-mix-dot.t-6 {
+  background: #94a3b8;
+}
+
+html[data-theme='dark'] .tier-mix-seg.t-none,
+html[data-theme='dark'] .tier-mix-dot.t-none {
+  background-color: #475569;
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 2px, transparent 2px 5px);
+}
+
+html[data-theme='dark'] .plab-roster-row {
+  background: transparent;
+}
+
+html[data-theme='dark'] .scrimmage-team.plab-team-card.is-sheet .plab-roster-row {
+  background: var(--surface);
+}
+
+html[data-theme='dark'] .plab-pos.is-gk {
+  background: rgba(246, 196, 83, 0.18);
+  color: #fde68a;
+}
+
+html[data-theme='dark'] .plab-pos.is-df {
+  background: rgba(96, 165, 250, 0.2);
+  color: #93c5fd;
+}
+
+html[data-theme='dark'] .plab-pos.is-mf {
+  background: rgba(34, 197, 94, 0.18);
+  color: #86efac;
+}
+
+html[data-theme='dark'] .plab-pos.is-fw {
+  background: rgba(239, 68, 68, 0.2);
+  color: #fca5a5;
+}
+
+html[data-theme='dark'] .plab-pos.is-none {
+  background: var(--surface-3);
+  color: var(--ink-3);
+}

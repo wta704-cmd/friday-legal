@@ -4,12 +4,14 @@ import './diag.js';
 import { auth, getSession, ops, ApiError, clearSession, ensureFreshSession } from './api.js';
 import { state, reset, loadProfile, loadTeams } from './store.js';
 import { renderAuth } from './views/auth.js';
+import { renderProfileSetup } from './views/onboarding.js';
 import { renderHome, openMatchById } from './views/home.js';
 import { renderTeam } from './views/team.js';
 import { renderRecords } from './views/records.js';
 import { renderBoard } from './views/board.js';
 import { renderMy } from './views/my.js';
-import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh } from './ui.js';
+import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh, replaceRoute } from './ui.js';
+import { needsProfileSetup, markProfileSetupDone } from './lib/onboarding.js';
 import { buildMark } from './lib/mark.js';
 import { createIntro } from './intro.js';
 import { TABS, parseRoute, routeHash } from './lib/tabs.js';
@@ -38,6 +40,8 @@ let booted = false;
 let rendering = false;
 let pendingRender = false;
 let lastTabId = null;
+// 첫 로그인 본인 정보 설정이 화면에 떠 있는 동안 hashchange·가시성 복귀가 입력을 지우지 않게 한다.
+let profileSetupShowing = false;
 
 /** 히스토리를 쌓지 않고 주소만 바꾼다(첫 진입 해시·같은 탭 재탭·로그인 후 첫 해시). */
 function replaceLocationHash(hash) {
@@ -119,6 +123,8 @@ const ctx = {
   theme,
   onSignedOut: () => {
     reset();
+    profileSetupShowing = false;
+    root.classList.remove('setup-screen');
     tabbar.hidden = true;
     window.location.hash = '';
     void boot();
@@ -208,6 +214,29 @@ async function render() {
   }
   rendering = true;
   try {
+    // 첫 로그인·새 계정: 탭 화면 대신 전체 화면 '본인 정보 설정'을 먼저 보여 준다.
+    // 완료하면 이 기기에 표시를 남기고(prefs), 초대 링크(#/join/CODE)가 있으면 그 흐름을 이어 간다.
+    if (needsProfileSetup(state.profile, { teams: state.teams, prefs: readPrefs() })) {
+      if (!profileSetupShowing) {
+        profileSetupShowing = true;
+        tabbar.hidden = true;
+        await renderProfileSetup(root, {
+          profile: state.profile,
+          onDone: () => {
+            profileSetupShowing = false;
+            writePrefs(markProfileSetupDone(state.profile?.id));
+            root.classList.remove('setup-screen');
+            if (!window.location.hash || window.location.hash === '#/auth') replaceRoute('#/home');
+            void render();
+          },
+        });
+      }
+      return;
+    }
+    if (profileSetupShowing) {
+      profileSetupShowing = false;
+      root.classList.remove('setup-screen');
+    }
     const route = currentRoute();
     ctx.route = route;
     const tab = TAB_VIEWS.find((item) => item.id === route.tab) || TAB_VIEWS[0];

@@ -7,10 +7,11 @@
 
 import { teams as teamsApi } from '../api.js';
 import { loadTeams, selectTeam } from '../store.js';
-import { positionsFor, sportOf, normalizeMode } from '../lib/positions.js';
+import { sportOf, normalizeMode } from '../lib/positions.js';
 import { CREST_PALETTE, crestColor } from '../lib/crest.js';
 import { h, input, button, openSheet, toast, icon, crest } from '../ui.js';
-import { uxGroup, uxCap, createPositionControl } from '../lib/ux.js';
+import { uxCap } from '../lib/ux.js';
+import { openJoinWizard } from './joinWizard.js';
 
 const MODES = [
   { value: 'futsal', label: '풋살', format: '5인제', hint: '40×20m · 5:5' },
@@ -317,7 +318,7 @@ export function openJoinTeam({ onDone, initialCode = null } = {}) {
     code.el,
     errorLine,
     lookupButton,
-    uxCap('확인을 누르면 팀 이름과 종목을 먼저 보여 드립니다. 포지션은 그다음에 고를 수 있어요.'),
+    uxCap('확인을 누르면 팀 이름과 종목을 먼저 보여 드립니다. 다음 화면에서 포지션과 티어를 고릅니다.'),
   );
 
   // 1탭 초대 링크(#/join/CODE)로 들어오면 코드를 채우고 바로 팀을 확인한다.
@@ -330,11 +331,8 @@ export function openJoinTeam({ onDone, initialCode = null } = {}) {
     const team = state.team;
     const mode = normalizeMode(team.mode);
     const sport = sportOf(mode);
-    const positions = positionsFor(mode);
 
-    // 복제된 pos-list 대신 팀원 상세와 같은 컴팩트 컨트롤(풋살 4칩 / 축구 10종 피커).
-    const posCtl = createPositionControl({ mode });
-    const joinButton = button(team.already_member ? '팀 열기' : '이 포지션으로 참여하기', {
+    const joinButton = button(team.already_member ? '팀 열기' : '참여하고 내 정보 설정', {
       block: true,
       size: 'lg',
       iconName: team.already_member ? 'arrowRight' : 'check',
@@ -345,26 +343,14 @@ export function openJoinTeam({ onDone, initialCode = null } = {}) {
           onDone?.(team.team_id);
           return;
         }
-        if (state.joining) return;
-        state.joining = true;
-        joinButton.disabled = true;
-        try {
-          await teamsApi.joinWithPosition(code.value.trim().toUpperCase(), {
-            soccer: mode === 'soccer' ? posCtl.soccer : null,
-            futsal: mode === 'futsal' ? posCtl.futsal : null,
-          });
-          await loadTeams();
-          selectTeam(team.team_id);
-          const picked = positions.find((position) => position.code === posCtl.code);
-          toast(picked ? `${picked.name}(으)로 참여했습니다.` : '팀에 참여했습니다.', { kind: 'ok' });
-          sheet?.close();
-          onDone?.(team.team_id);
-        } catch (error) {
-          showError(error.message);
-        } finally {
-          state.joining = false;
-          joinButton.disabled = false;
-        }
+        // 팀 확인 뒤에는 바텀시트가 아니라 전체 화면 2단계 마법사(포지션 → 티어)로 넘어간다.
+        sheet?.close();
+        openJoinWizard({
+          code: code.value.trim().toUpperCase(),
+          team,
+          onDone,
+          onCancel: () => onDone?.(null),
+        });
       },
     });
 
@@ -387,13 +373,7 @@ export function openJoinTeam({ onDone, initialCode = null } = {}) {
       ),
       team.already_member
         ? uxCap('이미 이 팀의 팀원입니다. 팀을 열어 포지션을 바꿀 수 있어요.')
-        : h(
-            'div',
-            { class: 'field', style: { gap: '8px' } },
-            h('span', { class: 'field-label' }, `내 포지션 · ${sport.label}`),
-            uxGroup(posCtl.el),
-            uxCap('선택 사항입니다. 고르면 라인업 자동 배분과 전술판에 바로 쓰이고, 나중에 팀 화면에서 바꿀 수 있어요.'),
-          ),
+        : uxCap('다음 화면에서 내 포지션(1/2)과 티어(2/2)를 고릅니다. 둘 다 건너뛰고 나중에 정해도 돼요.'),
       errorLine,
       joinButton,
       h(
@@ -416,7 +396,7 @@ export function openJoinTeam({ onDone, initialCode = null } = {}) {
 
   sheet = openSheet({
     title: '초대코드로 참여',
-    subtitle: '팀을 확인하고 내 포지션을 골라 합류합니다.',
+    subtitle: '팀을 확인하고 내 포지션·티어를 골라 합류합니다.',
     render: (body) => {
       body.appendChild(h('div', { class: 'stack' }, codeSection, teamSection));
     },

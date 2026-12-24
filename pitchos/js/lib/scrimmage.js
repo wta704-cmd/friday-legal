@@ -13,8 +13,11 @@
 // 티어 점수는 팀 화면의 티어(0036)와 같은 값: 1티어=6, 2티어=5, 3티어=4, 4티어=3, 5티어=2, 6티어=1, 미지정=3.
 // (0036에서 티어 값을 '1'..'6'으로 통일하면서 1티어가 가장 높은 점수가 됐다.)
 
-export const TIER_SCORE = { 1: 6, 2: 5, 3: 4, 4: 3, 5: 2, 6: 1 };
-export const UNKNOWN_TIER_SCORE = 3;
+// 티어 점수표는 tiers.js가 단일 출처다(1티어=6점 … 6티어=1점, 미지정=3점).
+// 기존 import 경로(`scrimmage.js`)를 쓰는 코드·테스트를 위해 그대로 다시 내보낸다.
+import { TIERS, UNKNOWN_TIER, TIER_SCORE, UNKNOWN_TIER_SCORE, tierKeyOf, tierScore } from './tiers.js';
+
+export { TIER_SCORE, UNKNOWN_TIER_SCORE, tierScore };
 
 /** 포지션 표시 순서(골키퍼 → 수비 → 중원 → 공격 → 미지정). */
 export const POSITION_ORDER = ['GK', 'DF', 'MF', 'FW', '—'];
@@ -26,13 +29,6 @@ export const TEAM_PRESETS = [
 ];
 
 export const TEAM_COUNTS = [2, 3];
-
-/** 티어 문자열('1'..'6'/null) → 점수. 모르는 값은 미지정과 같이 3. */
-export function tierScore(value) {
-  if (value == null) return UNKNOWN_TIER_SCORE;
-  const key = String(value).trim();
-  return Object.prototype.hasOwnProperty.call(TIER_SCORE, key) ? TIER_SCORE[key] : UNKNOWN_TIER_SCORE;
-}
 
 /** 넓은 포지션(GK/DF/MF/FW)만 남긴다. 모르는 값은 '—'. */
 export function groupOf(position) {
@@ -696,4 +692,114 @@ export function describeSpread(teams) {
   const totals = teams.map((team) => team.total);
   const gap = Math.max(...totals) - Math.min(...totals);
   return `팀 점수 차이 ${gap}점`;
+}
+
+// ---------------------------------------------------------------------------
+// 플랩식 팀 현황 — 티어 비율 막대 · 팀 평균 · 밸런스 편차
+// ---------------------------------------------------------------------------
+
+const TIER_KEYS = TIERS.map((tier) => tier.value);
+const MIX_BUCKETS = [
+  ...TIERS.map((tier) => ({ value: tier.value, label: tier.label, grade: tier.grade, color: tier.color })),
+  { value: 'none', label: UNKNOWN_TIER.label, grade: UNKNOWN_TIER.grade, color: UNKNOWN_TIER.color },
+];
+
+function round1(value) {
+  return Math.round((Number(value) || 0) * 10) / 10;
+}
+
+/**
+ * 팀원 목록의 티어 비율(1티어~6티어 + 미지정).
+ *   · 막대는 ratio(0~1)를 그대로 flex-grow로 쓰고, 요약 숫자는 pct(합이 100)를 쓴다.
+ *   · 미지정(NULL)은 'none' 버킷으로 함께 센다(점수는 3점).
+ * @returns {{ total:number, known:number, unknown:number, items:Array<{value,label,grade,color,count,ratio,pct}> }}
+ */
+export function tierMix(members) {
+  const list = Array.isArray(members) ? members : [];
+  const counts = { none: 0 };
+  for (const key of TIER_KEYS) counts[key] = 0;
+  for (const member of list) {
+    const key = tierKeyOf(member?.tier);
+    counts[key] = (counts[key] || 0) + 1;
+  }
+  const total = list.length;
+  const items = MIX_BUCKETS.filter((bucket) => counts[bucket.value] > 0).map((bucket) => ({
+    ...bucket,
+    count: counts[bucket.value],
+    ratio: total ? counts[bucket.value] / total : 0,
+  }));
+  // 정수 퍼센트 합을 100으로 맞춘다 — 큰 나머지부터 1씩 채운다.
+  const raw = items.map((item) => item.ratio * 100);
+  const pct = raw.map((value) => Math.floor(value));
+  let remainder = total ? 100 - pct.reduce((sum, value) => sum + value, 0) : 0;
+  const order = raw
+    .map((value, index) => ({ index, frac: value - Math.floor(value) }))
+    .sort((a, b) => b.frac - a.frac || a.index - b.index);
+  for (let i = 0; i < order.length && remainder > 0; i += 1, remainder -= 1) pct[order[i].index] += 1;
+  items.forEach((item, index) => {
+    item.pct = pct[index];
+  });
+  return { total, known: total - counts.none, unknown: counts.none, items, counts };
+}
+
+/** 팀 평균 티어 점수 편차(평균 차이)에 따른 밸런스 등급. */
+export const BALANCE_LEVELS = [
+  { maxAvgGap: 0.3, label: '아주 좋음', tone: 'good' },
+  { maxAvgGap: 0.6, label: '좋음', tone: 'good' },
+  { maxAvgGap: 1.0, label: '보통', tone: 'mid' },
+];
+
+export function balanceLevel(avgGap) {
+  const gap = Math.max(0, Number(avgGap) || 0);
+  const found = BALANCE_LEVELS.find((level) => gap <= level.maxAvgGap);
+  return found ? { ...found } : { maxAvgGap: Infinity, label: '조정 필요', tone: 'warn' };
+}
+
+/**
+ * 팀별 평균 티어 점수와 밸런스 편차.
+ *   · avg: 팀원 티어 점수(1티어=6 … 6티어=1, 미지정=3)의 평균(소수 1자리)
+ *   · avgGap: 가장 높은 팀 평균 - 가장 낮은 팀 평균(소수 1자리)
+ *   · totalGap: 팀 점수 합의 최대-최소 차이
+ * @returns {{teams:Array, avgGap:number, totalGap:number, label:string, tone:string}}
+ */
+export function teamBalance(teams) {
+  const list = (teams || []).map((team) => {
+    const members = Array.isArray(team?.members) ? team.members : [];
+    const count = Number.isFinite(team?.count) ? team.count : members.length;
+    const total = Number.isFinite(team?.total)
+      ? team.total
+      : members.reduce((sum, member) => sum + (Number.isFinite(member?.score) ? member.score : tierScore(member?.tier)), 0);
+    const avg = Number.isFinite(team?.avg) ? round1(team.avg) : count ? round1(total / count) : 0;
+    return {
+      key: team?.key || null,
+      name: team?.name || '팀',
+      color: team?.color || null,
+      count,
+      total,
+      avg,
+    };
+  });
+  const filled = list.filter((team) => team.count > 0);
+  const avgs = filled.map((team) => team.avg);
+  const totals = filled.map((team) => team.total);
+  const avgGap = avgs.length ? round1(Math.max(...avgs) - Math.min(...avgs)) : 0;
+  const totalGap = totals.length ? Math.max(...totals) - Math.min(...totals) : 0;
+  const level = balanceLevel(avgGap);
+  return { teams: list, avgGap, totalGap, label: level.label, tone: level.tone };
+}
+
+/** 한 줄 밸런스 요약: "평균 차이 0.2점 · 균형 아주 좋음". 팀이 없으면 빈 문자열. */
+export function describeBalance(teams) {
+  const balance = teamBalance(teams);
+  if (!balance.teams.some((team) => team.count > 0)) return '';
+  return `평균 차이 ${balance.avgGap.toFixed(1)}점 · 균형 ${balance.label}`;
+}
+
+/** 팀별 평균 비교 문구: "청팀 4.2 · 백팀 4.0". */
+export function describeTeamAverages(teams) {
+  const balance = teamBalance(teams);
+  return balance.teams
+    .filter((team) => team.count > 0)
+    .map((team) => `${team.name} ${team.avg.toFixed(1)}`)
+    .join(' · ');
 }

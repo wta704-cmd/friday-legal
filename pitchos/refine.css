@@ -5014,3 +5014,436 @@ summary,
 .venue-browse-card {
   display: block;
 }
+
+/* ------------------------------------------------------------------
+   플랩식 팀 현황 — 자체전 팀 배정 (web-0.20.6)
+   팀별 명단(포지션+티어 배지) · 티어 비율 막대 · 평균/밸런스 비교.
+   다크 값은 v3.css에서 덮어쓴다.
+------------------------------------------------------------------ */
+
+.plab-card-title {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.plab-status-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.plab-status {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.plab-status.is-confirmed {
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.plab-status.is-reveal {
+  background: #fff4e0;
+  color: #9a5b00;
+}
+
+.plab-status.is-reveal.is-open {
+  background: var(--brand-soft);
+  color: var(--brand-deep);
+}
+
+.plab-balance {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+}
+
+.plab-balance.is-good {
+  border-color: #cdefd9;
+  background: #f3fbf6;
+}
+
+.plab-balance.is-mid {
+  border-color: #fde7b8;
+  background: #fffaf0;
+}
+
+.plab-balance.is-warn {
+  border-color: #fecaca;
+  background: #fff5f5;
+}
+
+.plab-balance-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.plab-balance-head b {
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.plab-balance-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 10.5px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.plab-balance-chip.is-good {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.plab-balance-chip.is-mid {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.plab-balance-chip.is-warn {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.plab-balance-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plab-balance-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.plab-balance-name {
+  flex: none;
+  width: 38px;
+  overflow: hidden;
+  color: var(--ink);
+  font-weight: 800;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plab-balance-avg {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.plab-balance-bar {
+  flex: 1;
+  min-width: 32px;
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+
+.plab-balance-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--brand-data, #22c55e);
+  opacity: 0.8;
+}
+
+.plab-balance-total {
+  flex: none;
+  min-width: 30px;
+  color: var(--ink-4);
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.plab-balance-note {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.plab-board {
+  gap: 10px;
+}
+
+.plab-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.plab-team-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 10px 8px;
+  border: 1px solid var(--line);
+  border-radius: 15px;
+  background: var(--surface-2);
+}
+
+.plab-team-card.is-mine {
+  border-color: var(--brand-line);
+  background: #f3fbf6;
+}
+
+.plab-team-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.plab-team-name {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.plab-team-avg {
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 750;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.plab-team-count {
+  color: var(--ink-4);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.tier-mix-bar {
+  display: flex;
+  width: 100%;
+  height: 10px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-3);
+  box-shadow: inset 0 0 0 1px var(--line);
+}
+
+.tier-mix-bar.is-compact {
+  height: 8px;
+}
+
+.tier-mix-bar.is-empty {
+  align-items: center;
+  justify-content: center;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 600;
+}
+
+.tier-mix-seg {
+  display: block;
+  flex: 1 1 0;
+  min-width: 3px;
+  height: 100%;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.35);
+}
+
+.tier-mix-seg.t-1,
+.tier-mix-dot.t-1 {
+  background: #f5a623;
+}
+
+.tier-mix-seg.t-2,
+.tier-mix-dot.t-2 {
+  background: #f6c343;
+}
+
+.tier-mix-seg.t-3,
+.tier-mix-dot.t-3 {
+  background: #15a34a;
+}
+
+.tier-mix-seg.t-4,
+.tier-mix-dot.t-4 {
+  background: #3b82f6;
+}
+
+.tier-mix-seg.t-5,
+.tier-mix-dot.t-5 {
+  background: #8b5cf6;
+}
+
+.tier-mix-seg.t-6,
+.tier-mix-dot.t-6 {
+  background: #94a3b8;
+}
+
+.tier-mix-seg.t-none,
+.tier-mix-dot.t-none {
+  background-color: #cbd5e1;
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.55) 0 2px, transparent 2px 5px);
+}
+
+.tier-mix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+}
+
+.tier-mix-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.tier-mix-legend-item b {
+  color: var(--ink-2);
+  font-weight: 800;
+}
+
+.tier-mix-legend-item em {
+  color: var(--ink-4);
+  font-style: normal;
+  font-weight: 650;
+}
+
+.tier-mix-dot {
+  display: inline-block;
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+}
+
+.plab-roster {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.plab-roster-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 2px 2px;
+}
+
+.plab-roster-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plab-pos {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: 30px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 6px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  font-size: 10px;
+  font-weight: 850;
+  letter-spacing: 0.01em;
+}
+
+.plab-pos.is-gk {
+  background: var(--pos-gk-soft);
+  color: var(--pos-gk-ink);
+}
+
+.plab-pos.is-df {
+  background: var(--pos-df-soft);
+  color: var(--pos-df-ink);
+}
+
+.plab-pos.is-mf {
+  background: var(--pos-mf-soft);
+  color: var(--pos-mf-ink);
+}
+
+.plab-pos.is-fw {
+  background: var(--pos-fw-soft);
+  color: var(--pos-fw-ink);
+}
+
+.plab-pos.is-none {
+  background: var(--surface-3);
+  color: var(--ink-4);
+}
+
+.plab-player-score {
+  margin-left: 5px;
+  color: var(--ink-4);
+  font-size: 10.5px;
+  font-weight: 650;
+}
+
+/* 자체전 편성 시트 안 팀 카드 — 기존 .scrimmage-team 위에 플랩식 배치를 얹는다 */
+.scrimmage-team.plab-team-card.is-sheet {
+  gap: 8px;
+}
+
+.scrimmage-team.plab-team-card.is-sheet .plab-team-head {
+  padding: 2px 6px 0;
+}
+
+.scrimmage-team.plab-team-card.is-sheet .plab-roster-row {
+  padding: 6px 9px;
+  border-radius: 13px;
+  background: #fff;
+}
+
+.plab-balance-host:empty {
+  display: none;
+}

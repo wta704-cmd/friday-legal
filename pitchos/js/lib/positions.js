@@ -7,14 +7,10 @@
 
 // 0036 — 1티어(최상위) ~ 6티어(루키). 값은 숫자 문자열 '1'..'6'이고 높은 티어부터다.
 // (예전 'SS'·'S'·'A'·'B'·'C'·'rookie'는 0036 마이그레이션이 '1'..'6'으로 옮긴다.)
-export const TIERS = [
-  { value: '1', label: '1티어', name: '최상위', desc: '경기 결과를 직접 지배하는 최상위 기량이에요.' },
-  { value: '2', label: '2티어', name: '에이스', desc: '경기 흐름을 바꾸는 팀의 에이스 기량이에요.' },
-  { value: '3', label: '3티어', name: '주전', desc: '안정적인 기량과 판단으로 팀을 이끌어요.' },
-  { value: '4', label: '4티어', name: '평균', desc: '기본기가 탄탄하고 경기 운영이 됩니다.' },
-  { value: '5', label: '5티어', name: '성장 중', desc: '기본기는 갖췄고 실전 경험을 쌓는 단계예요.' },
-  { value: '6', label: '6티어', name: '루키', desc: '규칙과 기본 동작부터 익히는 단계예요.' },
-];
+// 플랩식 등급명·실력 기준·색까지 tiers.js가 단일 출처다 — 여기서는 그대로 다시 내보낸다.
+import { TIERS, tierOf, tierLabel, tierScore, tierMeta, UNKNOWN_TIER } from './tiers.js';
+
+export { TIERS, tierOf, tierLabel, tierScore, tierMeta, UNKNOWN_TIER };
 
 export const SOCCER_POSITIONS = [
   {
@@ -118,17 +114,6 @@ const GROUP = {
 
 export function normalizeMode(mode) {
   return mode === 'soccer' ? 'soccer' : 'futsal';
-}
-
-export function tierOf(value) {
-  if (value == null) return null;
-  const key = String(value).trim();
-  if (!key) return null;
-  return TIERS.find((tier) => tier.value === key) || null;
-}
-
-export function tierLabel(value) {
-  return tierOf(value)?.label || null;
 }
 
 export function sportOf(mode) {
