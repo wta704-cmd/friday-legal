@@ -1,6 +1,6 @@
 // 로그인 / 회원가입. 한 칸에 아이디 또는 이메일을 넣는다 — 이메일(@ 포함)이면 기존
 // 이메일 로그인·가입 그대로, 아니면 아이디를 결정론적 가상 이메일
-// `<아이디>@id.jokbal.local`로 바꿔 Supabase Auth에 넘긴다(web-0.23.0).
+// `<아이디>@id.jokbal.local`로 바꿔 Supabase Auth에 넘긴다(web-0.23.0, 자동 확인 0045 / web-0.23.1).
 // 회원가입 시트는 이름·아이디·비밀번호 세 칸만 묻고, 소셜 4종 중 준비된 3종을 둔다.
 
 import { auth } from '../api.js';
@@ -507,36 +507,17 @@ function openSignUp({ onSignedIn, onNeedConfirm, inviteCode = null }) {
     submit.disabled = true;
     submit.textContent = '가입 중…';
     try {
-      // 운영 Supabase가 이메일 확인(Confirm email)을 요구하면 가상 이메일로는 확인 메일을 받을 수 없다.
-      // 확인 메일이 필요한 계정이 남지 않도록, 아이디 가입은 signUp 전에 설정을 먼저 본다.
-      if (identity.kind === 'username') {
-        let autoConfirm = true;
-        try {
-          const settings = await auth.settings();
-          autoConfirm = settings?.mailer_autoconfirm !== false;
-        } catch {
-          autoConfirm = true; // 설정을 못 읽으면 signUp 응답(needsConfirm)으로 판단한다
-        }
-        if (!autoConfirm) {
-          try {
-            console.warn(
-              '[jokbal] 아이디 가입 보류: Supabase Auth의 Confirm email이 켜져 있어 가상 이메일로는 로그인할 수 없습니다.',
-            );
-          } catch {
-            /* 콘솔이 없는 환경은 무시 */
-          }
-          errorSlot.textContent = idConfirmBlockedMessage();
-          errorSlot.hidden = false;
-          idField.input.focus();
-          return;
-        }
-      }
+      // 운영 Supabase는 Confirm email(이메일 확인)을 켜 둔 채로,
+      // 아이디 가입의 가상 이메일(@id.jokbal.local)만 DB 트리거(0045 auto_confirm_id_signup)가
+      // email_confirmed_at을 채워 즉시 확인 상태로 만든다. 그래서 웹은 설정을 미리 보며 막지 않고
+      // 그대로 signUp을 부른다 — 아이디 가입은 세션을 받아 바로 로그인, 일반 이메일 가입은
+      // 예전처럼 needsConfirm=true로 확인 메일 화면으로 이어진다.
       const result = await auth.signUp(identity.email, passwordField.value, name, {
         persist: remembered.keep,
       });
       if (result.needsConfirm && identity.kind === 'username') {
-        // 가상 이메일은 확인 메일을 받을 수 없다 — 운영 Supabase의 Confirm email 설정을 끄기 전에는
-        // 가입 확인 대기 상태로 남아 로그인이 막힌다. 시트를 열어 둔 채 이메일 가입으로 돌린다.
+        // 서버가 세션을 주지 않은 경우(0045 트리거가 없는 환경 등)의 안전장치 — 가상 이메일은
+        // 확인 메일을 받을 수 없으므로 확인 대기 계정을 남기지 않고 이메일 가입으로 돌린다.
         try {
           console.warn(
             '[jokbal] 아이디 가입이 확인 대기 상태로 남았습니다. Supabase Auth의 Confirm email 설정을 확인해 주세요.',

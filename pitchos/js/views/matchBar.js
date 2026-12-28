@@ -125,6 +125,8 @@ export async function refreshMatchBar({ autoOpen = true, reload = false } = {}) 
         mount(
           host,
           barNode(model, () => {
+            // '오늘의 팀' 팝업이 이미 열려 있으면(팝업 위로 띄워 둔 바) 같은 팝업을 또 열지 않는다.
+            if (typeof document !== 'undefined' && document.body?.classList.contains('today-teams-open')) return;
             const fresh = currentMatch(model.matchId) || match;
             void openTodayTeamsSheet(fresh, ctxRef, {
               onChanged: () => {

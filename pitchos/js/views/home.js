@@ -47,6 +47,7 @@ import {
   teamColorsFor,
   tierMix,
 } from '../lib/scrimmage.js';
+import { kitForTeam, kitGridColumns, kitPosition, kitTabLabel, renderKits } from '../lib/kit.js';
 import {
   buildScrimmageRoster,
   checkRosterFile,
@@ -68,6 +69,7 @@ import {
   HOME_SECTIONS,
   boardSummaryRows,
   isScrimmageMatch,
+  matchKindLabel,
   myMatchBadge,
   otherResultsMode,
   otherTeamResults,
@@ -2912,24 +2914,135 @@ function openRosterImportSheet(match, rows, { onSaved, preRows = [] } = {}) {
   });
 }
 
+// ---------------------------------------------------------------------------
+// v4 뉴모피즘 유니폼 보드 부품 (web-0.24.0) — lib/kit.js 의 SVG 위에 화면을 조립한다.
+// ---------------------------------------------------------------------------
+
+function isMyPlayer(player, myId) {
+  if (!myId) return false;
+  return Boolean(player) && (player.user_id === myId || player.linked_user_id === myId);
+}
+
+/** 유니폼 한 벌을 담는 [data-kit] 노드 — renderKits 가 그 안에 SVG 를 끼운다. */
+function kitNode(kitKey, spec, player, { size = 134, withPosition = true, label = '' } = {}) {
+  const dataset = {
+    kit: kitKey,
+    name: player.name || '',
+    size: String(size),
+    label: label || `${player.name} ${spec.name} 유니폼`,
+  };
+  if (withPosition) dataset.pos = kitPosition(player.position) || '';
+  return h('span', { class: 'nm-kit-wrap', dataset });
+}
+
+/** 안쪽 팀 탭 — 뉴모피즘 세그먼트(오목 트랙 + 고른 팀 컬러 돌출 필). 예: 옐로우 6 | 주황 6 | 검정 5 */
+function neumorphTeamTabs(teams, { activeIndex = 0, withCounts = true, hasPick = () => false, onSelect = null } = {}) {
+  return h(
+    'div',
+    { class: 'nm-segment', role: 'tablist', 'aria-label': '팀별 라인업 보기' },
+    ...(teams || []).map((team, index) => {
+      const spec = kitForTeam(team);
+      const on = index === activeIndex;
+      const count = team.members?.length ?? team.count ?? 0;
+      return h(
+        'button',
+        {
+          class: `nm-tab${on ? ' is-active' : ''}${hasPick(index) ? ' has-pick' : ''}`,
+          type: 'button',
+          role: 'tab',
+          'aria-selected': on ? 'true' : 'false',
+          dataset: { team: String(index), kit: spec.key },
+          style: {
+            '--nm-pill-light': spec.pillLight,
+            '--nm-pill-body': spec.pillBody || spec.body,
+            '--nm-pill-deep': spec.pillDeep,
+            '--nm-pill-ink': spec.pillText,
+          },
+          onclick: () => onSelect?.(index),
+        },
+        h('span', { class: 'nm-tab-label' }, kitTabLabel(team)),
+        withCounts ? h('span', { class: 'nm-tab-count' }, String(count)) : null,
+      );
+    }),
+  );
+}
+
 /**
- * 자체전 팀 편집 보드 본체 (web-0.22.1) — 자동 팀 짜기 시트(openScrimmageSheet)와
- * 팀 → 라인업 탭의 인라인 배분 보드(scrimmageLineupBoard)가 함께 쓴다.
- * 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 → 이대로 저장.
- * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증). 최근 자체전 편성이 있으면
- * 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
+ * 3열 유니폼 그리드 — 6칸 트랙에 칸마다 2칸씩(grid-column start/span 2).
+ * 마지막 줄이 2명이면 두 칸을 2·4열에 놓아 정확히 가운데 정렬한다(시안 보정 ①: 5명 3+2).
+ * 배경 카드 박스 없음 — 유니폼만 무대 위에 직접 뜬다. 등번호·티어·점수는 그리지 않는다.
+ */
+function neumorphKitGrid(team, { kitKey = null, myId = null, interactive = false, picked = () => false, onPick = null } = {}) {
+  const spec = kitForTeam(team);
+  const key = kitKey || spec.key;
+  const members = team.members || [];
+  const cols = kitGridColumns(members.length);
+  const grid = h('div', {
+    class: 'nm-kit-grid',
+    role: interactive ? 'group' : 'list',
+    'aria-label': `${team.name} 유니폼 ${members.length}벌`,
+  });
+  if (!members.length) {
+    grid.appendChild(h('p', { class: 'nm-empty' }, '이 팀에 선수가 없습니다.'));
+    return grid;
+  }
+  grid.append(
+    ...members.map((player, index) => {
+      const pos = kitPosition(player.position);
+      const me = isMyPlayer(player, myId);
+      const isPicked = picked(player);
+      const label = `${player.name}${pos ? `, ${pos}` : ''}${me ? ', 나' : ''}`;
+      const wrap = kitNode(key, spec, player, { withPosition: true, label: `${player.name} ${spec.name} 유니폼` });
+      const style = { gridColumn: `${cols[index] || 1} / span 2` };
+      if (!interactive) {
+        return h(
+          'div',
+          { class: `nm-kit-cell${me ? ' is-me' : ''}`, style, role: 'listitem', 'aria-label': label },
+          wrap,
+          me ? h('span', { class: 'nm-me-pill', 'aria-hidden': 'true' }, '나') : null,
+        );
+      }
+      return h(
+        'button',
+        {
+          class: `nm-kit-cell${isPicked ? ' is-picked' : ''}${me ? ' is-me' : ''}`,
+          type: 'button',
+          'aria-pressed': isPicked ? 'true' : 'false',
+          'aria-label': label,
+          dataset: { user: player.user_id || '' },
+          style,
+          onclick: () => onPick?.(player),
+        },
+        wrap,
+        me ? h('span', { class: 'nm-me-pill', 'aria-hidden': 'true' }, '나') : null,
+      );
+    }),
+  );
+  return grid;
+}
+
+/**
+ * 자체전 팀 편집 보드 본체 (web-0.24.0 · v4 뉴모피즘 유니폼)
+ * — 자동 팀 짜기 시트(openScrimmageSheet)와 팀 → 라인업 탭의 인라인 배분 보드(scrimmageLineupBoard)가 함께 쓴다.
+ *
+ * 팀 수(2/3팀) · 지각 포함 → 안쪽 팀 탭(옐로우 6 | 주황 6 | 검정 5 뉴모피즘 세그먼트)
+ * → 지금 팀의 8색 조끼 색 → 3열 둥근 유니폼 그리드(6명 3×2 · 5명 3+2 가운데 정렬)
+ * → 선수 탭 → 다른 팀 탭 → 선수 탭 스왑 → 이대로 저장.
+ * 배경 카드 박스·등번호·티어 배지·점수는 그리지 않는다(0040 타인 티어 비공개).
+ * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증) — payload는 종전과 같다.
  */
 function createScrimmageBoard(match, rows, { onSaved = null, imported = null, preRows = [], onRequestClose = null, againLabel = '다시 짜기' } = {}) {
   const all = scrimmagePlayers(match, rows, preRows);
   const recent = recentScrimmagesFor(match);
   const savedPayload = match.scrimmage_teams || null;
+  const myId = state.profile?.id || null;
   let includeLate = savedPayload?.includeLate !== false;
   let teamCount = Number(savedPayload?.teamCount) === 3 ? 3 : 2;
   let variant = 0;
   let selection = null;
   let saving = false;
-  let colorPicker = null; // 조끼 색 고르기를 펼친 팀 자리(index)
   let teamKeys = null; // 팀 자리별로 고른 조끼 색 key — 다시 짜기·팀 수 변경에도 유지한다
+  let activeTeam = 0; // 안쪽 팀 탭(지금 보고 있는 팀 index)
 
   function roster() {
     if (imported) return imported;
@@ -2945,7 +3058,12 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
     return buildTeams(roster(), { teamCount, variant, recentTeams: recent, teamKeys });
   }
 
-  /** 팀 하나의 조끼 색을 바꾼다 — 기본 이름·카드 배경·조끼 점·팔레트 표시가 바로 바뀌고, 저장할 때 새 색이 실린다. */
+  function myIndexOf(teams) {
+    if (!myId) return -1;
+    return (teams || []).findIndex((team) => (team.members || []).some((member) => isMyPlayer(member, myId)));
+  }
+
+  /** 팀 하나의 조끼 색을 바꾼다 — 8색 팔레트, 고르는 즉시 그 팀의 유니폼·탭 색이 바뀌고 저장할 때 새 색이 실린다. */
   function changeTeamColor(teamIndex, key) {
     const preset = paletteFor(key);
     if (!preset || !result.teams[teamIndex]) return;
@@ -2955,7 +3073,6 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
     nextKeys[teamIndex] = preset.key;
     teamKeys = nextKeys;
     result = { ...result, teams: recolorTeam(result.teams, teamIndex, preset.key) };
-    colorPicker = null;
     draw();
   }
 
@@ -2994,11 +3111,15 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
   let result = restored || split();
   teamCount = result.teams.length;
   if (!teamKeys) teamKeys = teamColorsFor(teamCount).map((item) => item.key);
-  const grid = h('div', { class: 'scrimmage-grid' });
-  const balanceHost = h('div', { class: 'plab-balance-host' });
-  const summaryLabel = h('span', { class: 'section-note' });
-  const overlapLabel = h('div', { class: 'scrimmage-overlap-row' });
-  const notice = h('p', { class: 'scrimmage-notice' });
+  const initialMine = myIndexOf(result.teams);
+  activeTeam = initialMine >= 0 ? initialMine : 0;
+
+  const tabsHost = h('div', { class: 'nm-tabs-host' });
+  const swatchRow = h('div', { class: 'team-color-picker nm-swatches', role: 'group', 'aria-label': '조끼 색 고르기' });
+  const gridHost = h('div', { class: 'nm-grid-host', role: 'tabpanel' });
+  const summaryLabel = h('span', { class: 'section-note nm-summary' });
+  const overlapLabel = h('div', { class: 'scrimmage-overlap-row nm-overlap' });
+  const notice = h('p', { class: 'scrimmage-notice nm-notice' });
   const saveButton = button('이대로 저장', { block: true, size: 'lg', iconName: 'check' });
   const copyButton = button('편성 복사', { kind: 'ghost', iconName: 'copy' });
   const againButton = button(againLabel, {
@@ -3007,8 +3128,8 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
     onClick: () => {
       variant += 1;
       selection = null;
-      colorPicker = null;
       result = split();
+      activeTeam = 0;
       draw(true);
     },
   });
@@ -3016,9 +3137,7 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
   copyButton.addEventListener('click', async () => {
     const text = [
       `[자체전 팀] ${match.title}`,
-      ...result.teams.map(
-        (team) => `${team.name}: ${team.members.map((member) => `${member.name}(${member.position !== '—' ? member.position + ' ' : ''}${member.score})`).join(', ')}`,
-      ),
+      ...result.teams.map((team) => `${team.name}: ${team.members.map((member) => member.name).join(', ')}`),
       describeOverlap(result.overlap) || null,
     ]
       .filter(Boolean)
@@ -3058,113 +3177,71 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
     };
     selection = null;
     draw();
-    const swapped = grid.querySelector(`.scrimmage-team[data-team="${teamIndex}"]`);
+    const swapped = gridHost.querySelector('.nm-kit-grid');
     swapped?.classList.add('is-swapped');
     window.setTimeout(() => swapped?.classList.remove('is-swapped'), 420);
   }
 
-  function teamCard(team, teamIndex) {
-    const mix = tierMix(team.members);
-    // 0040: 개인 티어 배지는 운영진·본인 줄에만(이 시트는 운영진이 열지만 화면 규칙을 한 번 더 지킨다).
-    const viewer = { canManage: canManage(), myUserId: state.profile?.id };
-    // 팀 헤더의 색 칩을 누르면 8색 조끼 팔레트가 펼쳐지고, 고르는 즉시 팀에 반영된다.
-    const preset = paletteFor(team);
-    const pickerOpen = colorPicker === teamIndex;
-    return h(
-      'div',
-      {
-        class: `scrimmage-team plab-team-card is-sheet`,
-        dataset: { team: String(teamIndex), color: preset?.key || team.key || '' },
-        style: { background: `color-mix(in srgb, ${team.color} 8%, #fff)`, '--team-color': team.color },
-      },
-      h(
-        'div',
-        { class: 'scrimmage-team-head plab-team-head' },
-        jerseyDot(team.color),
-        h('span', { class: 'scrimmage-team-name plab-team-name' }, team.name),
-        h(
-          'button',
-          {
-            class: `team-color-chip${pickerOpen ? ' is-open' : ''}`,
-            type: 'button',
-            'aria-expanded': pickerOpen ? 'true' : 'false',
-            'aria-label': `${team.name} 조끼 색 바꾸기`,
-            onclick: () => {
-              colorPicker = pickerOpen ? null : teamIndex;
-              draw();
-            },
-          },
-          h('span', null, preset ? preset.label : '팀 색'),
-          icon('chevronDown', { size: 14 }),
-        ),
-        h('span', { class: 'scrimmage-team-stat plab-team-avg' }, `평균 ${avgText(team.avg)}`),
-        h('span', { class: 'scrimmage-team-count plab-team-count' }, `${team.count}명`),
-      ),
-      pickerOpen
-        ? h(
-            'div',
-            { class: 'team-color-picker', role: 'group', 'aria-label': `${team.name} 조끼 색 고르기` },
-            ...TEAM_PALETTE.map((item) => {
-              const active = preset?.key === item.key;
-              return h(
-                'button',
-                {
-                  class: `team-swatch${active ? ' is-active' : ''}`,
-                  type: 'button',
-                  'aria-pressed': active ? 'true' : 'false',
-                  'aria-label': `${item.label} 조끼 (${item.name})`,
-                  style: { '--swatch': item.color },
-                  onclick: () => changeTeamColor(teamIndex, item.key),
-                },
-                h('span', { class: 'team-swatch-dot', 'aria-hidden': 'true' }),
-                h('span', { class: 'team-swatch-label' }, item.label),
-              );
-            }),
-          )
-        : null,
-      tierMixBar(mix),
-      tierMixLegend(mix),
-      positionDistribution(team),
-      h(
-        'div',
-        { class: 'scrimmage-members' },
-        ...(team.members.length
-          ? team.members.map((player) =>
-              h(
-                'button',
-                {
-                  class: `scrimmage-player${sameSelection(teamIndex, player) ? ' is-picked' : ''}`,
-                  type: 'button',
-                  'aria-pressed': sameSelection(teamIndex, player) ? 'true' : 'false',
-                  dataset: { user: player.user_id || '' },
-                  onclick: () => pick(teamIndex, player),
-                },
-                player.row
-                  ? personAvatar(player.row, { size: 32 })
-                  : h('span', { class: 'scrimmage-guest-dot', 'aria-hidden': 'true' }, icon('user', { size: 16 })),
-                h(
-                  'span',
-                  { class: 'scrimmage-player-main' },
-                  h('span', { class: 'scrimmage-player-name' }, player.name, playerKindBadge(player)),
-                  h(
-                    'span',
-                    { class: 'scrimmage-player-meta' },
-                    positionBadge(player.position),
-                    h('span', { class: 'plab-player-score' }, `${player.score}점`),
-                  ),
-                ),
-                canSeeTier(player, viewer) ? tierBadge(player) : null,
-              ),
-            )
-          : [h('p', { class: 'muted small pad' }, '이 팀에 선수가 없습니다.')]),
-      ),
-    );
-  }
-
   function draw(animate = false) {
-    summaryLabel.textContent = `${result.playerCount}명 · ${result.teams.length}팀 · ${describeSpread(result.teams)}`;
+    if (!result.teams[activeTeam]) activeTeam = 0;
+    const current = result.teams[activeTeam] || result.teams[0];
+    const kitSpec = kitForTeam(current);
     const emptyTeam = result.teams.some((team) => team.count === 0);
     const blockReason = saveBlockReason();
+
+    summaryLabel.textContent = `${result.playerCount}명 · ${result.teams.length}팀`;
+
+    // 안쪽 팀 탭 — 옐로우 6 | 주황 6 | 검정 5
+    mount(
+      tabsHost,
+      neumorphTeamTabs(result.teams, {
+        activeIndex: activeTeam,
+        withCounts: true,
+        hasPick: (index) => Boolean(selection && selection.teamIndex === index),
+        onSelect: (index) => {
+          if (index === activeTeam) return;
+          activeTeam = index;
+          draw();
+        },
+      }),
+    );
+
+    // 조끼 색 8색 — 지금 보고 있는 팀(activeTeam)의 색을 바꾼다.
+    mount(
+      swatchRow,
+      ...TEAM_PALETTE.map((item) => {
+        const preset = kitForTeam(item);
+        const active = preset.key === kitSpec.key;
+        return h(
+          'button',
+          {
+            class: `team-swatch nm-swatch${active ? ' is-active' : ''}`,
+            type: 'button',
+            'aria-pressed': active ? 'true' : 'false',
+            'aria-label': `${item.label} 조끼 (${item.name})`,
+            style: { '--swatch': preset.body },
+            dataset: { swatch: preset.key },
+            onclick: () => changeTeamColor(activeTeam, item.key),
+          },
+          h('span', { class: 'team-swatch-dot nm-swatch-dot', 'aria-hidden': 'true' }),
+          h('span', { class: 'team-swatch-label' }, item.label),
+        );
+      }),
+    );
+
+    // 3열 그리드 — 지금 탭의 팀 유니폼만. 유니폼을 탭하면 선택, 다른 팀 탭의 선수를 탭하면 스왑.
+    mount(
+      gridHost,
+      neumorphKitGrid(current, {
+        kitKey: kitSpec.key,
+        myId,
+        interactive: true,
+        picked: (player) => sameSelection(activeTeam, player),
+        onPick: (player) => pick(activeTeam, player),
+      }),
+    );
+    renderKits(gridHost);
+
     overlapLabel.replaceChildren(
       ...(result.overlap?.items?.length
         ? [
@@ -3176,19 +3253,16 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
         : []),
     );
     notice.textContent = selection
-      ? '바꿀 상대 선수를 다른 팀에서 탭하세요.'
+      ? '바꿀 상대 선수를 다른 팀 탭에서 고른 뒤 탭하세요.'
       : emptyTeam
         ? '팀마다 최소 1명이 필요해요. 팀 수를 줄이거나 참석 인원을 더 모아 주세요.'
-        : blockReason || '선수를 탭한 뒤 다른 팀 선수를 탭하면 서로 바뀝니다.';
+        : blockReason || '유니폼을 탭한 뒤 다른 팀 탭에서 선수를 탭하면 서로 바뀝니다.';
     notice.classList.toggle('is-warn', (emptyTeam || Boolean(blockReason)) && !selection);
-    const balanceNode = plabBalanceCard(result.teams);
-    if (balanceNode) balanceHost.replaceChildren(balanceNode);
-    else balanceHost.replaceChildren();
-    grid.replaceChildren(...result.teams.map((team, index) => teamCard(team, index)));
     if (animate) {
-      grid.classList.remove('is-fresh');
-      void grid.offsetWidth;
-      grid.classList.add('is-fresh');
+      const grid = gridHost.querySelector('.nm-kit-grid');
+      grid?.classList.remove('is-fresh');
+      void grid?.offsetWidth;
+      grid?.classList.add('is-fresh');
     }
     saveButton.disabled = saving || result.playerCount < 2 || emptyTeam || Boolean(blockReason);
     copyButton.hidden = !blockReason;
@@ -3241,53 +3315,47 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
       teamCount = nextCount;
       variant = 0;
       selection = null;
-      colorPicker = null;
       result = split();
+      activeTeam = 0;
       draw(true);
     },
   );
 
+  const lateToggle = h(
+    'div',
+    { class: 'nm-late' },
+    h('span', { class: 'nm-late-label' }, '지각 포함'),
+    switchToggle({
+      checked: includeLate,
+      label: '지각 포함',
+      onChange: (next) => {
+        includeLate = next;
+        variant = 0;
+        selection = null;
+        result = split();
+        activeTeam = 0;
+        draw(true);
+      },
+    }),
+  );
+
   const view = {
-    footer: h('div', { class: 'scrimmage-footer' }, copyButton, againButton, saveButton),
+    footer: h('div', { class: 'scrimmage-footer nm-footer' }, copyButton, againButton, saveButton),
     render(body) {
       body.appendChild(
         h(
           'div',
-          { class: 'stack scrimmage-sheet' },
-          h(
-            'div',
-            { class: 'scrimmage-controls' },
-            teamSegment.el,
-            h('p', { class: 'field-hint' }, '팀 이름 옆 색 칩을 누르면 옐로우·주황·검정·청·백·홍·초록·보라 중에서 조끼 색을 고를 수 있어요.'),
-            imported
-              ? h('p', { class: 'field-hint' }, `올린 명단 ${imported.length}명으로 짜고 있어요. 참석 투표 명단으로 돌아가려면 시트를 닫고 [자동 팀 짜기]를 누르세요.`)
-              : h(
-                  'div',
-                  { class: 'share-row' },
-                  h(
-                    'div',
-                    { class: 'share-row-main' },
-                    h('span', { class: 'share-title' }, '지각 포함'),
-                    h('span', { class: 'share-sub' }, '지각 투표한 팀원도 팀에 넣습니다.'),
-                  ),
-                  switchToggle({
-                    checked: includeLate,
-                    label: '지각 포함',
-                    onChange: (next) => {
-                      includeLate = next;
-                      variant = 0;
-                      selection = null;
-                      result = split();
-                      draw(true);
-                    },
-                  }),
-                ),
-          ),
-          h('div', { class: 'section-head-row' }, h('h3', { class: 'card-title' }, '편성'), summaryLabel),
-          balanceHost,
-          overlapLabel,
-          grid,
+          { class: 'stack scrimmage-sheet nm-board' },
+          h('div', { class: 'nm-controls' }, teamSegment.el, lateToggle),
+          imported
+            ? h('p', { class: 'nm-hint' }, `올린 명단 ${imported.length}명으로 짜고 있어요. 참석 투표 명단으로 돌아가려면 시트를 닫고 [자동 팀 짜기]를 누르세요.`)
+            : null,
+          h('div', { class: 'nm-head' }, summaryLabel),
+          tabsHost,
+          swatchRow,
+          gridHost,
           notice,
+          overlapLabel,
         ),
       );
       draw(true);
@@ -3317,7 +3385,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
     subtitle: `${match.title} · ${all.length}명 참석${imported ? ` · 올린 명단 ${imported.length}명` : ''}`,
     footer: board.footer,
     render: (body) => {
-      body.appendChild(board.el);
+      body.appendChild(h('div', { class: 'nm-shell' }, board.el));
     },
   });
 }
@@ -3363,7 +3431,12 @@ function lockedScrimmageNotice({ match, reveal, onReveal }) {
   return holder;
 }
 
-/** 일반 팀원의 자체전 보기 — 0040 규칙대로 서버 집계(scrimmage_team_summary)로 그린다. */
+/**
+ * 일반 팀원의 자체전 보기 (web-0.24.0 · v4 뉴모피즘 유니폼) — 공개 후에는 저장된 팀을
+ * 어두운 무대(#11171F) 위 둥근 유니폼으로 보여 준다. 운영진 편집 보드와 같은 안쪽 팀 탭 +
+ * 3열 그리드를 쓰지만 탭 이동만 되고 색·스왑·저장은 없다.
+ * 등번호·티어 배지·점수·비율 막대는 그리지 않는다(0040 타인 티어 비공개 원칙).
+ */
 function memberScrimmageBoard(match, rows, preRows, summary, { onRefresh = null } = {}) {
   const reveal = lineupReveal({
     kickoffAt: match.kickoff_at,
@@ -3382,30 +3455,44 @@ function memberScrimmageBoard(match, rows, preRows, summary, { onRefresh = null 
     );
   }
   const myId = state.profile?.id || null;
-  const myTeam = saved.teams.find(
-    (team) => myId && team.members.some((member) => member.user_id === myId || member.linked_user_id === myId),
-  );
-  const overlap = overlapSummary(saved.teams, recentScrimmagesFor(match));
-  return h(
-    'div',
-    { class: 'card scrimmage-inline' },
-    plabBalanceCard(saved.teams),
-    h(
-      'div',
-      { class: 'plab-team-list' },
-      ...saved.teams.map((team) => plabTeamSummaryCard(team, { mine: team === myTeam, compact: true })),
-    ),
-    overlapLine(overlap),
-  );
+  const myTeam = saved.teams.find((team) => myId && (team.members || []).some((member) => isMyPlayer(member, myId)));
+  const myIndex = saved.teams.indexOf(myTeam);
+  let activeTeam = myIndex >= 0 ? myIndex : 0;
+  const tabsHost = h('div', { class: 'nm-tabs-host' });
+  const gridHost = h('div', { class: 'nm-grid-host' });
+
+  function draw() {
+    if (!saved.teams[activeTeam]) activeTeam = 0;
+    const team = saved.teams[activeTeam] || saved.teams[0];
+    const spec = kitForTeam(team);
+    mount(
+      tabsHost,
+      neumorphTeamTabs(saved.teams, {
+        activeIndex: activeTeam,
+        withCounts: true,
+        onSelect: (index) => {
+          if (index === activeTeam) return;
+          activeTeam = index;
+          draw();
+        },
+      }),
+    );
+    mount(gridHost, neumorphKitGrid(team, { kitKey: spec.key, myId, interactive: false }));
+    renderKits(gridHost);
+  }
+
+  draw();
+  const stage = h('div', { class: 'nm-shell nm-shell-readonly' }, h('div', { class: 'nm-board' }, tabsHost, gridHost));
+  return h('div', { class: 'scrimmage-inline nm-inline' }, stage);
 }
 
 /**
  * 팀 → 라인업 탭에서 자체전(`match_type === 'scrimmage'`) 경기를 고르면 1Q~4Q 쿼터 보드 대신
- * 이 보드를 바로 이 탭 안에 그린다 (web-0.22.1).
+ * v4 뉴모피즘 유니폼 보드를 이 탭 안에 그린다 (web-0.24.0).
  *   · 운영진: 상단 '팀원에게는 10분 전(HH:MM) 공개 + 지금 공개' 배너를 그대로 두고,
- *     그 아래에 2/3팀 선택 · 8색 조끼 · 팀 자동 배분 · 팀별 명단/티어 비율/밸런스 · 저장
- *     (openScrimmageSheet와 같은 편집 보드 본체를 인라인으로 쓴다).
- *   · 일반 팀원: 10분 전 전에는 잠금 안내, 공개 후에는 저장된 팀을 서버 집계(0040)로 그린다.
+ *     그 아래 어두운 무대(.nm-shell #11171F)에 안쪽 팀 탭 · 8색 조끼 · 3열 유니폼 그리드 ·
+ *     스왑 · 팀 자동 배분 · 저장(openScrimmageSheet와 같은 편집 보드 본체).
+ *   · 일반 팀원: 10분 전 전에는 잠금 안내, 공개 후에는 같은 무대의 읽기 전용 유니폼 그리드.
  */
 export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null, onSaved = null, onRefresh = null } = {}) {
   if (!canManage()) return memberScrimmageBoard(match, rows, preRows, summary, { onRefresh });
@@ -3413,7 +3500,7 @@ export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null
   let revealMode = match.lineup_reveal_mode || 'auto';
   let revealedAt = match.lineup_revealed_at || null;
   const board = createScrimmageBoard(match, rows, { preRows, onSaved, againLabel: '팀 자동 배분' });
-  const holder = h('div', { class: 'card scrimmage-inline' });
+  const holder = h('div', { class: 'scrimmage-inline nm-inline' });
 
   function draw() {
     const reveal = lineupReveal({ kickoffAt: match.kickoff_at, canManage: true, revealMode, revealedAt });
@@ -3426,7 +3513,7 @@ export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null
         draw();
       },
     });
-    mount(holder, banner, board.el, board.footer);
+    mount(holder, banner, h('div', { class: 'nm-shell' }, board.el, board.footer));
   }
 
   draw();
@@ -3434,18 +3521,22 @@ export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null
 }
 
 // ---------------------------------------------------------------------------
+// '오늘의 팀' 팝업 (web-0.24.0 · v4 뉴모피즘 유니폼)
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
 // '오늘의 팀' 팝업 (web-0.22.0)
 // ---------------------------------------------------------------------------
 
 /**
- * '오늘의 팀' 바텀시트 — 경기 직전(킥오프 -10분 ~ +2시간, 수동 공개면 그때부터)에
- * 앱이 자동으로 띄우거나, 하단 '현재 매치 보기' 플로팅 바를 눌렀을 때 다시 연다.
+ * '오늘의 팀' 바텀시트 (web-0.24.0 · v4 뉴모피즘 유니폼) — 경기 직전(킥오프 -10분 ~ +2시간,
+ * 수동 공개면 그때부터)에 앱이 자동으로 띄우거나, 하단 '현재 매치 보기' 플로팅 바를 눌렀을 때 다시 연다.
  *
- *   · 내 팀 조끼 색을 크게 강조(내가 match_rsvps의 user_id 또는 linked_user_id로
- *     팀 명단에 있을 때 '내 팀' 배지)
- *   · 팀별 명단·티어 비율 막대·팀 평균·밸런스 등급 — 0040 규칙대로 일반 팀원에게는
- *     개인 티어를 쓰지 않고 서버 집계(scrimmage_team_summary)를 얹어 그린다.
- *   · 운영진이면 편성 편집 시트(openScrimmageSheet)로 바로 이동하는 버튼
+ *   · `오늘의 팀` + ✕ · `21:00 자체전 · 인하대 B구장` (실제 경기 정보)
+ *   · 큰 둥근 뉴모피즘 내 팀 유니폼 히어로 1장 — 배경 박스·등번호·티어 없음, 내 이름 + ● 팀 이름
+ *   · 안쪽 팀 탭(옐로우 | 주황 | 검정) + 같은 팀원 미니 둥근 유니폼 한 줄(이름만, 내 유니폼은 뺀다)
+ *   · 운영진이면 편성 편집 시트(openScrimmageSheet)로 바로 이동
+ *   · 팝업이 열려 있어도 하단 '현재 매치 보기' 플로팅 바를 그대로 둔다(body.today-teams-open)
  *
  * 닫으면 같은 경기의 자동 팝업을 다시 띄우지 않도록 localStorage
  * `jokbal:seenTeamPopup:<matchId>`에 기록한다(lib/activeMatch.js).
@@ -3453,12 +3544,15 @@ export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null
 export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}) {
   if (!match?.id) return null;
   let loaded = null; // 운영진 [편성 편집]이 그대로 쓰는 방금 읽은 투표 행
+  const venue = String(match.pitch_name || '').trim() || '구장 미정';
+  const subtitle = `${fmt.formatClock(match.kickoff_at)} ${matchKindLabel(match)} · ${venue}`;
 
   const sheet = openSheet({
     title: '오늘의 팀',
-    subtitle: `${fmt.formatKickoff(match.kickoff_at)} · ${match.pitch_name || '구장 미정'}`,
+    subtitle,
     sheetClass: 'today-teams-sheet',
     onClose: () => {
+      if (typeof document !== 'undefined') document.body?.classList.remove('today-teams-open');
       markTeamPopupSeen(match.id);
       onChanged?.();
     },
@@ -3469,7 +3563,7 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
       const [rsvps, preRsvps, summary] = await Promise.all([
         loadRsvps(match.id, true),
         loadPreRsvps(match.id, true),
-        // 0040: 일반 팀원은 남의 개인 티어가 NULL이라 서버 집계로 비율·평균·밸런스를 그린다.
+        // 0040: 일반 팀원은 남의 개인 티어가 NULL이라 서버 집계로 팀 정보를 얹는다(화면에 티어는 안 그린다).
         !manager && match.scrimmage_teams
           ? matchesApi.scrimmageSummary(match.id).catch(() => null)
           : Promise.resolve(null),
@@ -3490,46 +3584,87 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
         );
         return;
       }
-      const mine = findMyTeam(match, { userId: state.profile?.id, preRows: preRsvps });
+      const myId = state.profile?.id || null;
+      const mine = findMyTeam(match, { userId: myId, preRows: preRsvps });
       const myIndex = mine ? mine.index : -1;
       const myTeam = myIndex >= 0 ? saved.teams[myIndex] : null;
-      const kitLabel = myTeam ? paletteFor(myTeam)?.label || '조끼' : '';
+      const myMember = myTeam ? (myTeam.members || []).find((member) => isMyPlayer(member, myId)) || null : null;
+      let activeTeam = myIndex >= 0 ? myIndex : 0;
 
-      const hero = h(
-        'div',
-        {
-          class: `today-team-hero${myTeam ? '' : ' is-none'}`,
-          style: myTeam ? { '--team-color': myTeam.color, '--team-soft': myTeam.soft || 'transparent' } : null,
-        },
-        myTeam
-          ? h('span', { class: 'today-team-kit', 'aria-hidden': 'true', style: { background: myTeam.color } })
-          : h('span', { class: 'today-team-kit is-none', 'aria-hidden': 'true' }, icon('users', { size: 26 })),
-        h(
-          'div',
-          { class: 'today-team-hero-main' },
-          h('span', { class: 'today-team-hero-eyebrow' }, myTeam ? '내 팀 · 오늘 입을 조끼' : '오늘의 자체전'),
+      const heroHost = h('div', { class: 'nm-hero' });
+      const tabsHost = h('div', { class: 'nm-tabs-host' });
+      const miniHost = h('div', { class: 'nm-mini-host' });
+
+      function drawHero() {
+        if (!myTeam) {
+          mount(heroHost, h('p', { class: 'nm-hero-none' }, '팀 명단에 내 이름이 없어요'));
+          return;
+        }
+        const spec = kitForTeam(myTeam);
+        const name = myMember?.name || '';
+        mount(
+          heroHost,
+          h('span', {
+            class: 'nm-hero-kit',
+            dataset: { kit: spec.key, name, size: '236', label: `${name ? `${name} ` : ''}${spec.name} 유니폼` },
+          }),
           h(
             'div',
-            { class: 'today-team-hero-name' },
-            myTeam ? myTeam.name : '팀 명단에 내 이름이 없어요',
-            myTeam ? h('span', { class: 'me-badge' }, '내 팀') : null,
+            { class: 'nm-hero-team' },
+            h('span', { class: 'nm-hero-dot', style: { background: spec.body }, 'aria-hidden': 'true' }),
+            myTeam.name,
           ),
-          h(
-            'span',
-            { class: 'today-team-hero-sub' },
-            myTeam
-              ? `${kitLabel} 조끼 · ${myTeam.count}명 · 평균 ${avgText(myTeam.avg)}`
-              : '참석 투표를 했거나 운영진이 팀을 짜면 내 조끼 색이 여기에 크게 보입니다.',
-          ),
-        ),
-      );
+        );
+        renderKits(heroHost);
+      }
 
-      const balance = plabBalanceCard(saved.teams);
-      const teamList = h(
-        'div',
-        { class: 'today-team-list' },
-        ...saved.teams.map((team, index) => plabTeamSummaryCard(team, { mine: index === myIndex })),
-      );
+      function drawMini() {
+        if (!saved.teams[activeTeam]) activeTeam = 0;
+        const team = saved.teams[activeTeam] || saved.teams[0];
+        const spec = kitForTeam(team);
+        mount(
+          tabsHost,
+          neumorphTeamTabs(saved.teams, {
+            activeIndex: activeTeam,
+            withCounts: false,
+            onSelect: (index) => {
+              if (index === activeTeam) return;
+              activeTeam = index;
+              drawMini();
+            },
+          }),
+        );
+        const isMine = activeTeam === myIndex;
+        const others = (team.members || []).filter((member) => !(isMine && isMyPlayer(member, myId)));
+        if (!others.length) {
+          mount(miniHost, h('p', { class: 'nm-mini-none' }, '같은 팀원이 없어요'));
+          return;
+        }
+        const six = others.length >= 6;
+        const size = six ? 60 : 72;
+        mount(
+          miniHost,
+          h(
+            'div',
+            { class: `nm-mini-row${six ? ' is-six' : ''}`, role: 'list', 'aria-label': `${team.name} 팀원 ${others.length}명` },
+            ...others.map((member) =>
+              h(
+                'div',
+                { class: 'nm-mini', role: 'listitem' },
+                h('span', {
+                  class: 'nm-mini-kit',
+                  dataset: { kit: spec.key, size: String(size), label: `${member.name} ${spec.name} 유니폼` },
+                }),
+                h('span', { class: 'nm-mini-name' }, member.name),
+              ),
+            ),
+          ),
+        );
+        renderKits(miniHost);
+      }
+
+      drawHero();
+      drawMini();
 
       const adminButton = manager
         ? button('편성 편집', {
@@ -3555,15 +3690,15 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
         body,
         h(
           'div',
-          { class: 'stack today-teams' },
-          hero,
-          balance,
-          teamList,
+          { class: 'stack today-teams nm-popup' },
+          heroHost,
+          tabsHost,
+          miniHost,
           manager
             ? h(
                 'div',
                 { class: 'today-teams-admin' },
-                h('p', { class: 'field-hint' }, '운영진은 편성 편집 시트에서 조끼 색·팀원을 바로 바꿀 수 있어요.'),
+                h('p', { class: 'nm-hint' }, '운영진은 편성 편집에서 조끼 색·팀원을 바로 바꿀 수 있어요.'),
                 adminButton,
               )
             : null,
@@ -3571,6 +3706,8 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
       );
     },
   });
+  // 팝업이 열려 있는 동안에는 body.sheet-open 이어도 하단 '현재 매치 보기' 바를 위로 띄운다.
+  if (typeof document !== 'undefined') document.body?.classList.add('today-teams-open');
   return sheet;
 }
 

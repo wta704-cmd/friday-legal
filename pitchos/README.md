@@ -116,10 +116,10 @@ web/
   "나중에 설정에서 등록할 수 있어요" 한 줄만 둔다. `link_pre_member` 등 서버 연동은 이메일이 아니라
   발급된 `user_id` 기준 그대로다(`auth.signUp`이 `userId`도 돌려준다).
 - **운영 Supabase `Confirm email` 주의** — 이 설정이 켜져 있으면(`GET /auth/v1/settings`의
-  `mailer_autoconfirm: false`) 가상 이메일은 확인 메일을 받을 수 없어 로그인이 막힌다. 그래서 가입 제출 시
-  아이디 가입은 먼저 설정을 보고, 켜져 있으면 `signUp`을 부르지 않고 "아이디 칸에 이메일을 넣어 다시 시도"
-  안내만 한다(확인 대기 계정이 남지 않게). 아이디 가입을 실제로 열려면 Supabase Dashboard →
-  Authentication → Sign In / Providers → Email → **Confirm email 끔**(이메일 가입도 확인 메일 없이 바로 로그인됨).
+  `mailer_autoconfirm: false`) 가상 이메일은 확인 메일을 받을 수 없어 로그인이 막힌다. web-0.23.0에서는
+  가입 제출 시 아이디 가입은 먼저 설정을 보고, 켜져 있으면 `signUp`을 부르지 않고 안내만 했다.
+  **web-0.23.1부터는 서버 트리거(0045, 아래 항목)가 `@id.jokbal.local`만 자동 확인하므로 웹 가드를 해제**했고,
+  `Confirm email` 설정은 켜 둔 그대로다.
 - **초대 링크 `#/join/CODE` 자동 직행** — 로그인·가입(및 온보딩) 직후 `js/app.js`의 `settleInviteJoin()`이
   버튼 없이 `join_team_with_code(CODE)`를 부르고 그 팀 상세(`#/team?team=…&seg=members`)로 해시를 바꾼다
   (`js/lib/inviteJoin.js`). 이미 로그인된 사용자는 링크를 여는 즉시(0클릭) 입장한다.
@@ -130,6 +130,24 @@ web/
   - 초대 링크로 온 신규 가입자는 가입 때 이름을 이미 받았으므로 첫 로그인 '본인 정보 설정'을 건너뛰고 바로 입장한다.
 - 단위 테스트: `tests/authIdentity.test.js`, `tests/inviteJoin.test.js`(가짜 fetch로 회원가입·로그인·`link_pre_member`까지 확인).
   버전 `web-0.23.0`, 셸 캐시 `jokbal-shell-v72`.
+
+## 아이디 가입 자동 확인 트리거 (0045, web-0.23.1, 2026-12-28)
+
+- 운영 Supabase Auth의 `Confirm email`은 **켜진 그대로**(`mailer_autoconfirm: false`) 두고, `@id.jokbal.local`
+  아이디 가입만 자동 확인한다. `shared-spec/supabase/migrations/0045_auto_confirm_id_signup.sql`의
+  `auth.users` **BEFORE INSERT** 트리거 `on_auth_user_id_auto_confirm`이
+  `lower(email) ~ '^[a-z0-9][a-z0-9._]{2,18}[a-z0-9]@id\.jokbal\.local$'`일 때만
+  `email_confirmed_at := coalesce(email_confirmed_at, now())`를 채운다(일반 이메일은 건드리지 않음).
+  `confirmed_at`은 generated 컬럼(`LEAST(email_confirmed_at, phone_confirmed_at)`)이라 직접 쓰지 않는다.
+- GoTrue는 가입 INSERT가 돌려준 사용자가 이미 확인 상태(`IsConfirmed`)면 확인 메일을 보내지 않고 바로 세션을
+  발급한다 — 그래서 `web/js/views/auth.js`는 `signUp` 전에 설정을 보고 막던 가드(`mailer_autoconfirm === false`)를
+  해제했다. 일반 이메일 가입은 예전처럼 확인 메일 화면(`needsConfirm`)으로, 아이디 가입은 즉시 로그인으로 이어진다.
+  (트리거가 없는 환경 등에서 서버가 세션을 주지 않으면 기존 안내 문구로 이메일 가입을 돌린다.)
+- 버전 `web-0.23.1`, 셸 캐시 `jokbal-shell-v72` 유지(정적 파일은 network-first라 캐시 이름을 올리지 않아도 다음 방문에 반영).
+  ⚠️ 참고: 병행 중인 `v4-neumorph` PR이 `web-0.24.0` / `jokbal-shell-v73`을 쓰므로, 둘 중 나중에 머지되는 쪽은
+  `config.js`·`sw.js`·버전 검사 테스트의 버전 문자열을 합쳐야 한다.
+- 되돌리기(긴급 시): `drop trigger if exists on_auth_user_id_auto_confirm on auth.users;` →
+  `drop function if exists public.auto_confirm_id_signup();`
 
 ## 경기 시간 계산
 
@@ -552,3 +570,25 @@ Safari로 주소를 연 뒤 **공유 → 홈 화면에 추가**. 이후에는 �
   프로필·팀·경기·계정까지 지우지만 스토리지 원본 파일은 지우지 않습니다. 함수의 CORS 수정본은
   `shared-spec/supabase/functions/delete-account/index.ts`에 있고, `supabase functions deploy
   delete-account`로 배포하면 웹에서도 스토리지까지 정리되는 원래 경로가 쓰입니다.
+
+## v4 뉴모피즘 둥근 유니폼 (web-0.24.0, 셸 v73 · 2026-12-28)
+
+2026-12-28 정성민님이 승인한 `scratch/jokbal-ux-redesign-v4/` 시안을 앱에 옮겼습니다.
+버전 `web-0.24.0`, 셸 캐시 `jokbal-shell-v73`(새 파일 `js/lib/kit.js` · `neumorph.css`).
+
+- **`js/lib/kit.js`** — 라인 없는 둥근 반팔 유니폼 실루엣 1개(path)를 인라인 SVG로 그리는 렌더러.
+  팀 색 8색 팔레트(기존 `TEAM_PALETTE` key·순서 호환 — 옐로우 `#F6D03F` · 주황 `#F57F2A` · 검정 `#262D38` …),
+  등번호·티어 배지·점수 없음, 이름 + 아주 작은 포지션 1개(없으면 생략). 대비는 이름 ≥ 4.5:1 · 포지션 ≥ 4.5:1.
+- **시안 보정 ①** — 3열 그리드는 6칸 트랙에 칸마다 2칸(`kitGridColumns`). 5명 팀(3+2)은 아랫줄 두 칸을
+  2·4열에 놓아 정확히 가운데 정렬합니다(시안의 `nth-child(4) → 2열` 은 오른쪽 쏠림이었음).
+- **시안 보정 ②** — 검정 유니폼은 라이트 림(`rimA` 0.34 · 두께 7)과 확산광(0.05), 드롭 라이트(0.07)를 낮춘
+  매트 처리. `#11171F` 위에서 뿌연 헤일로 없이 실루엣만 또렷하게 남습니다.
+- **팀 → 라인업 탭(자체전)** — 어두운 무대(`.nm-shell` `#11171F`) 안에 안쪽 팀 탭
+  (`옐로우 6 | 주황 6 | 검정 5` 뉴모피즘 세그먼트: 오목 트랙 + 팀 컬러 돌출 필) · 지금 팀의 8색 조끼 스와치 ·
+  3열 유니폼 그리드(배경 카드 박스 0) · 유니폼 탭 → 다른 팀 탭 → 유니폼 탭 스왑 · 2/3팀 · 지각 포함 ·
+  팀 자동 배분 · 저장(`save_scrimmage_teams` payload 동일). 일반 팀원은 같은 무대를 읽기 전용(탭만)으로 봅니다.
+- **20:50 '오늘의 팀' 팝업** — 다크 시트(`.sheet.today-teams-sheet`): `오늘의 팀` + ✕ ·
+  `21:00 자체전 · 구장` · 236px 내 팀 유니폼 히어로(내 이름 + ● 팀 이름) · 안쪽 팀 탭(옐로우 | 주황 | 검정) ·
+  같은 팀원 미니 유니폼 한 줄(5명 72px · 6명 이상 56px, 이름만 — 내 유니폼은 제외) · 운영진 [편성 편집].
+  팝업이 열려 있어도 하단 '현재 매치 보기' 플로팅 바를 `body.today-teams-open` 으로 위로 띄워 그대로 둡니다.
+- **검증** — `tests/neumorphKit.test.js`(팔레트·보정·가운데 정렬·대비·실루엣) + 기존 시험 전수 갱신, `npm test` 전원 통과.

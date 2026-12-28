@@ -612,7 +612,8 @@ export const auth = {
       return { needsConfirm: false, email, userId: saved?.user?.id || null };
     }
     // Email confirmation is on: no session until the link in the mail is opened.
-    // (아이디 가입의 가상 이메일 @id.jokbal.local은 확인 메일을 받을 수 없다 — 화면이 안내한다.)
+    // (아이디 가입의 가상 이메일 @id.jokbal.local은 0045 트리거가 확인 처리하므로 보통 여기까지 오지 않는다 —
+    //  트리거가 없는 환경이면 화면이 안내한다.)
     return { needsConfirm: true, email, userId: data?.user?.id || data?.id || null };
   },
 
@@ -663,8 +664,8 @@ export const auth = {
 
   /**
    * 공개 Auth 설정 — 이메일 확인(Confirm email)이 켜져 있는지(mailer_autoconfirm=false)를 본다.
-   * 아이디 가입은 확인 메일을 받을 수 없는 가상 이메일(@id.jokbal.local)이라, 이 설정이
-   * 켜져 있으면 signUp을 부르기 전에 안내만 한다(확인 대기 계정이 남지 않게).
+   * 운영은 이 설정을 켜 둔 채(0045 auto_confirm_id_signup 트리거가 @id.jokbal.local 가입만 자동 확인),
+   * 웹 가입 흐름은 이 값으로 막지 않는다. 설정 확인·진단용으로 둔다.
    */
   async settings() {
     const { ok, status, data } = await send(buildUrl('auth', '/settings'), { method: 'GET' });

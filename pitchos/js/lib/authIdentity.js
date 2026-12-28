@@ -3,6 +3,8 @@
 // 입력에 `@`가 있으면 기존 이메일 로그인·가입 그대로다.
 //
 // 규칙: 앞뒤 공백 제거 + 소문자, 영문/숫자/밑줄(_)/마침표(.) 4~20자.
+// 운영 DB 트리거 0045_auto_confirm_id_signup.sql이 이 도메인 주소만 BEFORE INSERT에서
+// email_confirmed_at을 채워, Confirm email을 켜 둔 채로도 아이디 가입이 바로 세션을 받는다.
 // 테스트: web/tests/authIdentity.test.js
 
 export const ID_EMAIL_DOMAIN = 'id.jokbal.local';
@@ -99,8 +101,8 @@ export function signUpErrorMessage(message, identity) {
 }
 
 /**
- * 아이디 가입 직후 서버가 세션을 주지 않았을 때(운영 Supabase의 Confirm email 켜짐) 안내.
- * 가상 이메일은 확인 메일을 받을 수 없어 로그인이 막히므로 이메일 가입으로 돌린다.
+ * 아이디 가입 직후 서버가 세션을 주지 않았을 때(예: 0045 auto_confirm_id_signup 트리거가
+ * 없는 환경) 안내. 가상 이메일은 확인 메일을 받을 수 없어 로그인이 막히므로 이메일 가입으로 돌린다.
  */
 export function idConfirmBlockedMessage() {
   return '지금은 아이디 가입을 바로 시작할 수 없어요. 아이디 칸에 이메일을 넣어 다시 시도해 주세요.';
