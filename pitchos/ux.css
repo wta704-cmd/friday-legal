@@ -2361,3 +2361,231 @@ html[data-theme='dark'] .team-swatch.is-active {
 html[data-theme='dark'] .team-swatch-dot {
   box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
 }
+
+/* ------------------------------------------------------------------ '오늘의 팀' 팝업 · '현재 매치 보기' 플로팅 바 (web-0.22.0)
+ * · #match-bar는 하단 탭바(.tabbar, fixed bottom 0) 바로 위에 붙는 미니 플레이어다.
+ *   bottom = 탭바 높이(--tabbar-h) + safe-area + 8px, 폭·가운데 정렬은 탭바와 같다.
+ * · 바가 떠 있는 동안(body.has-match-bar)은 .content 아래 여백을 바 높이만큼 더 비운다.
+ * · 시트가 열리면(body.sheet-open) 바는 숨긴다 — 시트 뒤로 비치지 않게.
+ * · 라이트·다크 테마 모두 surface/ink 토큰과 '내 팀' 색(--team-color) 대비를 유지한다.
+ */
+
+.match-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 8px);
+  z-index: 29;
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.match-bar[hidden] {
+  display: none;
+}
+
+.match-bar-btn {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 8px 24px -10px rgba(10, 16, 24, 0.35), 0 1px 2px rgba(10, 16, 24, 0.08);
+  text-align: left;
+}
+
+.match-bar-btn:active {
+  transform: scale(0.985);
+}
+
+.match-bar-dot {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.55), 0 1px 4px rgba(10, 16, 24, 0.25);
+}
+
+.match-bar-dot.is-none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: auto;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--ink-2);
+  box-shadow: none;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.match-bar-text {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.match-bar-lead {
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.match-bar-sub {
+  overflow: hidden;
+  color: var(--ink-3);
+  font-size: 11.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.match-bar-cta {
+  flex: none;
+  color: var(--brand-ink, #0b7a3c);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+body.has-match-bar .content {
+  padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom, 0px) + 86px);
+}
+
+body.sheet-open .match-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+html[data-theme='dark'] .match-bar-btn {
+  background: var(--surface);
+  border-color: var(--line-strong);
+  box-shadow: 0 8px 24px -10px rgba(0, 0, 0, 0.7);
+}
+
+/* '오늘의 팀' 바텀시트 — 내 팀 조끼 색을 크게, 그 아래 팀별 비율 막대·평균·명단 */
+
+.today-teams {
+  gap: 14px;
+}
+
+.today-team-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: 1.5px solid var(--team-color, var(--line));
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--team-color, #94a3b8) 16%, var(--surface));
+}
+
+.today-team-hero.is-none {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+.today-team-kit {
+  flex: none;
+  width: 64px;
+  height: 64px;
+  border-radius: 20px;
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.55), 0 6px 16px -6px rgba(10, 16, 24, 0.45);
+}
+
+.today-team-kit.is-none {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-3);
+  color: var(--ink-3);
+  box-shadow: none;
+}
+
+.today-team-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.today-team-hero-eyebrow {
+  color: var(--ink-3);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.today-team-hero-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--ink);
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.04em;
+  line-height: 1.15;
+}
+
+.today-team-hero-sub {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  word-break: keep-all;
+}
+
+.today-team-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.today-teams-admin {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.today-teams-admin .field-hint {
+  margin: 0;
+}
+
+html[data-theme='dark'] .today-team-hero {
+  border-color: color-mix(in srgb, var(--team-color, #475569) 60%, var(--line));
+  background: color-mix(in srgb, var(--team-color, #94a3b8) 24%, var(--surface));
+}
+
+html[data-theme='dark'] .today-team-hero.is-none {
+  border-color: var(--line);
+  background: var(--surface-2);
+}
+
+html[data-theme='dark'] .today-team-kit {
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.35), 0 6px 16px -6px rgba(0, 0, 0, 0.6);
+}
+
+html[data-theme='dark'] .today-team-kit.is-none {
+  background: var(--surface-3);
+  box-shadow: none;
+}

@@ -24,6 +24,7 @@ import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap, sel
 import * as fmt from '../lib/format.js';
 import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuarters, bibToneForQuarter, normalizePosition } from '../lib/lineup.js';
 import { lineupReveal, countdownText } from '../lib/lineupReveal.js';
+import { findMyTeam, markTeamPopupSeen } from '../lib/activeMatch.js';
 import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js';
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
 import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl, copyToClipboard } from '../lib/share.js';
@@ -3292,6 +3293,147 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
       draw(true);
     },
   });
+}
+
+// ---------------------------------------------------------------------------
+// '오늘의 팀' 팝업 (web-0.22.0)
+// ---------------------------------------------------------------------------
+
+/**
+ * '오늘의 팀' 바텀시트 — 경기 직전(킥오프 -10분 ~ +2시간, 수동 공개면 그때부터)에
+ * 앱이 자동으로 띄우거나, 하단 '현재 매치 보기' 플로팅 바를 눌렀을 때 다시 연다.
+ *
+ *   · 내 팀 조끼 색을 크게 강조(내가 match_rsvps의 user_id 또는 linked_user_id로
+ *     팀 명단에 있을 때 '내 팀' 배지)
+ *   · 팀별 명단·티어 비율 막대·팀 평균·밸런스 등급 — 0040 규칙대로 일반 팀원에게는
+ *     개인 티어를 쓰지 않고 서버 집계(scrimmage_team_summary)를 얹어 그린다.
+ *   · 운영진이면 편성 편집 시트(openScrimmageSheet)로 바로 이동하는 버튼
+ *
+ * 닫으면 같은 경기의 자동 팝업을 다시 띄우지 않도록 localStorage
+ * `jokbal:seenTeamPopup:<matchId>`에 기록한다(lib/activeMatch.js).
+ */
+export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}) {
+  if (!match?.id) return null;
+  let loaded = null; // 운영진 [편성 편집]이 그대로 쓰는 방금 읽은 투표 행
+
+  const sheet = openSheet({
+    title: '오늘의 팀',
+    subtitle: `${fmt.formatKickoff(match.kickoff_at)} · ${match.pitch_name || '구장 미정'}`,
+    sheetClass: 'today-teams-sheet',
+    onClose: () => {
+      markTeamPopupSeen(match.id);
+      onChanged?.();
+    },
+    render: async (body) => {
+      mount(body, spinner('오늘의 팀을 불러오는 중…'));
+      if (!state.members.length && state.teamId) await loadMembers(state.teamId).catch(() => []);
+      const manager = canManage();
+      const [rsvps, preRsvps, summary] = await Promise.all([
+        loadRsvps(match.id, true),
+        loadPreRsvps(match.id, true),
+        // 0040: 일반 팀원은 남의 개인 티어가 NULL이라 서버 집계로 비율·평균·밸런스를 그린다.
+        !manager && match.scrimmage_teams
+          ? matchesApi.scrimmageSummary(match.id).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      loaded = { rsvps, preRsvps };
+      const players = scrimmagePlayers(match, rsvps, preRsvps);
+      const saved = applyScrimmageSummary(hydrateTeams(match.scrimmage_teams, players), summary);
+      if (!saved) {
+        mount(
+          body,
+          emptyState({
+            iconName: 'users',
+            title: '아직 팀 편성이 없어요',
+            body: manager
+              ? '경기 상세의 자체전 팀 카드에서 팀을 짜면 여기에 내 조끼 색과 팀원이 표시됩니다.'
+              : '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
+          }),
+        );
+        return;
+      }
+      const mine = findMyTeam(match, { userId: state.profile?.id, preRows: preRsvps });
+      const myIndex = mine ? mine.index : -1;
+      const myTeam = myIndex >= 0 ? saved.teams[myIndex] : null;
+      const kitLabel = myTeam ? paletteFor(myTeam)?.label || '조끼' : '';
+
+      const hero = h(
+        'div',
+        {
+          class: `today-team-hero${myTeam ? '' : ' is-none'}`,
+          style: myTeam ? { '--team-color': myTeam.color, '--team-soft': myTeam.soft || 'transparent' } : null,
+        },
+        myTeam
+          ? h('span', { class: 'today-team-kit', 'aria-hidden': 'true', style: { background: myTeam.color } })
+          : h('span', { class: 'today-team-kit is-none', 'aria-hidden': 'true' }, icon('users', { size: 26 })),
+        h(
+          'div',
+          { class: 'today-team-hero-main' },
+          h('span', { class: 'today-team-hero-eyebrow' }, myTeam ? '내 팀 · 오늘 입을 조끼' : '오늘의 자체전'),
+          h(
+            'div',
+            { class: 'today-team-hero-name' },
+            myTeam ? myTeam.name : '팀 명단에 내 이름이 없어요',
+            myTeam ? h('span', { class: 'me-badge' }, '내 팀') : null,
+          ),
+          h(
+            'span',
+            { class: 'today-team-hero-sub' },
+            myTeam
+              ? `${kitLabel} 조끼 · ${myTeam.count}명 · 평균 ${avgText(myTeam.avg)}`
+              : '참석 투표를 했거나 운영진이 팀을 짜면 내 조끼 색이 여기에 크게 보입니다.',
+          ),
+        ),
+      );
+
+      const balance = plabBalanceCard(saved.teams);
+      const teamList = h(
+        'div',
+        { class: 'today-team-list' },
+        ...saved.teams.map((team, index) => plabTeamSummaryCard(team, { mine: index === myIndex })),
+      );
+
+      const adminButton = manager
+        ? button('편성 편집', {
+            kind: 'primary',
+            block: true,
+            size: 'lg',
+            iconName: 'edit',
+            onClick: () => {
+              const snapshot = loaded || { rsvps: [], preRsvps: [] };
+              sheet.close();
+              openScrimmageSheet(match, snapshot.rsvps, {
+                preRows: snapshot.preRsvps,
+                onSaved: () => {
+                  onChanged?.();
+                  void ctx?.render?.();
+                },
+              });
+            },
+          })
+        : null;
+
+      mount(
+        body,
+        h(
+          'div',
+          { class: 'stack today-teams' },
+          hero,
+          balance,
+          teamList,
+          manager
+            ? h(
+                'div',
+                { class: 'today-teams-admin' },
+                h('p', { class: 'field-hint' }, '운영진은 편성 편집 시트에서 조끼 색·팀원을 바로 바꿀 수 있어요.'),
+                adminButton,
+              )
+            : null,
+        ),
+      );
+    },
+  });
+  return sheet;
 }
 
 // ---------------------------------------------------------------------------

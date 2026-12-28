@@ -10,6 +10,7 @@ import { renderTeam } from './views/team.js';
 import { renderRecords } from './views/records.js';
 import { renderBoard } from './views/board.js';
 import { renderMy } from './views/my.js';
+import { setupMatchBar, refreshMatchBar, resetMatchBar } from './views/matchBar.js';
 import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh, replaceRoute } from './ui.js';
 import { needsProfileSetup, markProfileSetupDone } from './lib/onboarding.js';
 import { buildMark } from './lib/mark.js';
@@ -123,6 +124,7 @@ const ctx = {
   theme,
   onSignedOut: () => {
     reset();
+    resetMatchBar();
     profileSetupShowing = false;
     root.classList.remove('setup-screen');
     tabbar.hidden = true;
@@ -130,6 +132,10 @@ const ctx = {
     void boot();
   },
 };
+
+// 활성 매치(킥오프 10분 전 ~ 2시간 뒤)의 '현재 매치 보기' 플로팅 바·'오늘의 팀' 자동 팝업.
+// ctx가 만들어진 뒤 한 번 세트업하고, 화면을 그릴 때마다 다시 계산한다.
+setupMatchBar(ctx);
 
 // ---------------------------------------------------------------------------
 // 공유 딥링크 — 카톡 공유 카드의 [참석 투표]는 `?match={id}`로 들어온다
@@ -254,11 +260,15 @@ async function render() {
         window.setTimeout(() => screen.classList.remove('is-enter'), 720);
       }
     }
+    // 지금 활성 매치가 있으면 탭바 위 플로팅 바를 갱신하고, 아직 안 닫은 경기면
+    // '오늘의 팀' 팝업을 한 번 자동으로 띄운다(다른 시트가 열려 있으면 다음 기회에).
+    void refreshMatchBar({ autoOpen: true });
   } catch (error) {
     if (error instanceof ApiError && error.isAuthError) {
       toast('로그인 정보가 만료되었습니다. 다시 로그인해 주세요.', { kind: 'error', ms: 4200 });
       ctx.onSignedOut();
     } else {
+      resetMatchBar();
       mount(
         root,
         h('div', { class: 'screen' }, h('div', { class: 'content' }, errorState(error, () => render()))),
