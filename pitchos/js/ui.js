@@ -28,7 +28,16 @@ function applyAttrs(el, attrs) {
     else if (key === 'dataset') Object.assign(el.dataset, value);
     else if (key === 'style') {
       if (typeof value === 'string') el.setAttribute('style', value);
-      else Object.assign(el.style, value);
+      else {
+        for (const [prop, raw] of Object.entries(value)) {
+          if (raw === undefined || raw === null || raw === false) continue;
+          // CSS 사용자 정의 속성(--swatch·--team-color …)은 setProperty로만 붙는다.
+          // Object.assign(el.style, …)으로는 -- 변수가 반영되지 않아 {
+          // 8색 조끼 팔레트 색 동그라미가 빈 원으로 보였다(web-0.22.1 수정).
+          if (prop.startsWith('--')) el.style.setProperty(prop, String(raw));
+          else el.style[prop] = raw;
+        }
+      }
     } else if (key.startsWith('on') && typeof value === 'function') {
       el.addEventListener(key.slice(2).toLowerCase(), value);
     } else if (key === 'value') {

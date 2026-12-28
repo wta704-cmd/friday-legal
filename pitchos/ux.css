@@ -2589,3 +2589,27 @@ html[data-theme='dark'] .today-team-kit.is-none {
   background: var(--surface-3);
   box-shadow: none;
 }
+
+/* ------------------------------------------------------------------
+   팀 → 라인업 탭 자체전 인라인 배분 보드 (web-0.22.1)
+   시트 안이 아니라 카드 안에서 공개 배너 + 편집 보드가 세로로 쌓인다.
+------------------------------------------------------------------ */
+.scrimmage-inline {
+  gap: 12px;
+}
+
+.scrimmage-inline .lu-banner {
+  width: 100%;
+}
+
+.scrimmage-inline .section-head-row {
+  padding: 0;
+}
+
+.scrimmage-inline .scrimmage-footer {
+  margin-top: 2px;
+}
+
+.scrimmage-inline .scrimmage-notice {
+  margin: 0;
+}

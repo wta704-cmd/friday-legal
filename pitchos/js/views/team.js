@@ -54,9 +54,19 @@ import {
   preMemberMatchesTier,
   normalizePreMemberRole,
 } from '../lib/preMembers.js';
-import { splitMatches } from '../lib/homeFeed.js';
+import { splitMatches, isScrimmageMatch } from '../lib/homeFeed.js';
 import { TEAM_SEGMENTS, TEAM_SEGMENT_LABEL, parseRoute } from '../lib/tabs.js';
-import { lineupCard, loadRsvps, matchDistances, matchRow, openCreateMatch, openMatchSheet } from './home.js';
+import {
+  lineupCard,
+  loadPreRsvps,
+  loadRsvps,
+  matchDistances,
+  matchRow,
+  openCreateMatch,
+  openMatchSheet,
+  scrimmageLineupBoard,
+} from './home.js';
+import { refreshMatchBar } from './matchBar.js';
 import { openReportSheet, reportButton } from './report.js';
 
 async function copyInvite(team) {
@@ -1349,15 +1359,39 @@ function lineupZone(team, ctx) {
   async function draw() {
     const match = selected();
     mount(holder, spinner('라인업을 불러오는 중…'));
+    const scrimmage = isScrimmageMatch(match);
     let rows = [];
     let saved = [];
+    let preRows = [];
+    let summary = null;
     try {
       rows = (await loadRsvps(match.id, true)) || [];
-      saved = (await matchesApi.lineups(match.id)) || [];
+      if (scrimmage) {
+        // 자체전: 가입 팀원 투표 + 가입 전 팀원 투표(0043)를 합친다(linked_user_id 중복 제거는 preRsvpPlayerRows가 맡는다).
+        preRows = (await loadPreRsvps(match.id, true)) || [];
+        // 0040: 일반 팀원은 남의 개인 티어가 NULL이라 서버 집계(scrimmage_team_summary)를 얹어 그린다.
+        if (!canManage() && match.scrimmage_teams) summary = await matchesApi.scrimmageSummary(match.id).catch(() => null);
+      } else {
+        saved = (await matchesApi.lineups(match.id)) || [];
+      }
     } catch {
       rows = rows || [];
-      saved = [];
+      preRows = preRows || [];
+      saved = saved || [];
     }
+    // 자체전이면 1Q~4Q 쿼터 보드 대신 인라인 자체전 팀 배분 보드를, 일반 매칭이면 기존 라인업 보드를 그린다.
+    const board = scrimmage
+      ? scrimmageLineupBoard(match, rows, {
+          preRows,
+          summary,
+          onSaved: () => {
+            // 저장 직후 이 탭을 다시 그리고, 하단 '현재 매치 보기' 바도 바로 동기화한다.
+            void refreshMatchBar({ autoOpen: false });
+            void draw();
+          },
+          onRefresh: () => void draw(),
+        })
+      : lineupCard({ match, rows, saved, onSaved: () => void draw(), showTitle: false });
     mount(
       holder,
       h(
@@ -1367,9 +1401,9 @@ function lineupZone(team, ctx) {
           'div',
           { class: 'v3-sec' },
           h('h3', null, match.title || '경기'),
-          h('span', null, `${fmt.formatKickoff(match.kickoff_at)} · ${match.quarter_count}쿼터`),
+          h('span', null, `${fmt.formatKickoff(match.kickoff_at)} · ${scrimmage ? '자체전 팀 배분' : `${match.quarter_count}쿼터`}`),
         ),
-        lineupCard({ match, rows, saved, onSaved: () => void draw(), showTitle: false }),
+        board,
         button('경기 상세 열기', {
           block: true,
           kind: 'ghost',

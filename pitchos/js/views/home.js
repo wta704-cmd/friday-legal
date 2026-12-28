@@ -2913,11 +2913,13 @@ function openRosterImportSheet(match, rows, { onSaved, preRows = [] } = {}) {
 }
 
 /**
- * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 → 이대로 저장.
+ * 자체전 팀 편집 보드 본체 (web-0.22.1) — 자동 팀 짜기 시트(openScrimmageSheet)와
+ * 팀 → 라인업 탭의 인라인 배분 보드(scrimmageLineupBoard)가 함께 쓴다.
+ * 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 → 이대로 저장.
  * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증). 최근 자체전 편성이 있으면
  * 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
  */
-function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [] } = {}) {
+function createScrimmageBoard(match, rows, { onSaved = null, imported = null, preRows = [], onRequestClose = null, againLabel = '다시 짜기' } = {}) {
   const all = scrimmagePlayers(match, rows, preRows);
   const recent = recentScrimmagesFor(match);
   const savedPayload = match.scrimmage_teams || null;
@@ -2999,7 +3001,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
   const notice = h('p', { class: 'scrimmage-notice' });
   const saveButton = button('이대로 저장', { block: true, size: 'lg', iconName: 'check' });
   const copyButton = button('편성 복사', { kind: 'ghost', iconName: 'copy' });
-  const againButton = button('다시 짜기', {
+  const againButton = button(againLabel, {
     kind: 'ghost',
     iconName: 'refresh',
     onClick: () => {
@@ -3214,7 +3216,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
       const saved = await matchesApi.saveScrimmageTeams(match.id, payload);
       match.scrimmage_teams = saved || payload;
       toast('팀 편성을 저장했습니다. 팀원 모두가 내 조끼 색을 볼 수 있어요.', { kind: 'ok', ms: 3400 });
-      sheet.close();
+      onRequestClose?.();
       onSaved?.();
     } catch (error) {
       toast(error.message, { kind: 'error', ms: 4400 });
@@ -3245,11 +3247,9 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
     },
   );
 
-  const sheet = openSheet({
-    title: '⚽ 자동 팀 짜기',
-    subtitle: `${match.title} · ${all.length}명 참석${imported ? ` · 올린 명단 ${imported.length}명` : ''}`,
+  const view = {
     footer: h('div', { class: 'scrimmage-footer' }, copyButton, againButton, saveButton),
-    render: (body) => {
+    render(body) {
       body.appendChild(
         h(
           'div',
@@ -3292,7 +3292,145 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
       );
       draw(true);
     },
+  };
+  const host = h('div');
+  view.render(host);
+  return { el: host.firstElementChild, footer: view.footer };
+}
+
+/**
+ * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 → 이대로 저장.
+ * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증). 최근 자체전 편성이 있으면
+ * 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
+ */
+function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [] } = {}) {
+  const all = scrimmagePlayers(match, rows, preRows);
+  let sheet = null;
+  const board = createScrimmageBoard(match, rows, {
+    imported,
+    preRows,
+    onRequestClose: () => sheet?.close(),
+    onSaved,
   });
+  sheet = openSheet({
+    title: '⚽ 자동 팀 짜기',
+    subtitle: `${match.title} · ${all.length}명 참석${imported ? ` · 올린 명단 ${imported.length}명` : ''}`,
+    footer: board.footer,
+    render: (body) => {
+      body.appendChild(board.el);
+    },
+  });
+}
+
+// ---------------------------------------------------------------------------
+// 팀 → 라인업 탭의 자체전 인라인 배분 보드 (web-0.22.1)
+// ---------------------------------------------------------------------------
+
+/** 공개 전 일반 팀원이 보는 잠금 카드 — 공개 시각·남은 시간이 1초마다 줄어든다. */
+function lockedScrimmageNotice({ match, reveal, onReveal }) {
+  const revealText = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : '경기 시작 10분 전';
+  const holder = h('div', { class: 'card lineup is-locked scrimmage-inline' });
+  const clock = h('b', { class: 'lu-timer-value', role: 'timer' }, countdownText(reveal.remainingMs));
+  holder.append(
+    h(
+      'div',
+      { class: 'lu-lock' },
+      h('div', { class: 'lu-lock-top' }, h('span', { class: 'lu-lock-icon' }, icon('lock', { size: 17 })), '경기 10분 전 공개'),
+      h('p', { class: 'lu-lock-title' }, '자체전 팀 편성은 경기 시작 10분 전에 공개됩니다'),
+      h('p', { class: 'lu-lock-sub' }, h('b', null, revealText), ' 공개 · 경기 ', fmt.formatClock(match.kickoff_at)),
+      h(
+        'div',
+        { class: 'lu-timer' },
+        h('span', { class: 'lu-timer-label' }, '공개까지'),
+        clock,
+        h('span', { class: 'lu-timer-unit' }, '남음'),
+      ),
+    ),
+  );
+  const timerId = setInterval(() => {
+    if (!holder.isConnected) {
+      clearInterval(timerId);
+      return;
+    }
+    const left = reveal.revealAt - Date.now();
+    if (left <= 0) {
+      clearInterval(timerId);
+      onReveal?.();
+      return;
+    }
+    clock.textContent = countdownText(left);
+  }, 1000);
+  return holder;
+}
+
+/** 일반 팀원의 자체전 보기 — 0040 규칙대로 서버 집계(scrimmage_team_summary)로 그린다. */
+function memberScrimmageBoard(match, rows, preRows, summary, { onRefresh = null } = {}) {
+  const reveal = lineupReveal({
+    kickoffAt: match.kickoff_at,
+    canManage: false,
+    revealMode: match.lineup_reveal_mode || 'auto',
+    revealedAt: match.lineup_revealed_at || null,
+  });
+  if (reveal.locked) return lockedScrimmageNotice({ match, reveal, onReveal: onRefresh });
+  const players = scrimmagePlayers(match, rows, preRows);
+  const saved = applyScrimmageSummary(hydrateTeams(match.scrimmage_teams, players), summary);
+  if (!saved) {
+    return h(
+      'div',
+      { class: 'card scrimmage-inline' },
+      h('p', { class: 'hint-box' }, '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.'),
+    );
+  }
+  const myId = state.profile?.id || null;
+  const myTeam = saved.teams.find(
+    (team) => myId && team.members.some((member) => member.user_id === myId || member.linked_user_id === myId),
+  );
+  const overlap = overlapSummary(saved.teams, recentScrimmagesFor(match));
+  return h(
+    'div',
+    { class: 'card scrimmage-inline' },
+    plabBalanceCard(saved.teams),
+    h(
+      'div',
+      { class: 'plab-team-list' },
+      ...saved.teams.map((team) => plabTeamSummaryCard(team, { mine: team === myTeam, compact: true })),
+    ),
+    overlapLine(overlap),
+  );
+}
+
+/**
+ * 팀 → 라인업 탭에서 자체전(`match_type === 'scrimmage'`) 경기를 고르면 1Q~4Q 쿼터 보드 대신
+ * 이 보드를 바로 이 탭 안에 그린다 (web-0.22.1).
+ *   · 운영진: 상단 '팀원에게는 10분 전(HH:MM) 공개 + 지금 공개' 배너를 그대로 두고,
+ *     그 아래에 2/3팀 선택 · 8색 조끼 · 팀 자동 배분 · 팀별 명단/티어 비율/밸런스 · 저장
+ *     (openScrimmageSheet와 같은 편집 보드 본체를 인라인으로 쓴다).
+ *   · 일반 팀원: 10분 전 전에는 잠금 안내, 공개 후에는 저장된 팀을 서버 집계(0040)로 그린다.
+ */
+export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null, onSaved = null, onRefresh = null } = {}) {
+  if (!canManage()) return memberScrimmageBoard(match, rows, preRows, summary, { onRefresh });
+
+  let revealMode = match.lineup_reveal_mode || 'auto';
+  let revealedAt = match.lineup_revealed_at || null;
+  const board = createScrimmageBoard(match, rows, { preRows, onSaved, againLabel: '팀 자동 배분' });
+  const holder = h('div', { class: 'card scrimmage-inline' });
+
+  function draw() {
+    const reveal = lineupReveal({ kickoffAt: match.kickoff_at, canManage: true, revealMode, revealedAt });
+    const banner = lineupRevealBanner({
+      match,
+      reveal,
+      onChanged: (next) => {
+        revealMode = next;
+        revealedAt = next === 'now' ? new Date().toISOString() : null;
+        draw();
+      },
+    });
+    mount(holder, banner, board.el, board.footer);
+  }
+
+  draw();
+  return holder;
 }
 
 // ---------------------------------------------------------------------------
