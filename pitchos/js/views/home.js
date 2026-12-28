@@ -16,6 +16,8 @@ import {
   pitches as pitchesApi,
   venues as venuesApi,
   sessions as sessionsApi,
+  matchPreMemberRsvps,
+  teamPreMembers,
 } from '../api.js';
 import { HOME_AD_BANNER, KAKAO_JS_KEY } from '../config.js';
 import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap, selectTeam } from '../store.js';
@@ -49,6 +51,12 @@ import {
 } from '../lib/rosterImport.js';
 import { tierOf } from '../lib/positions.js';
 import { canSeeTier } from '../lib/tiers.js';
+import {
+  combineRsvpRows,
+  describePreRsvpCounts,
+  preMemberChecklist,
+  preRsvpPlayerRows,
+} from '../lib/preRsvps.js';
 import { matchTiming } from '../lib/quarters.js';
 import {
   HOME_SECTIONS,
@@ -98,6 +106,9 @@ import { openWatchUpload } from './records.js';
 import { matchReviewCard, matchPraiseCard } from './reviewPraise.js';
 
 const rsvpCache = new Map();
+// 0043: 경기별 가입 전 팀원 참석 투표(match_pre_member_rsvp_directory) 캐시.
+// 0043 이전 서버면 api가 빈 배열을 돌려주므로 화면은 가입 팀원 투표만 그린다.
+const preRsvpCache = new Map();
 
 // 경기별 내 기록 요약(거리·최고속도·스프린트·활동시간). 홈의 '지난 경기' 카드와
 // 경기 상세 한 줄 지표가 같은 값을 쓴다 — 한 번 읽으면 기억한다.
@@ -180,6 +191,14 @@ export async function loadRsvps(matchId, force = false) {
   if (!force && rsvpCache.has(matchId)) return rsvpCache.get(matchId);
   const rows = (await matchesApi.rsvps(matchId)) || [];
   rsvpCache.set(matchId, rows);
+  return rows;
+}
+
+/** 0043: 가입 전 팀원 투표 — 서버에 0043이 없으면 빈 배열(화면은 가입 팀원 투표만). */
+export async function loadPreRsvps(matchId, force = false) {
+  if (!force && preRsvpCache.has(matchId)) return preRsvpCache.get(matchId);
+  const rows = (await matchPreMemberRsvps.list(matchId).catch(() => [])) || [];
+  preRsvpCache.set(matchId, rows);
   return rows;
 }
 
@@ -373,6 +392,135 @@ function attendanceBlock(rows, onOpen) {
       c.late ? h('span', null, h('i', { class: 'legend-dot warn' }), `지각 ${c.late}`) : null,
       h('span', null, h('i', { class: 'legend-dot muted' }), `미정 ${c.maybe}`),
       h('span', null, h('i', { class: 'legend-dot bad' }), `불참 ${c.declined}`),
+    ),
+  );
+}
+
+/**
+ * 0043: 운영진용 — 가입 전 팀원(계정 없음)의 참석 상태를 대신 체크하는 카드.
+ *   · 이름을 누르면 참석/지각/미정/불참/미응답(지우기)을 고르는 시트가 열린다.
+ *   · 저장은 matchPreMemberRsvps.save(운영진 RLS + 같은 팀 guard 트리거).
+ *   · 일반 팀원에게는 이 카드를 그리지 않는다 — 읽기 전용 현황은 합산 인원과 투표 현황 목록이다.
+ *   · 티어는 이 카드에 그리지 않는다(0040).
+ */
+function preMemberAttendanceCard(match, preMembers, preRsvps, { onChanged } = {}) {
+  const list = preMemberChecklist(preMembers, preRsvps, state.members);
+  if (!list.length) return null;
+  const answered = list.filter((item) => item.status).map((item) => ({ status: item.status, is_pre_member: true }));
+  const summary = describePreRsvpCounts(answered) || '아직 체크한 팀원이 없습니다';
+  const saving = new Set();
+
+  const openStatusSheet = (item) => {
+    const sheet = openSheet({
+      title: `${item.name} 참석 상태`,
+      subtitle: '가입 전 팀원 — 운영진이 대신 체크합니다.',
+      render: (body) => {
+        body.appendChild(
+          h(
+            'div',
+            { class: 'stack' },
+            h(
+              'div',
+              { class: 'vote-seg' },
+              ...VOTE_CHOICES.map((choice) =>
+                h(
+                  'button',
+                  {
+                    class: `vote-btn vote-${choice.tone}${item.status === choice.status ? ' is-active' : ''}`,
+                    type: 'button',
+                    onclick: async (event) => {
+                      const target = event.currentTarget;
+                      if (saving.has(item.preMemberId)) return;
+                      saving.add(item.preMemberId);
+                      target.disabled = true;
+                      try {
+                        await matchPreMemberRsvps.save(match.id, item.preMemberId, choice.status);
+                        preRsvpCache.delete(match.id);
+                        toast(`${item.name}님을 ${choice.label}으로 체크했습니다.`, { kind: 'ok' });
+                        sheet.close();
+                        onChanged?.();
+                      } catch (error) {
+                        saving.delete(item.preMemberId);
+                        target.disabled = false;
+                        toast(error.message, { kind: 'error', ms: 4200 });
+                      }
+                    },
+                  },
+                  icon(choice.iconName, { size: 16 }),
+                  choice.label,
+                ),
+              ),
+            ),
+            item.status
+              ? button('미응답으로 지우기', {
+                  kind: 'ghost',
+                  block: true,
+                  iconName: 'x',
+                  onClick: async () => {
+                    if (saving.has(item.preMemberId)) return;
+                    saving.add(item.preMemberId);
+                    try {
+                      await matchPreMemberRsvps.clear(match.id, item.preMemberId);
+                      preRsvpCache.delete(match.id);
+                      toast(`${item.name}님의 체크를 지웠습니다.`, { kind: 'ok' });
+                      sheet.close();
+                      onChanged?.();
+                    } catch (error) {
+                      saving.delete(item.preMemberId);
+                      toast(error.message, { kind: 'error', ms: 4200 });
+                    }
+                  },
+                })
+              : null,
+            h(
+              'p',
+              { class: 'hint-box' },
+              '가입 전 팀원의 참석 체크는 자체전 팀 배정(티어 포함)과 참석 인원 합산에 바로 반영됩니다.',
+            ),
+          ),
+        );
+      },
+    });
+  };
+
+  return card(
+    h(
+      'div',
+      { class: 'card-head' },
+      h('h3', { class: 'card-title' }, '가입 전 팀원 참석'),
+      h('span', { class: 'card-sub' }, `${list.length}명`),
+    ),
+    h('p', { class: 'field-hint' }, `${summary}. 이름을 누르면 참석 상태를 바꿀 수 있습니다.`),
+    h(
+      'div',
+      { class: 'list premem-rsvp-list' },
+      ...list.map((item) =>
+        h(
+          'button',
+          {
+            class: 'member-row premem-rsvp-row',
+            type: 'button',
+            dataset: { preMember: item.preMemberId },
+            onclick: () => openStatusSheet(item),
+          },
+          personAvatar(item.preMember, { size: 34 }),
+          h(
+            'div',
+            { class: 'member-main' },
+            h('span', { class: 'member-name' }, item.name),
+            h(
+              'span',
+              { class: 'member-meta' },
+              [item.position || '포지션 미지정', item.rsvp ? '운영진 체크' : '미응답'].join(' · '),
+            ),
+          ),
+          badge(
+            item.status ? fmt.lateText(item.status, null) : '미응답',
+            item.status ? fmt.RSVP_TONE[item.status] || 'muted' : 'muted',
+          ),
+          icon('chevron', { size: 16, className: 'chev' }),
+        ),
+      ),
     ),
   );
 }
@@ -1066,19 +1214,41 @@ export async function openMatchSheet(match, ctx) {
     render: async (body) => {
       async function draw() {
         mount(body, spinner('경기 정보를 불러오는 중…'));
-        const [rsvps, lineups, scrimmageSummary] = await Promise.all([
+        const manager = canManage();
+        const [rsvps, preRsvps, lineups, scrimmageSummary] = await Promise.all([
           loadRsvps(match.id, true),
+          loadPreRsvps(match.id, true),
           matchesApi.lineups(match.id),
           // 0040: 일반 팀원에게는 남의 개인 티어가 NULL로 내려온다 — 팀 비율·평균·밸런스는
           // 서버 집계(scrimmage_team_summary)로 그린다. 운영진·자체전이 아니면 부르지 않는다.
-          !canManage() && isScrimmage(match) && match.scrimmage_teams
+          !manager && isScrimmage(match) && match.scrimmage_teams
             ? matchesApi.scrimmageSummary(match.id).catch(() => null)
             : Promise.resolve(null),
         ]);
-        const c = counts(rsvps);
-        const manager = canManage();
+        // 0043: 가입 팀원 투표 + 가입 전 팀원 투표(운영진 대리 체크)를 합산한다.
+        // 활동 중인 팀원 계정에 이미 연결된 가입 전 명단 행은 중복이므로 빠진다.
+        const attendance = combineRsvpRows(rsvps, preRsvps, state.members);
+        // 운영진에게는 가입 전 팀원 명단(체크 대상)도 읽는다. 0043 이전 서버면 available()이 false라
+        // 카드를 숨기고, 0032가 없으면 빈 목록이 된다.
+        let preMembers = [];
+        const team = currentTeam();
+        if (manager && team?.id && matchPreMemberRsvps.available()) {
+          try {
+            preMembers = (await teamPreMembers.list(team.id)) || [];
+          } catch {
+            preMembers = [];
+          }
+          if (!preMembers.length && preRsvps.length) {
+            preMembers = preRsvps.map((row) => ({
+              id: row.pre_member_id,
+              name: row.name,
+              position: row.position,
+              linked_user_id: row.linked_user_id,
+            }));
+          }
+        }
         const closed = isClosed(match);
-        const rows = [...rsvps].sort((a, b) => {
+        const rows = [...attendance].sort((a, b) => {
           const order = { going: 0, late: 1, maybe: 2, declined: 3, no_response: 4 };
           return (order[a.status] ?? 5) - (order[b.status] ?? 5);
         });
@@ -1115,8 +1285,16 @@ export async function openMatchSheet(match, ctx) {
             card(
               h('h3', { class: 'card-title' }, '내 투표'),
               voteControl(match, rsvps, draw),
-              attendanceBlock(rsvps),
+              attendanceBlock(attendance),
             ),
+            manager && preMembers.length
+              ? preMemberAttendanceCard(match, preMembers, preRsvps, {
+                  onChanged: () => {
+                    draw();
+                    void ctx.render();
+                  },
+                })
+              : null,
             quarterCard(match, { onChanged: () => draw() }),
             isScrimmage(match)
               ? scrimmageCard(match, rsvps, {
@@ -1125,6 +1303,7 @@ export async function openMatchSheet(match, ctx) {
                     void ctx.render();
                   },
                   summary: scrimmageSummary,
+                  preRows: preRsvps,
                 })
               : null,
             // 경기 리뷰(별점 + 한줄 의견, 운영진 전용 토글) · 칭찬 카드(익명 배지 + 내가 받은 칭찬).
@@ -1133,7 +1312,7 @@ export async function openMatchSheet(match, ctx) {
             matchPraiseCard(match),
             section(
               '투표 현황',
-              h('span', { class: 'section-note' }, `${rsvps.length}명`),
+              h('span', { class: 'section-note' }, `${attendance.length}명`),
               h(
                 'div',
                 { class: 'list' },
@@ -1151,6 +1330,7 @@ export async function openMatchSheet(match, ctx) {
                             { class: 'member-name' },
                             row.display_name,
                             row.user_id === state.profile?.id ? h('span', { class: 'me-tag' }, '나') : null,
+                            row.is_pre_member ? h('span', { class: 'me-badge is-guest' }, '가입 전') : null,
                           ),
                           h(
                             'span',
@@ -2206,20 +2386,36 @@ function quarterCard(match, { onChanged = null } = {}) {
 // Scrimmage teams (자체전 자동 팀 짜기)
 // ---------------------------------------------------------------------------
 
-/** 투표 행 + 팀원 정보(티어·넓은 포지션)를 자동 배분 입력으로. */
-function scrimmagePlayers(match, rows) {
+/**
+ * 투표 행 + 팀원 정보(티어·넓은 포지션)를 자동 배분 입력으로.
+ * 0043: 가입 전 팀원의 참석 투표(preRows)도 함께 넣는다 — 이 팀에 아직 가입하지 않았어도
+ * 티어(뷰가 0040 규칙으로 내려준 값: 운영진은 실제 값, 일반 팀원은 NULL)와 포지션으로
+ * 자동 팀 배정·스왑·비율 막대·밸런스 계산에 들어간다. 선수 id는 가입 전 명단 id다.
+ */
+function scrimmagePlayers(match, rows, preRows = []) {
   const members = memberMap();
-  return normalizePlayers(rows, {
+  const memberPlayers = normalizePlayers(rows, {
     includeLate: true,
     tierOf: (userId) => members.get(userId)?.tier,
     positionOf: (row) => members.get(row.user_id)?.position || row.position,
   });
+  const prePlayers = normalizePlayers(preRsvpPlayerRows(preRows, { members: state.members }), {
+    includeLate: true,
+  });
+  return [...memberPlayers, ...prePlayers];
 }
 
 function tierBadge(player) {
   if (!player.tier) return h('span', { class: 'tier-badge is-empty' }, '티어');
   const meta = tierOf(player.tier);
   return h('span', { class: `tier-badge t-${player.tier}` }, meta?.label || player.tier);
+}
+
+/** 0043: 자체전 선수 이름 옆 표시 — CSV로 올린 용병, 또는 계정 없이 운영진이 체크한 가입 전 팀원. */
+function playerKindBadge(player) {
+  if (player?.guest) return h('span', { class: 'me-badge is-guest' }, '용병');
+  if (player?.is_pre_member) return h('span', { class: 'me-badge is-guest' }, '가입 전');
+  return null;
 }
 
 function jerseyDot(color) {
@@ -2302,7 +2498,7 @@ function plabRosterList(team, { compact = false } = {}) {
           'span',
           { class: 'plab-roster-name' },
           player.name,
-          player.guest ? h('span', { class: 'me-badge is-guest' }, '용병') : null,
+          playerKindBadge(player),
         ),
         // 0040: 일반 팀원은 자기 줄에만 티어 배지를 본다(남의 줄·팀 비율은 그대로).
         canSeeTier(player, { canManage: manager, myUserId: myId }) ? tierBadge(player) : null,
@@ -2460,9 +2656,9 @@ function downloadRosterTemplateFile() {
 }
 
 /** 경기 상세의 자체전 팀 카드. 저장된 편성이 있으면 팀원 누구나 자기 조끼를 본다. */
-function scrimmageCard(match, rows, { onSaved, summary = null } = {}) {
+function scrimmageCard(match, rows, { onSaved, summary = null, preRows = [] } = {}) {
   const manager = canManage();
-  const players = scrimmagePlayers(match, rows);
+  const players = scrimmagePlayers(match, rows, preRows);
   // 0040: 일반 팀원은 남의 티어가 NULL이므로, 서버 집계(summary)를 얹어 팀 비율·평균·밸런스를 유지한다.
   const saved = applyScrimmageSummary(hydrateTeams(match.scrimmage_teams, players), summary);
   const recent = recentScrimmagesFor(match);
@@ -2537,7 +2733,7 @@ function scrimmageCard(match, rows, { onSaved, summary = null } = {}) {
           button('명단 올리기(CSV)', {
             kind: 'soft',
             iconName: 'upload',
-            onClick: () => openRosterImportSheet(match, rows, { onSaved }),
+            onClick: () => openRosterImportSheet(match, rows, { onSaved, preRows }),
           }),
         )
       : null,
@@ -2547,7 +2743,7 @@ function scrimmageCard(match, rows, { onSaved, summary = null } = {}) {
           block: true,
           iconName: 'sparkles',
           disabled: players.length < 2,
-          onClick: () => openScrimmageSheet(match, rows, { onSaved }),
+          onClick: () => openScrimmageSheet(match, rows, { onSaved, preRows }),
         })
       : null,
     manager ? (headline ? h('p', { class: 'field-hint' }, `${headline}. 팀원에게는 ${revealText}에 공개됩니다.`) : null) : null,
@@ -2559,7 +2755,7 @@ function scrimmageCard(match, rows, { onSaved, summary = null } = {}) {
  * 미리보기(인원·티어·포지션·경고) → 확인하면 ① 팀원 티어·포지션 일괄 반영,
  * ② 용병까지 포함한 자동 팀 짜기 시트를 바로 연다.
  */
-function openRosterImportSheet(match, rows, { onSaved } = {}) {
+function openRosterImportSheet(match, rows, { onSaved, preRows = [] } = {}) {
   const team = currentTeam();
   const teamId = team?.id;
   if (!teamId) return;
@@ -2665,7 +2861,7 @@ function openRosterImportSheet(match, rows, { onSaved } = {}) {
       if (targets.length) await loadMembers(teamId);
       const players = buildScrimmageRoster(plan, { statusOf: (userId) => rsvpStatusOf(rows, userId) });
       sheet.close();
-      openScrimmageSheet(match, rows, { onSaved, imported: players });
+      openScrimmageSheet(match, rows, { onSaved, imported: players, preRows });
       toast(
         targets.length
           ? `${targets.length}명의 티어·포지션을 반영했습니다. 이 명단으로 팀을 짜세요.`
@@ -2715,8 +2911,8 @@ function openRosterImportSheet(match, rows, { onSaved } = {}) {
  * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증). 최근 자체전 편성이 있으면
  * 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
  */
-function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
-  const all = scrimmagePlayers(match, rows);
+function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [] } = {}) {
+  const all = scrimmagePlayers(match, rows, preRows);
   const recent = recentScrimmagesFor(match);
   const savedPayload = match.scrimmage_teams || null;
   let includeLate = savedPayload?.includeLate !== false;
@@ -2874,7 +3070,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null } = {}) {
                 h(
                   'span',
                   { class: 'scrimmage-player-main' },
-                  h('span', { class: 'scrimmage-player-name' }, player.name, player.guest ? h('span', { class: 'me-badge is-guest' }, '용병') : null),
+                  h('span', { class: 'scrimmage-player-name' }, player.name, playerKindBadge(player)),
                   h(
                     'span',
                     { class: 'scrimmage-player-meta' },
@@ -3098,7 +3294,7 @@ async function upcomingSection(team, content, ctx, upcoming) {
     return;
   }
 
-  const rows = rsvpCache.get(next.id) || [];
+  const rows = combineRsvpRows(rsvpCache.get(next.id) || [], preRsvpCache.get(next.id) || [], state.members);
   // 구장 사진이 있으면 히어로 배경으로 쓴다(없으면 코트 그림 + '기본 이미지').
   let nextVenue = null;
   if (next.venue_id) {
@@ -3127,9 +3323,14 @@ async function upcomingSection(team, content, ctx, upcoming) {
         'div',
         { class: 'list v12-upcoming' },
         ...upcoming.slice(1).map((match) =>
-          matchRow(match, rsvpCache.get(match.id) || [], () => openMatchSheet(match, ctx), {
-            onEdit: canManage() ? () => openEditMatch(ctx, match) : null,
-          }),
+          matchRow(
+            match,
+            combineRsvpRows(rsvpCache.get(match.id) || [], preRsvpCache.get(match.id) || [], state.members),
+            () => openMatchSheet(match, ctx),
+            {
+              onEdit: canManage() ? () => openEditMatch(ctx, match) : null,
+            },
+          ),
         ),
       ),
     );
@@ -3477,6 +3678,7 @@ async function build(root, ctx) {
         canManage() ? iconButton('plus', '경기 만들기', () => openCreateMatch(ctx)) : null,
         iconButton('refresh', '새로고침', () => {
           rsvpCache.clear();
+          preRsvpCache.clear();
           ctx.render();
         }),
       ],
@@ -3499,7 +3701,11 @@ async function build(root, ctx) {
   await loadMatches(team.id);
   const now = Date.now();
   const { upcoming } = splitMatches(state.matches, now, { isMine: (match) => isScrimmageMatch(match) });
-  await Promise.all(upcoming.slice(0, 4).map((match) => loadRsvps(match.id).catch(() => [])));
+  await Promise.all(
+    upcoming.slice(0, 4).map((match) =>
+      Promise.all([loadRsvps(match.id).catch(() => []), loadPreRsvps(match.id).catch(() => [])]),
+    ),
+  );
 
   // ⓪ 홈 맨 위 광고 배너(자체 배너 · 자리는 #home-ad-slot 고정).
   const ad = homeAdBanner(team);

@@ -127,12 +127,16 @@ export function tierKeyOf(value) {
  *   · 그 밖의 일반 팀원                           → 남의 티어는 숨긴다
  * 서버(team_member_directory · team_pre_member_directory)도 같은 규칙으로
  * 남의 tier를 NULL로 내려준다 — 화면은 이 함수로 한 번 더 가린다.
- * 팀원 행은 user_id, 가입 전 명단 행은 linked_user_id를 쓴다.
+ * 팀원 행은 user_id, 가입 전 명단 행은 linked_user_id를 쓴다. 0043의 자체전 가입 전
+ * 선수는 선수 id 자리에 pre_member_id(user_id)를 두고 linked_user_id도 함께 단다 —
+ * 둘 중 하나라도 내 계정(myUserId)과 같으면 본인이다.
  */
 export function canSeeTier(member, { canManage = false, myUserId = null } = {}) {
   if (canManage) return true;
   if (myUserId === null || myUserId === undefined || myUserId === '') return false;
-  const ownerId = member?.user_id ?? member?.linked_user_id ?? null;
-  if (ownerId === null || ownerId === undefined || ownerId === '') return false;
-  return String(ownerId) === String(myUserId);
+  if (!member) return false;
+  const ids = [member.user_id, member.linked_user_id].filter(
+    (id) => id !== null && id !== undefined && id !== '',
+  );
+  return ids.some((id) => String(id) === String(myUserId));
 }

@@ -39,20 +39,29 @@ export function groupOf(position) {
 /**
  * 투표 행 + 팀원 정보를 선수 목록으로 바꾼다.
  * @param {Array} rows  match_rsvp_directory 행 (status, user_id, display_name, position …)
+ *   또는 0043 가입 전 팀원 투표 행(pre_member_id → user_id 자리, row.tier 마스킹 값 그대로)
  * @param {Object} options { includeLate=true, tierOf: (userId)=>tier, positionOf: (row)=>broad }
  */
 export function normalizePlayers(rows, { includeLate = true, tierOf = null, positionOf = null } = {}) {
   return (rows || [])
     .filter((row) => row && (row.status === 'going' || (includeLate && row.status === 'late')))
-    .map((row) => ({
-      user_id: row.user_id,
-      name: row.display_name || '팀원',
-      status: row.status,
-      tier: (tierOf ? tierOf(row.user_id) : row.tier) || null,
-      position: groupOf(positionOf ? positionOf(row) : row.position),
-      score: tierScore(tierOf ? tierOf(row.user_id) : row.tier),
-      row,
-    }));
+    .map((row) => {
+      const tier = (tierOf ? tierOf(row.user_id) : row.tier) || null;
+      return {
+        user_id: row.user_id,
+        name: row.display_name || row.name || '팀원',
+        status: row.status,
+        tier,
+        position: groupOf(positionOf ? positionOf(row) : row.position),
+        score: tierScore(tier),
+        // 0043: 가입 전 팀원 선수면 pre_member_id·linked_user_id를 달아 둔다.
+        // (user_id 자리에 pre_member_id를 쓰므로 자체전 편성의 선수 id는 그대로 겹치지 않는다)
+        pre_member_id: row.pre_member_id || null,
+        linked_user_id: row.linked_user_id ?? null,
+        is_pre_member: Boolean(row.pre_member_id || row.is_pre_member),
+        row,
+      };
+    });
 }
 
 function average(total, count) {

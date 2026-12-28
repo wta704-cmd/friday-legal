@@ -1541,6 +1541,151 @@ export const teamPreMembers = {
   },
 };
 
+// ---------------------------------------------------------------------------
+// 가입 전 팀원 경기 참석 투표 (0043 match_pre_member_rsvps)
+// ---------------------------------------------------------------------------
+// 계정이 없는 가입 전 팀원(team_pre_members)의 참석을 운영진이 대신 체크한다.
+// 읽기는 0040 규칙대로 tier 가 마스킹된 뷰(match_pre_member_rsvp_directory)로,
+// 쓰기는 운영진만 — RLS(같은 경기 운영진)와 guard 트리거(같은 팀 확인)가 판단한다.
+//
+// 0043이 아직 운영 서버에 없으면(PGRST205 — 뷰·테이블 없음) 조회는 빈 배열로
+// 돌려주고, 저장은 `pre_member_rsvps_unavailable` 오류로 바꾼다. 화면은 가입한
+// 팀원 투표만 그대로 보여 주고 가입 전 팀원 칸을 숨긴다(앱이 깨지지 않는다).
+
+const PRE_RSVP_VIEW = 'match_pre_member_rsvp_directory';
+const PRE_RSVP_COLUMNS =
+  'match_id,pre_member_id,status,note,responded_at,updated_by,team_id,name,linked_user_id,role,tier,position,position_soccer,position_futsal,jersey_number';
+const PRE_RSVP_TABLE_COLUMNS = 'match_id,pre_member_id,status,note,responded_at,updated_by';
+const PRE_RSVP_STATUSES = ['going', 'late', 'maybe', 'declined'];
+let preRsvpSchemaMissing = false;
+
+function preRsvpUnavailable(error) {
+  warnSchema('가입 전 팀원 투표 실패(0043 이전 서버)', error);
+  return new ApiError('가입 전 팀원 투표는 지금은 저장할 수 없어요. 잠시 후 다시 시도해 주세요.', {
+    status: 409,
+    code: 'pre_member_rsvps_unavailable',
+    body: error?.body || null,
+  });
+}
+
+function isPreRsvpSchemaMissing(error) {
+  return (
+    isMissingRelation(error, PRE_RSVP_VIEW) ||
+    isMissingRelation(error, 'match_pre_member_rsvps') ||
+    isMissingColumn(error)
+  );
+}
+
+function cleanPreRsvpStatus(value) {
+  const status = String(value ?? '').trim().toLowerCase();
+  return PRE_RSVP_STATUSES.includes(status) ? status : null;
+}
+
+export const matchPreMemberRsvps = {
+  /** 0043 서버인가 — 첫 조회가 서버 없음(PGRST205)을 확인하면 false가 된다. */
+  available() {
+    return !preRsvpSchemaMissing;
+  },
+
+  /** 경기 한 건의 가입 전 팀원 투표 목록(같은 경기 팀원 전체, tier는 0040 마스킹). 0043 이전 서버면 []. */
+  list(matchId) {
+    if (preRsvpSchemaMissing) return Promise.resolve([]);
+    return request(
+      `/${PRE_RSVP_VIEW}${qs({
+        match_id: `eq.${matchId}`,
+        select: PRE_RSVP_COLUMNS,
+        order: 'name.asc',
+      })}`,
+    )
+      .then((rows) => (Array.isArray(rows) ? rows : []))
+      .catch((error) => {
+        if (isPreRsvpSchemaMissing(error)) {
+          preRsvpSchemaMissing = true;
+          warnSchema('가입 전 팀원 투표 조회(0043 이전 서버)', error);
+          return [];
+        }
+        throw error;
+      });
+  },
+
+  /** 운영진만 — 한 명의 참석 상태를 저장(없으면 새로, 있으면 바꾼다). */
+  save(matchId, preMemberId, status) {
+    if (preRsvpSchemaMissing) return Promise.reject(preRsvpUnavailable());
+    const clean = cleanPreRsvpStatus(status);
+    if (!clean) return Promise.reject(new ApiError('참석 상태를 확인해 주세요.', { status: 400, code: 'invalid_status' }));
+    return request(
+      `/match_pre_member_rsvps${qs({
+        on_conflict: 'match_id,pre_member_id',
+        select: PRE_RSVP_TABLE_COLUMNS,
+      })}`,
+      {
+        method: 'POST',
+        body: { match_id: matchId, pre_member_id: preMemberId, status: clean },
+        prefer: 'resolution=merge-duplicates,return=representation',
+      },
+    )
+      .then((rows) => (Array.isArray(rows) ? rows[0] || null : rows || null))
+      .catch((error) => {
+        if (isPreRsvpSchemaMissing(error)) {
+          preRsvpSchemaMissing = true;
+          throw preRsvpUnavailable(error);
+        }
+        throw error;
+      });
+  },
+
+  /**
+   * 운영진만 — 여러 명의 참석 상태를 한 번에 저장(일괄 반영).
+   * @param {Array<{preMemberId:string,status:string,note?:string}>} entries
+   */
+  saveMany(matchId, entries = []) {
+    if (preRsvpSchemaMissing) return Promise.reject(preRsvpUnavailable());
+    const rows = (entries || [])
+      .map((entry) => ({
+        match_id: matchId,
+        pre_member_id: entry?.preMemberId || null,
+        status: cleanPreRsvpStatus(entry?.status),
+        note: entry?.note ?? null,
+      }))
+      .filter((row) => row.pre_member_id && row.status);
+    if (!rows.length) return Promise.resolve([]);
+    return request(
+      `/match_pre_member_rsvps${qs({
+        on_conflict: 'match_id,pre_member_id',
+        select: PRE_RSVP_TABLE_COLUMNS,
+      })}`,
+      {
+        method: 'POST',
+        body: rows,
+        prefer: 'resolution=merge-duplicates,return=representation',
+      },
+    )
+      .then((data) => (Array.isArray(data) ? data : []))
+      .catch((error) => {
+        if (isPreRsvpSchemaMissing(error)) {
+          preRsvpSchemaMissing = true;
+          throw preRsvpUnavailable(error);
+        }
+        throw error;
+      });
+  },
+
+  /** 운영진만 — 체크를 지워 다시 미응답으로 돌린다. */
+  clear(matchId, preMemberId) {
+    if (preRsvpSchemaMissing) return Promise.reject(preRsvpUnavailable());
+    return request(
+      `/match_pre_member_rsvps${qs({ match_id: `eq.${matchId}`, pre_member_id: `eq.${preMemberId}` })}`,
+      { method: 'DELETE', prefer: 'return=minimal' },
+    ).catch((error) => {
+      if (isPreRsvpSchemaMissing(error)) {
+        preRsvpSchemaMissing = true;
+        throw preRsvpUnavailable(error);
+      }
+      throw error;
+    });
+  },
+};
+
 const BOARD_COLUMNS =
   'id,author_id,author_name,author_avatar,author_preset,category,sport,region_sido,region_sigungu,match_date,start_time,venue_name,venue_address,price,title,body,contact_info,status,created_at,updated_at';
 
