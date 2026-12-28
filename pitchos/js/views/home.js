@@ -29,16 +29,21 @@ import { addressText, directionsOptions, openDirections } from '../lib/venueLink
 import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl, copyToClipboard } from '../lib/share.js';
 import { calibrationPrefill, calibrationSummary } from '../lib/venueShare.js';
 import {
+  TEAM_PALETTE,
   applyScrimmageSummary,
   buildTeams,
+  defaultTeamColor,
   describeOverlap,
   describeSpread,
   hydrateTeams,
   normalizePlayers,
   overlapSummary,
+  paletteFor,
   recentScrimmageTeams,
+  recolorTeam,
   swapPlayers,
   teamBalance,
+  teamColorsFor,
   tierMix,
 } from '../lib/scrimmage.js';
 import {
@@ -2920,14 +2925,35 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
   let variant = 0;
   let selection = null;
   let saving = false;
+  let colorPicker = null; // 조끼 색 고르기를 펼친 팀 자리(index)
+  let teamKeys = null; // 팀 자리별로 고른 조끼 색 key — 다시 짜기·팀 수 변경에도 유지한다
 
   function roster() {
     if (imported) return imported;
     return includeLate ? all : all.filter((player) => player.status === 'going');
   }
 
+  /** 지금 팀 목록의 색 key를 자리별로 기억한다. */
+  function rememberTeamKeys(teams) {
+    teamKeys = (teams || []).map((team, index) => paletteFor(team)?.key || defaultTeamColor(index).key);
+  }
+
   function split() {
-    return buildTeams(roster(), { teamCount, variant, recentTeams: recent });
+    return buildTeams(roster(), { teamCount, variant, recentTeams: recent, teamKeys });
+  }
+
+  /** 팀 하나의 조끼 색을 바꾼다 — 기본 이름·카드 배경·조끼 점·팔레트 표시가 바로 바뀌고, 저장할 때 새 색이 실린다. */
+  function changeTeamColor(teamIndex, key) {
+    const preset = paletteFor(key);
+    if (!preset || !result.teams[teamIndex]) return;
+    const current = teamKeys || result.teams.map((team, index) => paletteFor(team)?.key || defaultTeamColor(index).key);
+    const nextKeys = [...current];
+    while (nextKeys.length < result.teams.length) nextKeys.push(defaultTeamColor(nextKeys.length).key);
+    nextKeys[teamIndex] = preset.key;
+    teamKeys = nextKeys;
+    result = { ...result, teams: recolorTeam(result.teams, teamIndex, preset.key) };
+    colorPicker = null;
+    draw();
   }
 
   /** 저장 제한 사유 — 서버는 참석(참석·지각) 투표한 팀원만 편성에 넣는다. */
@@ -2958,8 +2984,13 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
     };
   }
 
-  let result = restoredSplit() || split();
+  const restored = restoredSplit();
+  if (restored) rememberTeamKeys(restored.teams);
+  // 저장된 편성이 지금 참석자와 달라 새로 짜더라도, 예전에 고른 조끼 색은 같은 자리에 이어 쓴다.
+  else if (Array.isArray(savedPayload?.teams) && savedPayload.teams.length === teamCount) rememberTeamKeys(savedPayload.teams);
+  let result = restored || split();
   teamCount = result.teams.length;
+  if (!teamKeys) teamKeys = teamColorsFor(teamCount).map((item) => item.key);
   const grid = h('div', { class: 'scrimmage-grid' });
   const balanceHost = h('div', { class: 'plab-balance-host' });
   const summaryLabel = h('span', { class: 'section-note' });
@@ -2973,6 +3004,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
     onClick: () => {
       variant += 1;
       selection = null;
+      colorPicker = null;
       result = split();
       draw(true);
     },
@@ -3032,11 +3064,14 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
     const mix = tierMix(team.members);
     // 0040: 개인 티어 배지는 운영진·본인 줄에만(이 시트는 운영진이 열지만 화면 규칙을 한 번 더 지킨다).
     const viewer = { canManage: canManage(), myUserId: state.profile?.id };
+    // 팀 헤더의 색 칩을 누르면 8색 조끼 팔레트가 펼쳐지고, 고르는 즉시 팀에 반영된다.
+    const preset = paletteFor(team);
+    const pickerOpen = colorPicker === teamIndex;
     return h(
       'div',
       {
-        class: 'scrimmage-team plab-team-card is-sheet',
-        dataset: { team: String(teamIndex) },
+        class: `scrimmage-team plab-team-card is-sheet`,
+        dataset: { team: String(teamIndex), color: preset?.key || team.key || '' },
         style: { background: `color-mix(in srgb, ${team.color} 8%, #fff)`, '--team-color': team.color },
       },
       h(
@@ -3044,9 +3079,46 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
         { class: 'scrimmage-team-head plab-team-head' },
         jerseyDot(team.color),
         h('span', { class: 'scrimmage-team-name plab-team-name' }, team.name),
+        h(
+          'button',
+          {
+            class: `team-color-chip${pickerOpen ? ' is-open' : ''}`,
+            type: 'button',
+            'aria-expanded': pickerOpen ? 'true' : 'false',
+            'aria-label': `${team.name} 조끼 색 바꾸기`,
+            onclick: () => {
+              colorPicker = pickerOpen ? null : teamIndex;
+              draw();
+            },
+          },
+          h('span', null, preset ? preset.label : '팀 색'),
+          icon('chevronDown', { size: 14 }),
+        ),
         h('span', { class: 'scrimmage-team-stat plab-team-avg' }, `평균 ${avgText(team.avg)}`),
         h('span', { class: 'scrimmage-team-count plab-team-count' }, `${team.count}명`),
       ),
+      pickerOpen
+        ? h(
+            'div',
+            { class: 'team-color-picker', role: 'group', 'aria-label': `${team.name} 조끼 색 고르기` },
+            ...TEAM_PALETTE.map((item) => {
+              const active = preset?.key === item.key;
+              return h(
+                'button',
+                {
+                  class: `team-swatch${active ? ' is-active' : ''}`,
+                  type: 'button',
+                  'aria-pressed': active ? 'true' : 'false',
+                  'aria-label': `${item.label} 조끼 (${item.name})`,
+                  style: { '--swatch': item.color },
+                  onclick: () => changeTeamColor(teamIndex, item.key),
+                },
+                h('span', { class: 'team-swatch-dot', 'aria-hidden': 'true' }),
+                h('span', { class: 'team-swatch-label' }, item.label),
+              );
+            }),
+          )
+        : null,
       tierMixBar(mix),
       tierMixLegend(mix),
       positionDistribution(team),
@@ -3132,6 +3204,8 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
         key: team.key,
         name: team.name,
         color: team.color,
+        soft: team.soft,
+        text: team.text,
         members: team.members.map((member) => member.user_id),
       })),
     };
@@ -3152,14 +3226,19 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
   const teamSegment = segmentField(
     '팀 수',
     [
-      { value: '2', label: '2팀 (청·백)' },
-      { value: '3', label: '3팀 (청·백·홍)' },
+      { value: '2', label: '2팀' },
+      { value: '3', label: '3팀' },
     ],
     String(teamCount),
     (value) => {
-      teamCount = Number(value) === 3 ? 3 : 2;
+      const nextCount = Number(value) === 3 ? 3 : 2;
+      // 지금 고른 조끼 색은 자리별로 유지하고, 새로 생긴 팀은 기본 색을 준다.
+      const kept = teamKeys || result.teams.map((team, index) => paletteFor(team)?.key || defaultTeamColor(index).key);
+      teamKeys = teamColorsFor(nextCount, kept).map((item) => item.key);
+      teamCount = nextCount;
       variant = 0;
       selection = null;
+      colorPicker = null;
       result = split();
       draw(true);
     },
@@ -3178,6 +3257,7 @@ function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [
             'div',
             { class: 'scrimmage-controls' },
             teamSegment.el,
+            h('p', { class: 'field-hint' }, '팀 이름 옆 색 칩을 누르면 옐로우·주황·검정·청·백·홍·초록·보라 중에서 조끼 색을 고를 수 있어요.'),
             imported
               ? h('p', { class: 'field-hint' }, `올린 명단 ${imported.length}명으로 짜고 있어요. 참석 투표 명단으로 돌아가려면 시트를 닫고 [자동 팀 짜기]를 누르세요.`)
               : h(

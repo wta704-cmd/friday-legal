@@ -2260,3 +2260,104 @@ html[data-theme='dark'] .wiz-tier-desc {
 html[data-theme='dark'] .wizard-footer {
   background: linear-gradient(to top, var(--bg) 72%, transparent);
 }
+
+/* ------------------------------------------------------------------ 자체전 팀 조끼 색 고르기 (web-0.21.1)
+ * 편성 시트의 팀 헤더 안 색 칩(.team-color-chip)을 누르면 8색 조끼 팔레트
+ * (.team-color-picker)가 펼쳐지고, 색 동그라미(.team-swatch-dot)를 고르면 바로 바뀐다.
+ */
+
+.team-color-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+  height: 28px;
+  padding: 0 6px 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ux-line);
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.team-color-chip .icon {
+  opacity: 0.6;
+  transition: transform 0.16s ease;
+}
+
+.team-color-chip.is-open {
+  border-color: var(--team-color, var(--brand));
+  color: var(--ink);
+}
+
+.team-color-chip.is-open .icon {
+  transform: rotate(180deg);
+}
+
+.team-color-picker {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 8px 6px 10px;
+}
+
+.team-swatch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 0 4px;
+  border-radius: 11px;
+  border: 1.5px solid transparent;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.team-swatch:active {
+  transform: scale(0.97);
+}
+
+.team-swatch-dot {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgba(15, 23, 42, 0.18);
+}
+
+.team-swatch.is-active {
+  border-color: var(--swatch);
+  background: color-mix(in srgb, var(--swatch) 12%, #fff);
+  color: var(--ink);
+}
+
+html[data-theme='dark'] .team-color-chip,
+html[data-theme='dark'] .team-swatch {
+  background: var(--surface-2);
+  border-color: var(--line);
+  color: var(--ink-2);
+}
+
+html[data-theme='dark'] .team-color-chip.is-open {
+  border-color: var(--team-color, var(--brand));
+  color: #fff;
+}
+
+html[data-theme='dark'] .team-swatch.is-active {
+  border-color: var(--swatch);
+  background: color-mix(in srgb, var(--swatch) 26%, var(--surface-2));
+  color: #fff;
+}
+
+html[data-theme='dark'] .team-swatch-dot {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.35);
+}

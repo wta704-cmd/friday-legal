@@ -22,13 +22,100 @@ export { TIER_SCORE, UNKNOWN_TIER_SCORE, tierScore };
 /** 포지션 표시 순서(골키퍼 → 수비 → 중원 → 공격 → 미지정). */
 export const POSITION_ORDER = ['GK', 'DF', 'MF', 'FW', '—'];
 
-export const TEAM_PRESETS = [
-  { key: 'blue', name: '청팀', color: '#3B82F6', soft: '#E7F0FE', text: '#1D4ED8' },
-  { key: 'white', name: '백팀', color: '#94A3B8', soft: '#F1F5F9', text: '#475569' },
-  { key: 'red', name: '홍팀', color: '#EF4444', soft: '#FEE9E9', text: '#B91C1C' },
+// 자체전 조끼 색 팔레트(2026-12-28) — 예전에는 청·백·홍 3색 고정이었으나,
+// 운영진이 팀마다 8가지 조끼 색 중에서 골라 바꿀 수 있게 넓혔다.
+// 각 색은 라이트·다크 화면 모두에서 읽히도록 color(조끼 점·막대)와
+// soft(옅은 배경)·text(진한 글자)를 한 벌로 가진다.
+//   · key  : 저장·조회용 식별자(영문 소문자)
+//   · name : 기본 팀 이름(팀 이름을 따로 바꾸지 않았을 때 색을 따라간다)
+//   · label: 색 고르기 칩에 보이는 짧은 색 이름
+//   · 청팀/백팀/홍팀(blue/white/red)은 예전 저장 데이터와 같은 key·name·color를 그대로 둔다.
+export const TEAM_PALETTE = [
+  { key: 'yellow', label: '옐로우', name: '옐로우팀', color: '#FACC15', soft: '#FEF9C3', text: '#854D0E' },
+  { key: 'orange', label: '주황', name: '주황팀', color: '#F97316', soft: '#FFEDD5', text: '#9A3412' },
+  { key: 'black', label: '검정', name: '검정팀', color: '#1F2937', soft: '#E5E7EB', text: '#111827' },
+  { key: 'blue', label: '파랑', name: '청팀', color: '#3B82F6', soft: '#E7F0FE', text: '#1D4ED8' },
+  { key: 'white', label: '흰색', name: '백팀', color: '#94A3B8', soft: '#F1F5F9', text: '#475569' },
+  { key: 'red', label: '빨강', name: '홍팀', color: '#EF4444', soft: '#FEE9E9', text: '#B91C1C' },
+  { key: 'green', label: '초록', name: '초록팀', color: '#22C55E', soft: '#DCFCE7', text: '#166534' },
+  { key: 'purple', label: '보라', name: '보라팀', color: '#8B5CF6', soft: '#EDE9FE', text: '#5B21B6' },
 ];
 
+// 예전 이름 — 3색 고정 시절 코드·시험이 그대로 읽어도 팔레트 전체를 가리킨다.
+export const TEAM_PRESETS = TEAM_PALETTE;
+
+// 팀 수별 기본 색(2026-12-28 요청: 팀 배분 기본을 옐로우·주황·검정으로).
+export const DEFAULT_TEAM_KEYS = ['yellow', 'orange', 'black'];
+
 export const TEAM_COUNTS = [2, 3];
+
+/** 팔레트에서 key·팀 이름·색상 코드 중 아는 값 하나로 색 항목을 찾는다. */
+export function paletteFor(value) {
+  if (!value) return null;
+  // 문자열 하나만 주면 key·팀 이름·색 코드 중 어디든 해당될 수 있게 세 자리로 함께 본다.
+  const raw = typeof value === 'string' ? { key: value, name: value, color: value } : value;
+  const key = String(raw.key || '').trim().toLowerCase();
+  if (key) {
+    const byKey = TEAM_PALETTE.find((item) => item.key === key);
+    if (byKey) return byKey;
+  }
+  const name = String(raw.name || '').trim();
+  if (name) {
+    const byName = TEAM_PALETTE.find((item) => item.name === name || item.label === name);
+    if (byName) return byName;
+  }
+  const color = String(raw.color || '').trim().toLowerCase();
+  if (color) {
+    const byColor = TEAM_PALETTE.find((item) => item.color.toLowerCase() === color);
+    if (byColor) return byColor;
+  }
+  return null;
+}
+
+/** 팀 자리(index)의 기본 색 — 0=옐로우, 1=주황, 2=검정. */
+export function defaultTeamColor(index = 0) {
+  const count = DEFAULT_TEAM_KEYS.length;
+  const key = DEFAULT_TEAM_KEYS[((Number(index) || 0) % count + count) % count];
+  return TEAM_PALETTE.find((item) => item.key === key) || TEAM_PALETTE[0];
+}
+
+/** 팀 이름이 팔레트 기본 이름(청팀·옐로우팀 …)인지 — 색을 바꾸면 이름도 따라 바꿔도 되는지. */
+export function isAutoTeamName(name) {
+  const text = String(name || '').trim();
+  if (!text) return true;
+  return TEAM_PALETTE.some((item) => item.name === text);
+}
+
+/**
+ * 팀 하나의 조끼 색을 팔레트 색으로 바꾼 새 팀 객체.
+ *   · 팀 이름이 팔레트 기본 이름이면 새 색의 기본 이름으로 따라 바꾼다(청팀 → 옐로우팀).
+ *   · 운영진이 직접 붙인 이름이면 그 이름은 그대로 둔다.
+ */
+export function setTeamColor(team, key) {
+  const preset = paletteFor(key) || paletteFor(team) || defaultTeamColor(0);
+  const autoName = isAutoTeamName(team?.name);
+  return {
+    ...team,
+    key: preset.key,
+    name: autoName ? preset.name : team.name,
+    color: preset.color,
+    soft: preset.soft,
+    text: preset.text,
+  };
+}
+
+/** 팀 목록에서 index 팀의 색만 바꾼 새 배열. */
+export function recolorTeam(teams, index, key) {
+  if (!Array.isArray(teams) || !teams[index]) return teams;
+  return teams.map((team, i) => (i === index ? setTeamColor(team, key) : team));
+}
+
+/** 팀 수만큼의 기본 색 목록 — teamKeys가 있으면 그 색을 먼저 쓰고 모자란 자리는 기본 색. */
+export function teamColorsFor(teamCount, teamKeys = null) {
+  const count = Number(teamCount) === 3 ? 3 : 2;
+  const keys = Array.isArray(teamKeys) ? teamKeys : [];
+  return Array.from({ length: count }, (_, index) => paletteFor(keys[index]) || defaultTeamColor(index));
+}
 
 /** 넓은 포지션(GK/DF/MF/FW)만 남긴다. 모르는 값은 '—'. */
 export function groupOf(position) {
@@ -518,8 +605,9 @@ function memberSort(a, b) {
 }
 
 /** 스네이크 드래프트 한 판 — 티어·포지션으로 균형을 맞춰 나누는 기본 배분. */
-function draftTeams(roster, count, { pairWeights = null, preferRecency = false } = {}) {
-  const teams = Array.from({ length: count }, (_, index) => ({ ...TEAM_PRESETS[index], members: [] }));
+function draftTeams(roster, count, { pairWeights = null, preferRecency = false, colors = null } = {}) {
+  const palette = colors || teamColorsFor(count);
+  const teams = Array.from({ length: count }, (_, index) => ({ ...(palette[index] || defaultTeamColor(index)), members: [] }));
   if (!roster.length) return teams;
 
   // 1) 골키퍼는 팀마다 한 명씩 먼저 — GK가 모자라면 있는 만큼만.
@@ -553,14 +641,16 @@ function draftTeams(roster, count, { pairWeights = null, preferRecency = false }
 /**
  * 자동 배분.
  * @param {Array} players normalizePlayers 결과(또는 CSV 명단에서 만든 선수 목록)
- * @param {{teamCount?:number, variant?:number, recentTeams?:Array}} options
+ * @param {{teamCount?:number, variant?:number, recentTeams?:Array, teamKeys?:Array<string>}} options
  *   recentTeams: 직전 1~2회 자체전 팀 편성 — 같은 팀 겹침을 줄이는 데만 쓴다.
+ *   teamKeys: 팀 자리별 조끼 색 key(없으면 옐로우·주황·검정).
  * @returns {{teams:Array, teamCount:number, playerCount:number, spread:number,
  *   overlapCount:number, overlapPrev:number, overlap:Object}}
  *   teams[i] = { key, name, color, soft, text, members, total, avg, count, counts }
  */
-export function buildTeams(players, { teamCount = 2, variant = 0, recentTeams = [] } = {}) {
+export function buildTeams(players, { teamCount = 2, variant = 0, recentTeams = [], teamKeys = null } = {}) {
   const count = TEAM_COUNTS.includes(Number(teamCount)) ? Number(teamCount) : 2;
+  const colors = teamColorsFor(count, teamKeys);
   const recent = normalizeRecentTeams(recentTeams);
   const pairWeights = recent.length ? pairWeightsOf(recent) : null;
   const prepared = (players || []).map((player) => ({
@@ -580,15 +670,15 @@ export function buildTeams(players, { teamCount = 2, variant = 0, recentTeams = 
     const overlap = pairWeights ? overlapCost(teams.map((team) => team.members), pairWeights) : 0;
     candidates.push({ teams, cost: { ...base, overlap } });
   };
-  consider(draftTeams(roster, count));
+  consider(draftTeams(roster, count, { colors }));
   if (pairWeights && roster.length > 2) {
-    consider(draftTeams(roster, count, { pairWeights, preferRecency: true }));
+    consider(draftTeams(roster, count, { pairWeights, preferRecency: true, colors }));
     // 직전 편성에서 같이 뛴 선수를 먼저 갈라놓은 순서로 짜 본 후보 — 가장 효과가 크다.
     const prevIndex = previousTeamIndex(recent);
-    consider(draftTeams(sortForDraft(prepared, 0, null, prevIndex), count));
+    consider(draftTeams(sortForDraft(prepared, 0, null, prevIndex), count, { colors }));
     const starts = roster.length > 60 ? 0 : 6;
     for (let index = 0; index < starts; index += 1) {
-      consider(draftTeams(sortForDraft(prepared, 0, index + 1, prevIndex), count));
+      consider(draftTeams(sortForDraft(prepared, 0, index + 1, prevIndex), count, { colors }));
     }
   }
 
@@ -660,13 +750,17 @@ export function swapPlayers(teams, first, second) {
   });
 }
 
-/** 저장된 편성(matches.scrimmage_teams)을 지금 참석자 기준으로 되살린다. */
+/**
+ * 저장된 편성(matches.scrimmage_teams)을 지금 참석자 기준으로 되살린다.
+ * 저장된 팀의 key·이름·색을 팔레트에서 다시 찾아 soft/text까지 맞춘다.
+ * 예전 청팀·백팀·홍팀 저장 데이터도 그대로 복원된다(색을 못 찾으면 자리 기본 색).
+ */
 export function hydrateTeams(saved, players, { teamCount = 2 } = {}) {
   const byId = new Map((players || []).map((player) => [player.user_id, player]));
   const stored = Array.isArray(saved?.teams) ? saved.teams : [];
   if (!stored.length) return null;
   const teams = stored.slice(0, 3).map((team, index) => {
-    const preset = TEAM_PRESETS[index] || TEAM_PRESETS[0];
+    const preset = paletteFor(team) || defaultTeamColor(index);
     const members = (team.members || [])
       .map((userId) => byId.get(userId))
       .filter(Boolean)
@@ -676,8 +770,8 @@ export function hydrateTeams(saved, players, { teamCount = 2 } = {}) {
       key: team.key || preset.key,
       name: team.name || preset.name,
       color: team.color || preset.color,
-      soft: preset.soft,
-      text: preset.text,
+      soft: team.soft || preset.soft,
+      text: team.text || preset.text,
       members,
       total: stats.total,
       avg: stats.avg,
