@@ -26,14 +26,17 @@ export function validateDisplayName(value) {
  * 첫 로그인 본인 정보 설정이 필요한가.
  *   · 프로필이 없으면 false(로그인 전)
  *   · display_name이 비어 있으면 항상 true
+ *   · 초대 링크(#/join/CODE)로 온 가입자(invitePending)는 이름을 가입 때 이미 받았으므로
+ *     추가 설정을 건너뛰고 바로 팀으로 들어간다 — false
  *   · 이 기기에서 이미 완료(prefs[profileSetupFor] === 내 id)면 false
  *   · 이미 팀에 들어가 있으면 false(계정을 이미 쓴 적 있음)
  *   · 그 밖의 새 계정이면 true
  */
-export function needsProfileSetup(profile, { teams = [], prefs = {} } = {}) {
+export function needsProfileSetup(profile, { teams = [], prefs = {}, invitePending = false } = {}) {
   if (!profile?.id) return false;
   const name = String(profile.display_name ?? '').trim();
   if (!name) return true;
+  if (invitePending) return false;
   if (prefs && prefs[PROFILE_SETUP_PREF] === profile.id) return false;
   if (Array.isArray(teams) && teams.length > 0) return false;
   return true;

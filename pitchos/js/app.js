@@ -1,8 +1,8 @@
 // App shell: session boot, hash router, tab bar, maintenance banner.
 
 import './diag.js';
-import { auth, getSession, ops, ApiError, clearSession, ensureFreshSession } from './api.js';
-import { state, reset, loadProfile, loadTeams } from './store.js';
+import { auth, getSession, ops, ApiError, clearSession, ensureFreshSession, teams as teamsApi } from './api.js';
+import { state, reset, loadProfile, loadTeams, selectTeam } from './store.js';
 import { renderAuth } from './views/auth.js';
 import { renderProfileSetup } from './views/onboarding.js';
 import { renderHome, openMatchById } from './views/home.js';
@@ -12,7 +12,17 @@ import { renderBoard } from './views/board.js';
 import { renderMy } from './views/my.js';
 import { setupMatchBar, refreshMatchBar, resetMatchBar } from './views/matchBar.js';
 import { h, mount, icon, toast, readPrefs, writePrefs, errorState, installPullToRefresh, replaceRoute } from './ui.js';
-import { needsProfileSetup, markProfileSetupDone } from './lib/onboarding.js';
+import { needsProfileSetup, markProfileSetupDone, PROFILE_SETUP_PREF } from './lib/onboarding.js';
+import {
+  clearPendingInvite,
+  findTeamByCode,
+  isInviteCode,
+  normalizeInviteCode,
+  pendingInviteCode,
+  rememberPendingInvite,
+  runInviteJoin,
+  teamDetailHash,
+} from './lib/inviteJoin.js';
 import { buildMark } from './lib/mark.js';
 import { createIntro } from './intro.js';
 import { TABS, parseRoute, routeHash } from './lib/tabs.js';
@@ -207,6 +217,112 @@ installPullToRefresh({
   },
 });
 
+// ---------------------------------------------------------------------------
+// 초대 링크(#/join/CODE) 자동 입장 — 로그인·가입(및 온보딩 완료) 직후 별도 '팀 가입'
+// 버튼 없이 join_team_with_code(CODE)를 자동 호출하고 그 팀 상세 화면으로 직행한다.
+//   · 이미 그 팀의 팀원이면 RPC 없이 그 팀으로 이동 + "이미 참여 중인 팀이에요" 토스트.
+//   · 잘못된/만료된 코드는 팀 탭의 코드가 채워진 가입 시트로 안전하게 폴백한다.
+//   · 같은 사용자·코드는 sessionStorage 기록과 in-flight 잠금으로 한 번만 호출한다.
+//   · 소셜 로그인 리다이렉트에서도 잃지 않게 이 탭의 sessionStorage에도 코드를 남긴다.
+// ---------------------------------------------------------------------------
+function inviteStorage() {
+  try {
+    return window.sessionStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** 지금 화면에 유효한 초대코드 — 주소(#/join/CODE)가 우선, 없으면 이 탭에 남은 초대코드. */
+function activeInviteCode() {
+  const fromRoute = normalizeInviteCode(currentRoute().code);
+  if (isInviteCode(fromRoute)) return fromRoute;
+  const pending = pendingInviteCode(inviteStorage());
+  return isInviteCode(pending) ? pending : null;
+}
+
+let inviteSettling = null;
+
+/**
+ * 초대코드 자동 입장. render()가 탭을 그리기 전에 부른다 — 성공하면 해시를 그 팀
+ * 상세(#/team?team=…&seg=members)로 바꿔 두므로, 바로 다음의 currentRoute()가
+ * 그 팀 상세가 돼 화면이 곧장 그려진다.
+ */
+async function settleInviteJoin() {
+  if (inviteSettling) return inviteSettling;
+  const storage = inviteStorage();
+  const routeCode = normalizeInviteCode(currentRoute().code);
+  if (isInviteCode(routeCode)) rememberPendingInvite(storage, routeCode);
+  const code = isInviteCode(routeCode) ? routeCode : activeInviteCode();
+  if (!code) return;
+
+  const uid = state.profile?.id || getSession()?.user?.id || null;
+  if (!uid) return; // 로그인 전 — 초대코드가 든 주소는 로그인 화면이 그대로 들고 간다
+
+  inviteSettling = (async () => {
+    let outcome;
+    try {
+      outcome = await runInviteJoin({
+        code,
+        uid,
+        teams: state.teams,
+        storage,
+        join: (target) => teamsApi.join(target),
+      });
+    } catch (error) {
+      outcome = { status: 'failed', error };
+    }
+
+    if (outcome.status === 'skipped') {
+      // 자동 입장이 실패한 코드여도 그 뒤에 수동으로 가입에 성공했으면 이제는 바로 그 팀으로 간다.
+      if (outcome.reason === 'already-failed') {
+        const member = findTeamByCode(state.teams, code);
+        if (member) {
+          selectTeam(member.id);
+          clearPendingInvite(storage);
+          const target = teamDetailHash(member.id);
+          if (window.location.hash !== target) replaceLocationHash(target);
+        }
+      }
+      return;
+    }
+
+    if (outcome.status === 'failed') {
+      const error = outcome.error;
+      if (error instanceof ApiError && error.isAuthError) throw error; // render()의 catch가 로그아웃 처리
+      // 잘못된/만료된 코드 — 주소에 코드가 있으면 팀 탭의 가입 시트가 코드를 채우고 오류를 보여 준다.
+      // 소셜 로그인 복귀처럼 주소에 코드가 없으면 코드 주소로 되돌려 같은 폴백을 연다.
+      clearPendingInvite(storage);
+      if (!isInviteCode(normalizeInviteCode(currentRoute().code))) {
+        replaceLocationHash(`#/join/${code}`);
+      }
+      return;
+    }
+
+    // joined · already-member — 그 팀 상세로 바로 이동
+    const teamId = outcome.teamId;
+    if (!teamId) return;
+    if (outcome.status === 'joined' && !outcome.cached) {
+      await loadTeams();
+      if (!state.teams.some((team) => team.id === teamId)) await loadTeams();
+    }
+    selectTeam(teamId);
+    clearPendingInvite(storage);
+    const target = teamDetailHash(teamId);
+    if (window.location.hash !== target) replaceLocationHash(target);
+    if (outcome.status === 'already-member') {
+      toast('이미 참여 중인 팀이에요', { kind: 'info', ms: 2600 });
+    } else if (!outcome.cached) {
+      toast('팀에 참여했습니다.', { kind: 'ok', ms: 2600 });
+    }
+  })();
+  try {
+    await inviteSettling;
+  } finally {
+    inviteSettling = null;
+  }
+}
+
 async function render() {
   if (!getSession()) {
     await boot();
@@ -222,7 +338,12 @@ async function render() {
   try {
     // 첫 로그인·새 계정: 탭 화면 대신 전체 화면 '본인 정보 설정'을 먼저 보여 준다.
     // 완료하면 이 기기에 표시를 남기고(prefs), 초대 링크(#/join/CODE)가 있으면 그 흐름을 이어 간다.
-    if (needsProfileSetup(state.profile, { teams: state.teams, prefs: readPrefs() })) {
+    // 초대 링크로 온 가입자는 이름을 가입 때 이미 받았으므로 이 설정을 건너뛰고 바로 팀으로 들어간다.
+    const inviteCode = activeInviteCode();
+    if (inviteCode && state.profile?.id && readPrefs()[PROFILE_SETUP_PREF] !== state.profile.id) {
+      writePrefs(markProfileSetupDone(state.profile.id));
+    }
+    if (needsProfileSetup(state.profile, { teams: state.teams, prefs: readPrefs(), invitePending: Boolean(inviteCode) })) {
       if (!profileSetupShowing) {
         profileSetupShowing = true;
         tabbar.hidden = true;
@@ -243,6 +364,8 @@ async function render() {
       profileSetupShowing = false;
       root.classList.remove('setup-screen');
     }
+    // 초대 링크(#/join/CODE) 자동 입장 — 로그인·가입·온보딩을 마친 지금, 버튼 없이 그 팀으로.
+    await settleInviteJoin();
     const route = currentRoute();
     ctx.route = route;
     const tab = TAB_VIEWS.find((item) => item.id === route.tab) || TAB_VIEWS[0];
@@ -382,6 +505,11 @@ async function boot() {
   tabbar.hidden = true;
   showBoot();
 
+  // 초대 링크(#/join/CODE)로 들어왔으면 이 탭에 코드를 남긴다 — 소셜 로그인은 페이지를
+  // 한 번 떠났다 돌아오며 해시를 잃으므로, 로그인 뒤 자동 입장에 이 코드를 쓴다.
+  const bootInviteCode = normalizeInviteCode(currentRoute().code);
+  if (isInviteCode(bootInviteCode)) rememberPendingInvite(inviteStorage(), bootInviteCode);
+
   // 소셜 로그인으로 돌아온 페이지라면 URL의 코드를 먼저 세션으로 바꾼다.
   let socialNotice = null;
   try {
@@ -392,7 +520,7 @@ async function boot() {
 
   const session = getSession();
   if (!session) {
-    renderAuth(root, { onSignedIn: onSignedIn, notice: socialNotice });
+    renderAuth(root, { onSignedIn: onSignedIn, notice: socialNotice, inviteCode: activeInviteCode() });
     appRendered = true;
     finishSplash();
     return;
@@ -418,7 +546,7 @@ async function boot() {
   } catch (error) {
     if (error instanceof ApiError && (error.isAuthError || error.status === 403)) {
       clearSession();
-      renderAuth(root, { onSignedIn: onSignedIn });
+      renderAuth(root, { onSignedIn: onSignedIn, inviteCode: activeInviteCode() });
       appRendered = true;
       finishSplash({ fast: true });
       return;
@@ -456,7 +584,7 @@ async function onSignedIn() {
     void openSharedMatch();
   } catch (error) {
     toast(error?.message || '로그인 후 정보를 불러오지 못했습니다.', { kind: 'error', ms: 4200 });
-    renderAuth(root, { onSignedIn });
+    renderAuth(root, { onSignedIn, inviteCode: activeInviteCode() });
   }
 }
 

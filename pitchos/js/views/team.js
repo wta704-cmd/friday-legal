@@ -832,6 +832,17 @@ async function buildTeamList(root, ctx) {
     ),
   );
 
+  // 초대 링크(#/join/CODE)가 아직 남아 있으면(자동 입장이 안 된 경우 — 잘못된/만료된 코드 등)
+  // 팀이 하나도 없어도 코드가 채워진 가입 시트를 먼저 연다.
+  if (ctx.route?.code) {
+    const code = ctx.route.code;
+    // 초대 링크 주소(#/join/CODE)를 먼저 팀 목록 주소로 바꾸고(replace) 가입 시트를 연다(push).
+    // 시트 뒤로가기 = 팀 목록, 한 번 더 = 이전 페이지 — 뒤로가기에서 초대 주소가 되살아나
+    // 가입 시트가 다시 열리지 않는다.
+    if (history.replaceState) history.replaceState(history.state ?? null, '', '#/team');
+    openJoinTeam({ initialCode: code, onDone: () => ctx.render() });
+  }
+
   if (!state.teams.length) {
     content.appendChild(
       noTeamState({
@@ -860,15 +871,6 @@ async function buildTeamList(root, ctx) {
       '팀을 누르면 그 팀으로 화면이 바뀌고, 팀원·라인업·지난경기·구장을 탭으로 봅니다. 다른 팀으로 돌아오려면 이 목록에서 다시 고르세요.',
     ),
   );
-
-  if (ctx.route?.code) {
-    const code = ctx.route.code;
-    // 초대 링크 주소(#/join/CODE)를 먼저 팀 목록 주소로 바꾸고(replace) 가입 시트를 연다(push).
-    // 시트 뒤로가기 = 팀 목록, 한 번 더 = 이전 페이지 — 뒤로가기에서 초대 주소가 되살아나
-    // 가입 시트가 다시 열리지 않는다.
-    if (history.replaceState) history.replaceState(history.state ?? null, '', '#/team');
-    openJoinTeam({ initialCode: code, onDone: () => ctx.render() });
-  }
 
   return screen;
 }

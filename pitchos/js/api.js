@@ -175,7 +175,7 @@ async function send(url, { method = 'GET', body, token, headers = {} }) {
 }
 
 const MESSAGE_MAP = [
-  ['invalid login credentials', '이메일 또는 비밀번호가 올바르지 않습니다.'],
+  ['invalid login credentials', '아이디(이메일) 또는 비밀번호가 올바르지 않습니다.'],
   ['email not confirmed', '이메일 인증이 아직 끝나지 않았습니다. 받은 메일의 인증 링크를 먼저 눌러 주세요.'],
   ['email_not_confirmed', '이메일 인증이 아직 끝나지 않았습니다. 받은 메일의 인증 링크를 먼저 눌러 주세요.'],
   ['user already registered', '이미 가입된 이메일입니다. 로그인해 주세요.'],
@@ -596,7 +596,7 @@ export const auth = {
     return adopt(issued.data, { persist: true });
   },
 
-  /** @returns {{ needsConfirm: boolean, email: string }} */
+  /** @returns {{ needsConfirm: boolean, email: string, userId: string|null }} */
   async signUp(email, password, displayName, { persist = true } = {}) {
     const { ok, status, data } = await send(buildUrl('auth', '/signup'), {
       method: 'POST',
@@ -608,11 +608,12 @@ export const auth = {
     });
     if (!ok) throw toError(status, data);
     if (data?.access_token) {
-      adopt(data, { persist });
-      return { needsConfirm: false, email };
+      const saved = adopt(data, { persist });
+      return { needsConfirm: false, email, userId: saved?.user?.id || null };
     }
     // Email confirmation is on: no session until the link in the mail is opened.
-    return { needsConfirm: true, email };
+    // (아이디 가입의 가상 이메일 @id.jokbal.local은 확인 메일을 받을 수 없다 — 화면이 안내한다.)
+    return { needsConfirm: true, email, userId: data?.user?.id || data?.id || null };
   },
 
   async recover(email) {
@@ -658,6 +659,17 @@ export const auth = {
       saveSession({ ...current, user: { id: data.id, email: data.email } });
     }
     return data;
+  },
+
+  /**
+   * 공개 Auth 설정 — 이메일 확인(Confirm email)이 켜져 있는지(mailer_autoconfirm=false)를 본다.
+   * 아이디 가입은 확인 메일을 받을 수 없는 가상 이메일(@id.jokbal.local)이라, 이 설정이
+   * 켜져 있으면 signUp을 부르기 전에 안내만 한다(확인 대기 계정이 남지 않게).
+   */
+  async settings() {
+    const { ok, status, data } = await send(buildUrl('auth', '/settings'), { method: 'GET' });
+    if (!ok) throw toError(status, data);
+    return data || {};
   },
 };
 

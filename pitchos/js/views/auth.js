@@ -1,7 +1,16 @@
-// 로그인 / 회원가입. 이메일 로그인만 실제로 동작하고, 소셜 4종은 콘솔 키가
-// 아직 없어서 안내만 한다. 회원가입은 바텀시트에서 약관 3종과 함께 처리한다.
+// 로그인 / 회원가입. 한 칸에 아이디 또는 이메일을 넣는다 — 이메일(@ 포함)이면 기존
+// 이메일 로그인·가입 그대로, 아니면 아이디를 결정론적 가상 이메일
+// `<아이디>@id.jokbal.local`로 바꿔 Supabase Auth에 넘긴다(web-0.23.0).
+// 회원가입 시트는 이름·아이디·비밀번호 세 칸만 묻고, 소셜 4종 중 준비된 3종을 둔다.
 
 import { auth } from '../api.js';
+import {
+  idConfirmBlockedMessage,
+  resolveLoginIdentifier,
+  resolveSignUpIdentifier,
+  signInErrorMessage,
+  signUpErrorMessage,
+} from '../lib/authIdentity.js';
 import {
   h,
   input,
@@ -17,22 +26,22 @@ import {
   appIcon,
 } from '../ui.js';
 
-const LAST_EMAIL_KEY = 'lastEmail';
+const LAST_EMAIL_KEY = 'lastEmail'; // 아이디 또는 이메일 — 기존에 저장된 이메일도 그대로 읽는다
 
-/** 마지막으로 로그인한 이메일과 '로그인 유지' 선택(기본 ON)을 기억한다. */
+/** 마지막으로 로그인한 아이디·이메일과 '로그인 유지' 선택(기본 ON)을 기억한다. */
 function memoryOfLogin() {
   const prefs = readPrefs();
   const keep = prefs.rememberLogin !== false;
   return {
     keep,
-    email: keep && typeof prefs[LAST_EMAIL_KEY] === 'string' ? prefs[LAST_EMAIL_KEY] : '',
+    identifier: keep && typeof prefs[LAST_EMAIL_KEY] === 'string' ? prefs[LAST_EMAIL_KEY] : '',
   };
 }
 
-function rememberLogin(email, keep) {
+function rememberLogin(identifier, keep) {
   writePrefs({
     rememberLogin: Boolean(keep),
-    [LAST_EMAIL_KEY]: keep ? String(email || '').trim() : '',
+    [LAST_EMAIL_KEY]: keep ? String(identifier || '').trim() : '',
   });
 }
 
@@ -162,21 +171,24 @@ function legalLink(name, title) {
   );
 }
 
-export function renderAuth(root, { onSignedIn, notice = '' }) {
+export function renderAuth(root, { onSignedIn, notice = '', inviteCode = null }) {
   root.classList.add('auth-screen');
   let busy = false;
   const remembered = memoryOfLogin();
 
   const errorSlot = h('div', { class: 'form-error', hidden: true });
-  const emailField = input({
-    label: '이메일',
-    type: 'email',
-    value: remembered.email,
-    placeholder: 'you@example.com',
-    inputmode: 'email',
+  // 한 칸에 아이디 또는 이메일 — @가 있으면 이메일, 없으면 아이디(가상 이메일)로 로그인한다.
+  const idField = input({
+    label: '아이디 또는 이메일',
+    type: 'text',
+    value: remembered.identifier,
+    placeholder: '아이디 또는 you@example.com',
     autocomplete: 'username',
     required: true,
   });
+  idField.input.setAttribute('autocapitalize', 'none');
+  idField.input.setAttribute('autocorrect', 'off');
+  idField.input.setAttribute('spellcheck', 'false');
   const passwordField = input({
     label: '비밀번호',
     type: 'password',
@@ -187,7 +199,7 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
   const keepLogin = checkbox({
     label: '로그인 유지',
     checked: remembered.keep,
-    hint: '이 기기에서 로그인과 이메일을 기억합니다. 공용 기기에서는 끄세요.',
+    hint: '이 기기에서 로그인과 아이디를 기억합니다. 공용 기기에서는 끄세요.',
   });
 
   const submitButton = h(
@@ -206,7 +218,7 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
   const form = h(
     'form',
     { class: 'auth-card', novalidate: true },
-    emailField.el,
+    idField.el,
     passwordField.el,
     keepLogin.el,
     errorSlot,
@@ -216,13 +228,21 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
       { class: 'row', style: { justifyContent: 'space-between', marginTop: '2px' } },
       h(
         'button',
-        { class: 'link-btn', type: 'button', onclick: () => openResetPassword(emailField.value) },
+        {
+          class: 'link-btn',
+          type: 'button',
+          onclick: () => openResetPassword(idField.value.includes('@') ? idField.value : ''),
+        },
         '비밀번호를 잊으셨나요?',
       ),
       h(
         'button',
-        { class: 'link-btn', type: 'button', onclick: () => openSignUp({ onSignedIn, onNeedConfirm: showConfirmSent }) },
-        '이메일로 회원가입',
+        {
+          class: 'link-btn',
+          type: 'button',
+          onclick: () => openSignUp({ onSignedIn, onNeedConfirm: showConfirmSent, inviteCode }),
+        },
+        '회원가입',
       ),
     ),
   );
@@ -231,8 +251,13 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
     event.preventDefault();
     if (busy) return;
     errorSlot.hidden = true;
-    if (!emailField.value.trim() || !passwordField.value) {
-      showError('이메일과 비밀번호를 입력해 주세요.');
+    const identity = resolveLoginIdentifier(idField.value);
+    if (!identity.ok) {
+      showError(identity.message);
+      return;
+    }
+    if (!passwordField.value) {
+      showError('비밀번호를 입력해 주세요.');
       return;
     }
     busy = true;
@@ -240,11 +265,11 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
     submitButton.textContent = '로그인 중…';
     const keep = keepLogin.checked;
     try {
-      await auth.signIn(emailField.value, passwordField.value, { persist: keep });
-      rememberLogin(emailField.value, keep);
+      await auth.signIn(identity.email, passwordField.value, { persist: keep });
+      rememberLogin(identity.identifier, keep);
       await onSignedIn();
     } catch (error) {
-      showError(error.message);
+      showError(signInErrorMessage(error.message, identity));
     } finally {
       busy = false;
       submitButton.disabled = false;
@@ -307,6 +332,13 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
           '아마추어 풋살·축구 팀 운영 앱. 워치 기록까지 한 곳에.',
         ),
       ),
+      inviteCode
+        ? h(
+            'p',
+            { class: 'hint-box auth-invite-hint' },
+            '초대 링크로 들어왔어요. 로그인하거나 가입하면 바로 초대받은 팀에 들어갑니다.',
+          )
+        : null,
       form,
       h(
         'div',
@@ -353,7 +385,7 @@ export function renderAuth(root, { onSignedIn, notice = '' }) {
 // 회원가입 시트
 // ---------------------------------------------------------------------------
 
-function openSignUp({ onSignedIn, onNeedConfirm }) {
+function openSignUp({ onSignedIn, onNeedConfirm, inviteCode = null }) {
   const remembered = memoryOfLogin();
   const nameField = input({
     label: '이름(닉네임)',
@@ -363,21 +395,27 @@ function openSignUp({ onSignedIn, onNeedConfirm }) {
     hint: '1~24자. 팀원 목록과 라인업에 이 이름이 보입니다.',
     required: true,
   });
-  const emailField = input({
-    label: '이메일',
-    type: 'email',
-    value: remembered.email,
-    placeholder: 'you@example.com',
-    inputmode: 'email',
-    autocomplete: 'email',
+  // 필수 입력은 이름·아이디·비밀번호 세 칸 — 이메일은 따로 묻지 않는다.
+  // 아이디 칸에 @가 들어 있으면 기존 이메일 가입 그대로 동작한다.
+  const idField = input({
+    label: '아이디',
+    type: 'text',
+    value: remembered.identifier.includes('@') ? '' : remembered.identifier,
+    placeholder: '영문·숫자 4~20자',
+    autocomplete: 'username',
+    maxlength: 60,
+    hint: '영문, 숫자, 밑줄(_), 마침표(.) 4~20자. 이메일(@ 포함)을 넣으면 이메일로 가입합니다.',
     required: true,
   });
+  idField.input.setAttribute('autocapitalize', 'none');
+  idField.input.setAttribute('autocorrect', 'off');
+  idField.input.setAttribute('spellcheck', 'false');
   const passwordField = input({
     label: '비밀번호',
     type: 'password',
     placeholder: '6자 이상',
     autocomplete: 'new-password',
-    hint: '6자 이상. 가입 후 인증 메일이 발송됩니다.',
+    hint: '6자 이상.',
     required: true,
   });
 
@@ -410,8 +448,9 @@ function openSignUp({ onSignedIn, onNeedConfirm }) {
     'form',
     { class: 'stack', novalidate: true },
     nameField.el,
-    emailField.el,
+    idField.el,
     passwordField.el,
+    h('p', { class: 'ux-cap signup-email-note' }, '비밀번호 찾기용 이메일은 나중에 설정에서 등록할 수 있어요.'),
     h(
       'div',
       { class: 'agreements' },
@@ -426,7 +465,9 @@ function openSignUp({ onSignedIn, onNeedConfirm }) {
 
   const sheet = openSheet({
     title: '회원가입',
-    subtitle: '이메일로 시작하면 팀원을 초대하고 바로 투표를 열 수 있습니다.',
+    subtitle: inviteCode
+      ? '세 가지만 입력하면 바로 초대받은 팀으로 들어갑니다.'
+      : '이름·아이디·비밀번호만 입력하면 바로 시작할 수 있어요.',
     render: (body) => {
       body.appendChild(form);
     },
@@ -441,8 +482,14 @@ function openSignUp({ onSignedIn, onNeedConfirm }) {
       errorSlot.hidden = false;
       return;
     }
-    if (!emailField.value.includes('@')) {
-      errorSlot.textContent = '이메일 주소를 확인해 주세요.';
+    if (name.length > 24) {
+      errorSlot.textContent = '이름은 1~24자로 입력해 주세요.';
+      errorSlot.hidden = false;
+      return;
+    }
+    const identity = resolveSignUpIdentifier(idField.value);
+    if (!identity.ok) {
+      errorSlot.textContent = identity.message;
       errorSlot.hidden = false;
       return;
     }
@@ -460,17 +507,62 @@ function openSignUp({ onSignedIn, onNeedConfirm }) {
     submit.disabled = true;
     submit.textContent = '가입 중…';
     try {
-      const result = await auth.signUp(emailField.value, passwordField.value, name, {
+      // 운영 Supabase가 이메일 확인(Confirm email)을 요구하면 가상 이메일로는 확인 메일을 받을 수 없다.
+      // 확인 메일이 필요한 계정이 남지 않도록, 아이디 가입은 signUp 전에 설정을 먼저 본다.
+      if (identity.kind === 'username') {
+        let autoConfirm = true;
+        try {
+          const settings = await auth.settings();
+          autoConfirm = settings?.mailer_autoconfirm !== false;
+        } catch {
+          autoConfirm = true; // 설정을 못 읽으면 signUp 응답(needsConfirm)으로 판단한다
+        }
+        if (!autoConfirm) {
+          try {
+            console.warn(
+              '[jokbal] 아이디 가입 보류: Supabase Auth의 Confirm email이 켜져 있어 가상 이메일로는 로그인할 수 없습니다.',
+            );
+          } catch {
+            /* 콘솔이 없는 환경은 무시 */
+          }
+          errorSlot.textContent = idConfirmBlockedMessage();
+          errorSlot.hidden = false;
+          idField.input.focus();
+          return;
+        }
+      }
+      const result = await auth.signUp(identity.email, passwordField.value, name, {
         persist: remembered.keep,
       });
-      rememberLogin(emailField.value, remembered.keep);
+      if (result.needsConfirm && identity.kind === 'username') {
+        // 가상 이메일은 확인 메일을 받을 수 없다 — 운영 Supabase의 Confirm email 설정을 끄기 전에는
+        // 가입 확인 대기 상태로 남아 로그인이 막힌다. 시트를 열어 둔 채 이메일 가입으로 돌린다.
+        try {
+          console.warn(
+            '[jokbal] 아이디 가입이 확인 대기 상태로 남았습니다. Supabase Auth의 Confirm email 설정을 확인해 주세요.',
+          );
+        } catch {
+          /* 콘솔이 없는 환경은 무시 */
+        }
+        errorSlot.textContent = idConfirmBlockedMessage();
+        errorSlot.hidden = false;
+        idField.input.focus();
+        try {
+          idField.input.select?.();
+        } catch {
+          /* 선택은 보너스 */
+        }
+        return;
+      }
+      rememberLogin(identity.identifier, remembered.keep);
       sheet.close();
       if (result.needsConfirm) onNeedConfirm?.(result.email);
       else await onSignedIn();
     } catch (error) {
-      errorSlot.textContent = error.message;
+      const message = signUpErrorMessage(error.message, identity);
+      errorSlot.textContent = message;
       errorSlot.hidden = false;
-      toast(error.message, { kind: 'error', ms: 4600 });
+      toast(message, { kind: 'error', ms: 4600 });
     } finally {
       submit.disabled = !allChecked();
       submit.textContent = '가입하고 시작하기';
