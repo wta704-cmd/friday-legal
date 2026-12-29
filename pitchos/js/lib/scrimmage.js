@@ -295,6 +295,239 @@ export function recentScrimmageTeams(matches, { matchId = null, kickoffAt = null
   }));
 }
 
+// ---------------------------------------------------------------------------
+// 팀 규칙 — 같은 팀 묶기(must-pair) · 다른 팀 분리(must-separate)
+// (2026-12-29, 실제 풋살 회장님 피드백: 특정 인원과 같은 팀 / 하위 티어 3명 절대 분리)
+// ---------------------------------------------------------------------------
+
+/** 규칙 기본값 — 아무 규칙 없음. buildTeams·checkTeamRules의 기본 입력 모양. */
+export const EMPTY_CONSTRAINTS = { mustPair: [], mustSeparate: [] };
+
+function cleanRuleGroup(raw, rosterIds) {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const value of raw) {
+    const id = String(value ?? '').trim();
+    if (id && rosterIds.has(id) && !seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
+
+/**
+ * 묶기·분리 규칙을 지금 참석자 기준으로 정리하고 불가능한 규칙이 있는지 검사한다.
+ *   · 참석자(명단)에 없는 ID는 조용히 버린다.
+ *   · 1명 이하 그룹은 무시한다.
+ *   · 묶기는 전이적으로 합친다: A-B 묶음 + B-C 묶음 → A-B-C 한 덩어리.
+ *   · 불가능하면 ok=false 와 한국어 사유(error)를 돌려준다(예외를 던지지 않는다).
+ * @returns {{ ok:boolean, error:string|null, teamCount:number, maxTeamSize:number,
+ *   pairGroups:string[][], separateGroups:string[][], conflictPairs:Set<string> }}
+ */
+export function normalizeConstraints(players, constraints = EMPTY_CONSTRAINTS, { teamCount = 2 } = {}) {
+  const list = Array.isArray(players) ? players.filter(Boolean) : [];
+  const rosterIds = new Set(list.map((player) => String(player.user_id)));
+  const nameOf = new Map(list.map((player) => [String(player.user_id), player.name || player.display_name || '팀원']));
+  const order = new Map(list.map((player, index) => [String(player.user_id), index]));
+  const count = TEAM_COUNTS.includes(Number(teamCount)) ? Number(teamCount) : 2;
+  const maxTeamSize = list.length ? Math.ceil(list.length / count) : 0;
+  const base = { ok: false, error: null, teamCount: count, maxTeamSize, pairGroups: [], separateGroups: [], conflictPairs: new Set() };
+
+  const parent = new Map();
+  for (const id of rosterIds) parent.set(id, id);
+  const find = (value) => {
+    let root = value;
+    while (parent.get(root) !== root) root = parent.get(root);
+    let cursor = value;
+    while (parent.get(cursor) !== root) {
+      const next = parent.get(cursor);
+      parent.set(cursor, root);
+      cursor = next;
+    }
+    return root;
+  };
+  const union = (a, b) => {
+    const rootA = find(a);
+    const rootB = find(b);
+    if (rootA !== rootB) parent.set(rootB, rootA);
+  };
+
+  for (const raw of Array.isArray(constraints?.mustPair) ? constraints.mustPair : []) {
+    const group = cleanRuleGroup(raw, rosterIds);
+    if (group.length < 2) continue;
+    for (let i = 1; i < group.length; i += 1) union(group[0], group[i]);
+  }
+  const components = new Map();
+  for (const id of rosterIds) {
+    const root = find(id);
+    if (!components.has(root)) components.set(root, []);
+    components.get(root).push(id);
+  }
+  const pairGroups = [...components.values()]
+    .filter((ids) => ids.length >= 2)
+    .map((ids) => ids.slice().sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)));
+
+  const separateGroups = [];
+  const seenSeparate = new Set();
+  for (const raw of Array.isArray(constraints?.mustSeparate) ? constraints.mustSeparate : []) {
+    const group = cleanRuleGroup(raw, rosterIds);
+    if (group.length < 2) continue;
+    const key = [...group].sort().join('|');
+    if (seenSeparate.has(key)) continue;
+    seenSeparate.add(key);
+    separateGroups.push(group.sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0)));
+  }
+
+  const conflictPairs = new Set();
+  for (const group of separateGroups) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) conflictPairs.add(pairKey(group[i], group[j]));
+    }
+  }
+  Object.assign(base, { pairGroups, separateGroups, conflictPairs });
+
+  // ① 한 팀 정원(ceil(전체/팀수))을 넘는 묶기
+  for (const group of pairGroups) {
+    if (group.length > maxTeamSize) {
+      return { ...base, error: `같은 팀으로 묶은 ${group.length}명이 한 팀 정원(${maxTeamSize}명)을 넘어요. 묶는 인원을 줄여 주세요.` };
+    }
+  }
+  // ② 팀 수보다 많은 분리
+  for (const group of separateGroups) {
+    if (group.length > count) {
+      return { ...base, error: `다른 팀으로 나눌 ${group.length}명이 팀 수(${count}팀)보다 많아요. 한 팀에 최대 한 명씩 ${count}명까지 나눌 수 있어요.` };
+    }
+  }
+  // ③ 묶기(전이 포함)와 분리가 같은 두 선수를 동시에 요구
+  for (const group of separateGroups) {
+    for (let i = 0; i < group.length; i += 1) {
+      for (let j = i + 1; j < group.length; j += 1) {
+        if (find(group[i]) === find(group[j])) {
+          return {
+            ...base,
+            error: `${nameOf.get(group[i]) || group[i]}·${nameOf.get(group[j]) || group[j]} — 같은 팀 묶기와 다른 팀 분리에 함께 들어 있어요.`,
+          };
+        }
+      }
+    }
+  }
+  return { ...base, ok: true };
+}
+
+/** 팀원 ID 집합을 비교하기 위한 키 — 순서와 무관하게 정렬한다. */
+export function teamSetKey(ids) {
+  return [...new Set((ids || []).map((id) => String(id)))].sort().join('\u001f');
+}
+
+/** 최근 자체전(전주·전전주)의 팀 구성 키 → 라벨. 같은 구성이 한 번만 담긴다. */
+function recentTeamSetKeys(recent) {
+  const keys = new Map();
+  for (const record of normalizeRecentTeams(recent)) {
+    for (const ids of record.teamIds) {
+      const key = teamSetKey(ids);
+      if (!keys.has(key)) keys.set(key, record.label);
+    }
+  }
+  return keys;
+}
+
+function exactMatchLabelsFor(idLists, keys) {
+  if (!keys || !keys.size) return [];
+  const labels = [];
+  for (const ids of idLists) {
+    if (!ids || ids.length < 2) continue;
+    const label = keys.get(teamSetKey(ids));
+    if (label && !labels.includes(label)) labels.push(label);
+  }
+  return labels;
+}
+
+/** 편성 팀 중 최근 자체전과 100% 같은 멤버 집합인 팀의 라벨 목록(없으면 빈 배열). */
+export function exactRecentMatches(teams, recentTeams) {
+  const keys = recentTeamSetKeys(recentTeams);
+  return exactMatchLabelsFor((teams || []).map((team) => teamIdsOf(team)), keys);
+}
+
+/**
+ * 지금 편성이 규칙을 어겼는지 한국어 문장 목록으로 돌려준다(빈 배열 = 규칙 모두 지킴).
+ * 수동 스왑 뒤 경고 배지와 buildTeams 결과 검증에 함께 쓴다.
+ * @param {Array} teams 팀 목록(팀원은 { user_id, name } 또는 id 문자열)
+ * @param {{ pairGroups?:string[][], separateGroups?:string[][], recentTeams?:Array }} rules
+ */
+export function checkTeamRules(teams, { pairGroups = [], separateGroups = [], recentTeams = [] } = {}) {
+  const violations = [];
+  const teamOf = new Map();
+  const nameOf = new Map();
+  (teams || []).forEach((team, index) => {
+    const members = Array.isArray(team) ? team : team?.members || [];
+    for (const member of members) {
+      const id = String(member?.user_id ?? member);
+      teamOf.set(id, index);
+      nameOf.set(id, member?.name || member?.display_name || id);
+    }
+  });
+  for (const group of pairGroups || []) {
+    const ids = (group || []).map(String).filter((id) => teamOf.has(id));
+    if (ids.length < 2) continue;
+    const base = teamOf.get(ids[0]);
+    if (ids.some((id) => teamOf.get(id) !== base)) {
+      violations.push(`같은 팀 묶기: ${ids.map((id) => nameOf.get(id)).join('·')} — 다른 팀에 있어요`);
+    }
+  }
+  for (const group of separateGroups || []) {
+    const ids = (group || []).map(String).filter((id) => teamOf.has(id));
+    const seen = new Map();
+    const reported = new Set();
+    for (const id of ids) {
+      const teamIndex = teamOf.get(id);
+      if (seen.has(teamIndex)) {
+        const other = seen.get(teamIndex);
+        const key = pairKey(other, id);
+        if (!reported.has(key)) {
+          reported.add(key);
+          violations.push(`다른 팀 분리: ${nameOf.get(other)}·${nameOf.get(id)} — 같은 팀에 있어요`);
+        }
+      } else {
+        seen.set(teamIndex, id);
+      }
+    }
+  }
+  for (const label of exactRecentMatches(teams, recentTeams)) {
+    violations.push(`${label}와 완전히 같은 팀 구성이에요`);
+  }
+  return violations;
+}
+
+/**
+ * 참석자 중 가장 낮은 티어 N명(기본 3명)의 ID — 빠른 도우미 '하위 티어 3명 분리'용.
+ * 점수가 낮을수록 낮은 티어(6티어=1점). 점수가 같으면 티어가 있는 선수를 먼저 고른다.
+ */
+export function lowestTierGroup(players, size = 3) {
+  const scoreOf = (player) => (Number.isFinite(player?.score) ? player.score : tierScore(player?.tier));
+  const unknown = (player) => (tierKeyOf(player?.tier) === 'none' ? 1 : 0);
+  // 동점은 선수 ID 순 — 기기·플랫폼(iOS·Android)에서 같은 결과가 나오게 이름 대신 ID로만 가린다.
+  return [...(players || [])]
+    .filter((player) => player && player.user_id != null)
+    .sort(
+      (a, b) =>
+        scoreOf(a) - scoreOf(b) ||
+        unknown(a) - unknown(b) ||
+        String(a.user_id).localeCompare(String(b.user_id)),
+    )
+    .slice(0, Math.max(0, Math.trunc(Number(size) || 0)))
+    .map((player) => String(player.user_id));
+}
+
+/** 최근 자체전 겹침 한 줄 요약 — "지난 2주 중복 4쌍". 최근 기록이 없으면 빈 문자열. */
+export function describeRecentOverlap(result) {
+  const hasHistory = Boolean(result?.overlap?.items?.length);
+  if (!hasHistory) return '';
+  const pairs = Number.isFinite(result.recentOverlapPairs) ? result.recentOverlapPairs : result.overlapCount ?? result.overlap?.total ?? 0;
+  return `지난 2주 중복 ${pairs}쌍`;
+}
+
 function positionGapOf(stats) {
   let gap = 0;
   for (const key of POSITION_ORDER) {
@@ -464,34 +697,91 @@ function affinityFor(members, pairWeights, roster) {
   return map;
 }
 
-/**
- * 두 선수를 맞바꿨을 때 달라지는 겹침(가중치 합). 음수면 최근 편성과 덜 겹친다.
- * 쌍 하나는 양쪽에서 각각 세므로 두 번 빼 준다.
- */
-function overlapDeltaForSwap(affinity, a, b, left, right, pairWeights) {
-  const leftId = String(left.user_id);
-  const rightId = String(right.user_id);
-  const shared = pairWeights.get(pairKey(leftId, rightId)) || 0;
-  return (
-    (affinity[b].get(leftId) || 0) -
-    (affinity[a].get(leftId) || 0) +
-    (affinity[a].get(rightId) || 0) -
-    (affinity[b].get(rightId) || 0) -
-    2 * shared
-  );
+// --- 묶기 덩어리(block) 단위 최적화 -------------------------------------------
+//
+// 규칙이 있으면 "같은 팀"으로 묶인 선수들은 한 덩어리(block)로 다룬다 — 드래프트·균형 스왑·
+// 겹침 스왑 모두 덩어리 통째로만 옮기므로 묶음이 찢어지거나 분리 그룹이 같은 팀에 합쳐질 수
+// 없다. 규칙이 없으면 모든 선수가 1명짜리 덩어리라 예전 선수 단위 스왑과 같은 계산이 된다.
+
+function makeBlock(members, pairWeights = null) {
+  const stats = teamStats(members);
+  let internalWeight = 0;
+  if (pairWeights && members.length > 1) {
+    for (let i = 0; i < members.length; i += 1) {
+      for (let j = i + 1; j < members.length; j += 1) {
+        internalWeight += pairWeights.get(pairKey(members[i].user_id, members[j].user_id)) || 0;
+      }
+    }
+  }
+  return { members, size: members.length, total: stats.total, counts: stats.counts, internalWeight };
 }
 
-/** 스왑 후 비용 — 포지션·티어 통계를 다시 만들지 않고 계산한다(인원은 스왑으로 안 변한다). */
-function swapCost(stats, a, b, left, right, overlap) {
+/** 덩어리로 이루어진 팀의 선수 목록(덩어리 순서 그대로). */
+function teamMembers(team) {
+  return (team.blocks || []).flatMap((block) => block.members);
+}
+
+/** 예전 선수 배열 팀(드래프트 결과)을 1명짜리 덩어리 팀으로 바꾼다. */
+function asDraftTeams(teams) {
+  return (teams || []).map((team) => ({
+    ...team,
+    blocks: (team.members || []).map((player) => makeBlock([player])),
+  }));
+}
+
+function blockPairWeight(left, right, pairWeights) {
+  if (!pairWeights) return 0;
+  let sum = 0;
+  for (const a of left.members) {
+    for (const b of right.members) sum += pairWeights.get(pairKey(a.user_id, b.user_id)) || 0;
+  }
+  return sum;
+}
+
+/**
+ * 두 덩어리를 맞바꿨을 때 달라지는 겹침(가중치 합). 음수면 최근 편성과 덜 겹친다.
+ *   · 덩어리 안의 쌍은 함께 옮겨 다니므로 그대로, 두 덩어리 사이 쌍도 다른 팀끼리라 그대로다.
+ *   · 덩어리와 같은 팀이던 나머지 팀원(A0·B0)과의 쌍만 바뀐다 — 각 덩어리 안 쌍을 빼고 계산한다.
+ */
+function overlapDeltaForBlockSwap(affinity, a, b, leftBlock, rightBlock, pairWeights) {
+  let delta = 0;
+  for (const x of leftBlock.members) {
+    const id = String(x.user_id);
+    delta += (affinity[b].get(id) || 0) - (affinity[a].get(id) || 0);
+  }
+  for (const y of rightBlock.members) {
+    const id = String(y.user_id);
+    delta += (affinity[a].get(id) || 0) - (affinity[b].get(id) || 0);
+  }
+  delta +=
+    2 * leftBlock.internalWeight +
+    2 * rightBlock.internalWeight -
+    2 * blockPairWeight(leftBlock, rightBlock, pairWeights);
+  return delta;
+}
+
+/** 덩어리 스왑 뒤 비용 — 포지션·인원·티어 통계를 다시 만들지 않고 계산한다. */
+function blockSwapCost(stats, a, b, leftBlock, rightBlock, overlap) {
   const countsA = { ...stats[a].counts };
   const countsB = { ...stats[b].counts };
-  countsA[left.position] = (countsA[left.position] || 0) - 1;
-  countsB[left.position] = (countsB[left.position] || 0) + 1;
-  countsA[right.position] = (countsA[right.position] || 0) + 1;
-  countsB[right.position] = (countsB[right.position] || 0) - 1;
+  for (const key of POSITION_ORDER) {
+    const left = leftBlock.counts[key] || 0;
+    const right = rightBlock.counts[key] || 0;
+    if (left) {
+      countsA[key] = (countsA[key] || 0) - left;
+      countsB[key] = (countsB[key] || 0) + left;
+    }
+    if (right) {
+      countsB[key] = (countsB[key] || 0) - right;
+      countsA[key] = (countsA[key] || 0) + right;
+    }
+  }
   const totals = stats.map((item) => item.total);
-  totals[a] = stats[a].total - left.score + right.score;
-  totals[b] = stats[b].total - right.score + left.score;
+  totals[a] = stats[a].total - leftBlock.total + rightBlock.total;
+  totals[b] = stats[b].total - rightBlock.total + leftBlock.total;
+  const sizes = stats.map((item) => item.count);
+  sizes[a] = stats[a].count - leftBlock.size + rightBlock.size;
+  sizes[b] = stats[b].count - rightBlock.size + leftBlock.size;
   let positionGap = 0;
   for (const key of POSITION_ORDER) {
     let max = Number.NEGATIVE_INFINITY;
@@ -505,47 +795,88 @@ function swapCost(stats, a, b, left, right, overlap) {
   }
   return {
     positionGap,
-    sizeGap: stats.map((item) => item.count).reduce((gap, size) => Math.max(gap, size), 0) -
-      Math.min(...stats.map((item) => item.count)),
+    sizeGap: Math.max(...sizes) - Math.min(...sizes),
     tierGap: Math.max(...totals) - Math.min(...totals),
     overlap,
   };
 }
 
+/** 이 팀에 addBlock을 넣어도(removeBlock은 빼고) 분리 규칙을 지키는가. */
+function blockFitsTeam(team, removeBlock, addBlock, conflictPairs) {
+  if (!conflictPairs || !conflictPairs.size) return true;
+  for (const member of addBlock.members) {
+    const memberId = String(member.user_id);
+    for (const block of team.blocks) {
+      if (block === removeBlock) continue;
+      for (const other of block.members) {
+        if (conflictPairs.has(pairKey(memberId, other.user_id))) return false;
+      }
+    }
+  }
+  return true;
+}
+
+/** 덩어리 스왑 가능 여부 — 묶음은 덩어리째 옮기므로 깨지지 않고, 분리 규칙만 확인한다. */
+function blockSwapAllowed(teams, a, b, leftIndex, rightIndex, conflictPairs) {
+  if (!conflictPairs || !conflictPairs.size) return true;
+  const leftBlock = teams[a].blocks[leftIndex];
+  const rightBlock = teams[b].blocks[rightIndex];
+  return (
+    blockFitsTeam(teams[a], leftBlock, rightBlock, conflictPairs) &&
+    blockFitsTeam(teams[b], rightBlock, leftBlock, conflictPairs)
+  );
+}
+
+/** 편성 안에 분리 그룹 두 명이 같은 팀으로 들어갔는가(안전 확인용). */
+function separationBroken(teams, conflictPairs) {
+  if (!conflictPairs || !conflictPairs.size) return false;
+  for (const team of teams) {
+    const ids = teamMembers(team).map((member) => String(member.user_id));
+    for (let i = 0; i < ids.length; i += 1) {
+      for (let j = i + 1; j < ids.length; j += 1) {
+        if (conflictPairs.has(pairKey(ids[i], ids[j]))) return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * 1단계 — 균형: 포지션 분산 → 팀 인원 → 티어 차이 순서로만 줄인다(2026-11-30 규칙 그대로).
+ * 규칙이 있으면 덩어리째 맞바꾸는 스왑만 하고, 분리 규칙을 깨는 스왑은 하지 않는다.
  */
-function balanceOptimize(teams, { pairWeights = null, maxPasses = 40 } = {}) {
-  const stats = teams.map((team) => teamStats(team.members));
-  const roster = teams.flatMap((team) => team.members);
-  const affinity = pairWeights ? teams.map((team) => affinityFor(team.members, pairWeights, roster)) : null;
+function balanceOptimize(teams, { pairWeights = null, conflictPairs = null, maxPasses = 40 } = {}) {
+  const stats = teams.map((team) => teamStats(teamMembers(team)));
+  const roster = teams.flatMap(teamMembers);
+  const affinity = pairWeights ? teams.map((team) => affinityFor(teamMembers(team), pairWeights, roster)) : null;
   const score = (cost) => cost.positionGap * 1e6 + cost.sizeGap * 1e5 + cost.tierGap;
   let best = score(costFrom(stats, 0));
-  let overlap = pairWeights ? overlapCost(teams.map((team) => team.members), pairWeights) : 0;
+  let overlap = pairWeights ? overlapCost(teams.map(teamMembers), pairWeights) : 0;
   for (let pass = 0; pass < maxPasses; pass += 1) {
     let improved = false;
     for (let a = 0; a < teams.length; a += 1) {
       for (let b = a + 1; b < teams.length; b += 1) {
-        for (let i = 0; i < teams[a].members.length; i += 1) {
-          for (let j = 0; j < teams[b].members.length; j += 1) {
-            const left = teams[a].members[i];
-            const right = teams[b].members[j];
-            if (!left || !right) continue;
-            const next = swapCost(stats, a, b, left, right, 0);
+        for (let i = 0; i < teams[a].blocks.length; i += 1) {
+          for (let j = 0; j < teams[b].blocks.length; j += 1) {
+            const leftBlock = teams[a].blocks[i];
+            const rightBlock = teams[b].blocks[j];
+            if (!leftBlock || !rightBlock) continue;
+            const next = blockSwapCost(stats, a, b, leftBlock, rightBlock, 0);
             const nextScore = score(next);
             // 균형이 좋아지거나, 균형이 그대로면서 전주·전전주와 덜 겹치면 바꾼다.
-            const delta = affinity ? overlapDeltaForSwap(affinity, a, b, left, right, pairWeights) : 0;
+            const delta = affinity ? overlapDeltaForBlockSwap(affinity, a, b, leftBlock, rightBlock, pairWeights) : 0;
             const better = nextScore < best || (nextScore === best && delta < 0);
             if (!better) continue;
-            teams[a].members[i] = right;
-            teams[b].members[j] = left;
-            stats[a] = teamStats(teams[a].members);
-            stats[b] = teamStats(teams[b].members);
+            if (!blockSwapAllowed(teams, a, b, i, j, conflictPairs)) continue;
+            teams[a].blocks[i] = rightBlock;
+            teams[b].blocks[j] = leftBlock;
+            stats[a] = teamStats(teamMembers(teams[a]));
+            stats[b] = teamStats(teamMembers(teams[b]));
             best = nextScore;
             overlap += delta;
             if (affinity) {
-              affinity[a] = affinityFor(teams[a].members, pairWeights, roster);
-              affinity[b] = affinityFor(teams[b].members, pairWeights, roster);
+              affinity[a] = affinityFor(teamMembers(teams[a]), pairWeights, roster);
+              affinity[b] = affinityFor(teamMembers(teams[b]), pairWeights, roster);
             }
             improved = true;
           }
@@ -560,33 +891,34 @@ function balanceOptimize(teams, { pairWeights = null, maxPasses = 40 } = {}) {
 /**
  * 2단계 — 최근 편성(전주·전전주)과 덜 겹치게.
  * 포지션 분산·팀 인원은 그대로 두고 티어 차이는 +1점까지 허용한다.
- * 스왑 한 번의 겹침 변화는 O(1)로 계산한다.
+ * 덩어리 스왑 한 번의 겹침 변화는 O(1)로 계산한다.
  */
-function refineOverlap(teams, pairWeights, region, maxPasses = 60) {
-  const stats = teams.map((team) => teamStats(team.members));
-  const roster = teams.flatMap((team) => team.members);
-  const affinity = teams.map((team) => affinityFor(team.members, pairWeights, roster));
-  let overlap = overlapCost(teams.map((team) => team.members), pairWeights);
+function refineOverlap(teams, pairWeights, region, conflictPairs = null, maxPasses = 60) {
+  const stats = teams.map((team) => teamStats(teamMembers(team)));
+  const roster = teams.flatMap(teamMembers);
+  const affinity = teams.map((team) => affinityFor(teamMembers(team), pairWeights, roster));
+  let overlap = overlapCost(teams.map(teamMembers), pairWeights);
   for (let pass = 0; pass < maxPasses; pass += 1) {
     let improved = false;
     for (let a = 0; a < teams.length; a += 1) {
       for (let b = a + 1; b < teams.length; b += 1) {
-        for (let i = 0; i < teams[a].members.length; i += 1) {
-          for (let j = 0; j < teams[b].members.length; j += 1) {
-            const left = teams[a].members[i];
-            const right = teams[b].members[j];
-            if (!left || !right) continue;
-            const delta = overlapDeltaForSwap(affinity, a, b, left, right, pairWeights);
+        for (let i = 0; i < teams[a].blocks.length; i += 1) {
+          for (let j = 0; j < teams[b].blocks.length; j += 1) {
+            const leftBlock = teams[a].blocks[i];
+            const rightBlock = teams[b].blocks[j];
+            if (!leftBlock || !rightBlock) continue;
+            const delta = overlapDeltaForBlockSwap(affinity, a, b, leftBlock, rightBlock, pairWeights);
             if (delta >= 0) continue;
-            const next = swapCost(stats, a, b, left, right, overlap + delta);
+            const next = blockSwapCost(stats, a, b, leftBlock, rightBlock, overlap + delta);
             if (next.positionGap > region.positionGap || next.sizeGap > region.sizeGap || next.tierGap > region.tierGap) continue;
-            teams[a].members[i] = right;
-            teams[b].members[j] = left;
-            stats[a] = teamStats(teams[a].members);
-            stats[b] = teamStats(teams[b].members);
+            if (!blockSwapAllowed(teams, a, b, i, j, conflictPairs)) continue;
+            teams[a].blocks[i] = rightBlock;
+            teams[b].blocks[j] = leftBlock;
+            stats[a] = teamStats(teamMembers(teams[a]));
+            stats[b] = teamStats(teamMembers(teams[b]));
             overlap = next.overlap;
-            affinity[a] = affinityFor(teams[a].members, pairWeights, roster);
-            affinity[b] = affinityFor(teams[b].members, pairWeights, roster);
+            affinity[a] = affinityFor(teamMembers(teams[a]), pairWeights, roster);
+            affinity[b] = affinityFor(teamMembers(teams[b]), pairWeights, roster);
             improved = true;
           }
         }
@@ -638,51 +970,92 @@ function draftTeams(roster, count, { pairWeights = null, preferRecency = false, 
   return teams;
 }
 
-/**
- * 자동 배분.
- * @param {Array} players normalizePlayers 결과(또는 CSV 명단에서 만든 선수 목록)
- * @param {{teamCount?:number, variant?:number, recentTeams?:Array, teamKeys?:Array<string>}} options
- *   recentTeams: 직전 1~2회 자체전 팀 편성 — 같은 팀 겹침을 줄이는 데만 쓴다.
- *   teamKeys: 팀 자리별 조끼 색 key(없으면 옐로우·주황·검정).
- * @returns {{teams:Array, teamCount:number, playerCount:number, spread:number,
- *   overlapCount:number, overlapPrev:number, overlap:Object}}
- *   teams[i] = { key, name, color, soft, text, members, total, avg, count, counts }
- */
-export function buildTeams(players, { teamCount = 2, variant = 0, recentTeams = [], teamKeys = null } = {}) {
-  const count = TEAM_COUNTS.includes(Number(teamCount)) ? Number(teamCount) : 2;
-  const colors = teamColorsFor(count, teamKeys);
-  const recent = normalizeRecentTeams(recentTeams);
-  const pairWeights = recent.length ? pairWeightsOf(recent) : null;
-  const prepared = (players || []).map((player) => ({
-    ...player,
-    name: player.name || player.display_name || '팀원',
-    tier: player.tier || null,
-    position: groupOf(player.position),
-    score: Number.isFinite(player.score) ? player.score : tierScore(player.tier),
-  }));
-  const roster = sortForDraft(prepared, Math.max(0, Math.floor(variant) || 0));
-
-  // 후보 편성을 여러 번 짜 보고, 균형은 지키면서 최근 편성 겹침이 가장 적은 것을 쓴다.
-  // (같은 입력이면 같은 결과 — 난수는 seed로 고정되어 있다.)
-  const candidates = [];
-  const consider = (teams) => {
-    const base = balanceOptimize(teams, { pairWeights });
-    const overlap = pairWeights ? overlapCost(teams.map((team) => team.members), pairWeights) : 0;
-    candidates.push({ teams, cost: { ...base, overlap } });
-  };
-  consider(draftTeams(roster, count, { colors }));
-  if (pairWeights && roster.length > 2) {
-    consider(draftTeams(roster, count, { pairWeights, preferRecency: true, colors }));
-    // 직전 편성에서 같이 뛴 선수를 먼저 갈라놓은 순서로 짜 본 후보 — 가장 효과가 크다.
-    const prevIndex = previousTeamIndex(recent);
-    consider(draftTeams(sortForDraft(prepared, 0, null, prevIndex), count, { colors }));
-    const starts = roster.length > 60 ? 0 : 6;
-    for (let index = 0; index < starts; index += 1) {
-      consider(draftTeams(sortForDraft(prepared, 0, index + 1, prevIndex), count, { colors }));
-    }
+/** 덩어리 순서 — 큰 묶음 먼저, 같은 크기·점수끼리는 variant(또는 seed)로 돌리거나 섞는다. */
+function orderBlocks(blocks, { variant = 0, seed = null } = {}) {
+  const ordered = [...blocks].sort((a, b) => {
+    if (a.size !== b.size) return b.size - a.size;
+    if (a.total !== b.total) return b.total - a.total;
+    return String(a.members[0]?.name || '').localeCompare(String(b.members[0]?.name || ''), 'ko');
+  });
+  const out = [];
+  for (let i = 0; i < ordered.length; ) {
+    let j = i;
+    while (j < ordered.length && ordered[j].size === ordered[i].size && ordered[j].total === ordered[i].total) j += 1;
+    const group = ordered.slice(i, j);
+    if (seed === null) out.push(...rotate(group, variant));
+    else out.push(...shuffle(group, seed + i));
+    i = j;
   }
+  return out;
+}
 
-  // 가장 좋은 균형을 기준으로, 포지션 1선·티어 2점까지의 작은 여유 안에서 겹침이 적은 편성을 고른다.
+/** 덩어리 하나가 지금 팀에 들어가면 최근 편성과 얼마나 겹치는가(팀원 전체와의 가중치 합). */
+function blockAffinity(team, block, pairWeights) {
+  let sum = 0;
+  for (const member of block.members) {
+    for (const other of teamMembers(team)) sum += pairWeights.get(pairKey(member.user_id, other.user_id)) || 0;
+  }
+  return sum;
+}
+
+/**
+ * 덩어리 드래프트 — 큰 묶음부터, 분리 규칙을 지킬 수 있는 팀 중 인원이 적고 점수가 낮은 팀에 놓는다.
+ * 어느 배치에서도 규칙을 지키는 자리를 못 찾으면 null(다른 순서로 다시 시도한다).
+ */
+function draftBlocks(
+  blocks,
+  count,
+  { colors = null, pairWeights = null, preferRecency = false, variant = 0, seed = null, conflictPairs = null } = {},
+) {
+  const palette = colors || teamColorsFor(count);
+  const teams = Array.from({ length: count }, (_, index) => ({
+    ...(palette[index] || defaultTeamColor(index)),
+    blocks: [],
+  }));
+  if (!blocks.length) return teams;
+  const order = orderBlocks(blocks, { variant, seed });
+  const baseOrder = teams.map((_, index) => index);
+  // 같은 조건의 팀이 여럿이면 variant로 받는 순서를 돌려 '다시 짜기'가 다른 편성을 만들게 한다.
+  const teamOrder = seed === null ? rotate(baseOrder, variant) : shuffle(baseOrder, seed * 31 + count);
+  const rankOf = new Map(teamOrder.map((index, rank) => [index, rank]));
+  for (const block of order) {
+    const stats = teams.map((team) => teamStats(teamMembers(team)));
+    const affinity = pairWeights ? teams.map((team) => blockAffinity(team, block, pairWeights)) : null;
+    const options = baseOrder
+      .filter((index) => blockFitsTeam(teams[index], null, block, conflictPairs))
+      .sort((a, b) => {
+        if (stats[a].count !== stats[b].count) return stats[a].count - stats[b].count;
+        if (preferRecency && affinity && affinity[a] !== affinity[b]) return affinity[a] - affinity[b];
+        if (stats[a].total !== stats[b].total) return stats[a].total - stats[b].total;
+        if (affinity && affinity[a] !== affinity[b]) return affinity[a] - affinity[b];
+        return (rankOf.get(a) ?? a) - (rankOf.get(b) ?? b);
+      });
+    if (!options.length) return null;
+    teams[options[0]].blocks.push(block);
+  }
+  return teams;
+}
+
+/** 규칙 덩어리들 — 묶인 그룹(전이 포함)은 한 덩어리, 나머지 선수는 1명짜리 덩어리. */
+function constraintBlocks(roster, pairGroups, pairWeights) {
+  const byId = new Map(roster.map((player) => [String(player.user_id), player]));
+  const blocks = [];
+  const used = new Set();
+  for (const group of pairGroups || []) {
+    const members = group.map((id) => byId.get(String(id))).filter(Boolean);
+    if (members.length < 2) continue;
+    for (const member of members) used.add(String(member.user_id));
+    blocks.push(makeBlock(members, pairWeights));
+  }
+  for (const player of roster) {
+    if (used.has(String(player.user_id))) continue;
+    blocks.push(makeBlock([player], pairWeights));
+  }
+  return blocks;
+}
+
+/** 후보들의 균형 최솟값으로 '허용 영역'과 그 안의 후보를 만든다(기존 규칙 그대로). */
+function selectionRegion(candidates) {
   const minPosition = Math.min(...candidates.map((item) => item.cost.positionGap));
   const nearBest = candidates.filter((item) => item.cost.positionGap === minPosition);
   const minSize = Math.min(...nearBest.map((item) => item.cost.sizeGap));
@@ -696,20 +1069,220 @@ export function buildTeams(players, { teamCount = 2, variant = 0, recentTeams = 
   const allowed = candidates.filter(
     (item) => item.cost.positionGap <= region.positionGap && item.cost.sizeGap <= region.sizeGap && item.cost.tierGap <= region.tierGap,
   );
-  const chosen = allowed.reduce((best, item) => (item.cost.overlap < best.cost.overlap ? item : best), allowed[0] || candidates[0]);
-  // 포지션·인원·티어 균형을 지킨 채 전주·전전주와 덜 겹치게 다듬는다.
-  if (pairWeights) refineOverlap(chosen.teams, pairWeights, region);
-  const teams = chosen.teams;
+  return { region, allowed };
+}
 
-  const result = teams.map((team) => {
-    const members = [...team.members].sort(memberSort);
+function cloneDraftTeams(teams) {
+  return teams.map((team) => ({ ...team, blocks: [...team.blocks] }));
+}
+
+function draftTeamIds(teams) {
+  return teams.map((team) => teamMembers(team).map((member) => String(member.user_id)));
+}
+
+/**
+ * 허용 영역 안의 후보를 겹침이 적은 순서로 꺼내 다듬고, 전주·전전주와 100% 같은 팀 구성이면 버린다.
+ * 다 써 본 후보는 tried에 남겨 같은 후보를 두 번 다듬지 않는다.
+ * @returns {{teams:Array, cost:Object}|null} 통과한 후보(없으면 null)
+ */
+function chooseCandidate(candidates, tried, { pairWeights = null, recentKeys = null, conflictPairs = null } = {}) {
+  if (!candidates.length) return null;
+  const { region, allowed } = selectionRegion(candidates);
+  const ordered = [...allowed].sort((a, b) => a.cost.overlap - b.cost.overlap);
+  for (const item of ordered) {
+    if (tried.has(item)) continue;
+    tried.add(item);
+    const teams = cloneDraftTeams(item.teams);
+    if (pairWeights) refineOverlap(teams, pairWeights, region, conflictPairs);
+    if (conflictPairs && separationBroken(teams, conflictPairs)) continue;
+    if (exactMatchLabelsFor(draftTeamIds(teams), recentKeys).length) continue;
+    return { teams, cost: item.cost };
+  }
+  return null;
+}
+
+/** 규칙 없이 배분 — 예전 알고리즘 그대로(전주·전전주와 100% 같은 팀만 거부하고 더 시도). */
+function solveUnconstrained(prepared, { count, colors, recent, pairWeights, variantValue, recentKeys }) {
+  const roster = sortForDraft(prepared, variantValue);
+  const candidates = [];
+  const consider = (teams) => {
+    const draft = asDraftTeams(teams);
+    const base = balanceOptimize(draft, { pairWeights });
+    const overlap = pairWeights ? overlapCost(draft.map(teamMembers), pairWeights) : 0;
+    candidates.push({ teams: draft, cost: { ...base, overlap } });
+  };
+  consider(draftTeams(roster, count, { colors }));
+  const prevIndex = pairWeights ? previousTeamIndex(recent) : null;
+  if (pairWeights && roster.length > 2) {
+    consider(draftTeams(roster, count, { pairWeights, preferRecency: true, colors }));
+    // 직전 편성에서 같이 뛴 선수를 먼저 갈라놓은 순서로 짜 본 후보 — 가장 효과가 크다.
+    consider(draftTeams(sortForDraft(prepared, 0, null, prevIndex), count, { colors }));
+    const starts = roster.length > 60 ? 0 : 6;
+    for (let index = 0; index < starts; index += 1) {
+      consider(draftTeams(sortForDraft(prepared, 0, index + 1, prevIndex), count, { colors }));
+    }
+  }
+  const tried = new Set();
+  let pick = chooseCandidate(candidates, tried, { pairWeights, recentKeys });
+  let extra = 0;
+  const maxExtra = pairWeights && roster.length > 2 ? 16 : 0;
+  while (!pick && extra < maxExtra) {
+    extra += 1;
+    const seed = variantValue * 131 + 100 + extra * 7;
+    consider(draftTeams(sortForDraft(prepared, 0, seed, prevIndex), count, { colors }));
+    consider(draftTeams(sortForDraft(prepared, variantValue + extra, null, prevIndex), count, { colors }));
+    pick = chooseCandidate(candidates, tried, { pairWeights, recentKeys });
+  }
+  if (pick) return { teams: pick.teams, ruleError: null, ruleViolations: [] };
+  // 모든 후보가 전주·전전주와 같은 구성 — 겹침이 가장 적은 것을 돌려주고 사유를 남긴다.
+  const { region } = selectionRegion(candidates);
+  const fallback = candidates.reduce((best, item) => (item.cost.overlap < best.cost.overlap ? item : best), candidates[0]);
+  const teams = cloneDraftTeams(fallback.teams);
+  if (pairWeights) refineOverlap(teams, pairWeights, region);
+  const labels = exactMatchLabelsFor(draftTeamIds(teams), recentKeys);
+  const message = labels.length ? `${labels.join('·')}와 완전히 같은 팀 구성을 피할 수 없어요.` : null;
+  return {
+    teams,
+    ruleError: message,
+    ruleViolations: labels.map((label) => `${label}와 완전히 같은 팀 구성을 피할 수 없어요`),
+  };
+}
+
+/**
+ * 규칙(묶기·분리)을 지키며 배분 — 묶음은 덩어리째, 분리 그룹은 서로 다른 팀에만,
+ * 전주·전전주와 100% 같은 팀 구성은 거부하고 다시 시도한다.
+ */
+function solveConstrained(prepared, { count, colors, recent, pairWeights, variantValue, recentKeys, rules }) {
+  const conflictPairs = rules.conflictPairs;
+  const blocks = constraintBlocks(prepared, rules.pairGroups, pairWeights);
+  const candidates = [];
+  const tried = new Set();
+
+  const attempt = (teams) => {
+    if (!teams) return;
+    if (separationBroken(teams, conflictPairs)) return;
+    const base = balanceOptimize(teams, { pairWeights, conflictPairs });
+    if (separationBroken(teams, conflictPairs)) return;
+    const overlap = pairWeights ? overlapCost(teams.map(teamMembers), pairWeights) : 0;
+    candidates.push({ teams, cost: { ...base, overlap } });
+  };
+
+  // ① 정렬 순서 그대로(같은 크기·점수 묶음만 variant로 돌린다)
+  attempt(draftBlocks(blocks, count, { colors, pairWeights, variant: variantValue, conflictPairs }));
+  if (pairWeights) {
+    attempt(draftBlocks(blocks, count, { colors, pairWeights, preferRecency: true, variant: variantValue, conflictPairs }));
+  }
+  // ② 시드로 섞은 순서들
+  const seeds = blocks.length > 40 ? 8 : 18;
+  for (let index = 1; index <= seeds; index += 1) {
+    attempt(
+      draftBlocks(blocks, count, {
+        colors,
+        pairWeights,
+        variant: variantValue,
+        seed: variantValue * 131 + index,
+        conflictPairs,
+      }),
+    );
+  }
+
+  let pick = chooseCandidate(candidates, tried, { pairWeights, recentKeys, conflictPairs });
+  // ③ 전주·전전주와 완전히 같은 구성이라 거부됐으면 더 많은 시드로 재시도
+  let extra = 0;
+  while (!pick && extra < 28 && candidates.length) {
+    extra += 1;
+    attempt(
+      draftBlocks(blocks, count, {
+        colors,
+        pairWeights,
+        preferRecency: extra % 2 === 0,
+        variant: variantValue,
+        seed: variantValue * 977 + 200 + extra * 13,
+        conflictPairs,
+      }),
+    );
+    pick = chooseCandidate(candidates, tried, { pairWeights, recentKeys, conflictPairs });
+  }
+
+  if (pick) return { teams: pick.teams, ruleError: null, ruleViolations: [] };
+  if (!candidates.length) {
+    const error = '묶기·분리 규칙을 모두 지키면서 팀을 나눌 수 있는 조합이 없어요. 규칙을 줄이거나 팀 수를 바꿔 보세요.';
+    return { teams: null, ruleError: error, ruleViolations: [error] };
+  }
+  // 묶기·분리는 지켰지만 전주·전전주와 완전히 같은 구성을 피할 수 없었다 — 가장 덜 겹치는 후보를 돌려준다.
+  const { region } = selectionRegion(candidates);
+  const fallback = candidates.reduce((best, item) => (item.cost.overlap < best.cost.overlap ? item : best), candidates[0]);
+  const teams = cloneDraftTeams(fallback.teams);
+  if (pairWeights) refineOverlap(teams, pairWeights, region, conflictPairs);
+  const labels = exactMatchLabelsFor(draftTeamIds(teams), recentKeys);
+  const message = labels.length ? `${labels.join('·')}와 완전히 같은 팀 구성을 피할 수 없어요.` : null;
+  return {
+    teams,
+    ruleError: message,
+    ruleViolations: labels.map((label) => `${label}와 완전히 같은 팀 구성을 피할 수 없어요`),
+  };
+}
+
+/**
+ * 자동 배분.
+ * @param {Array} players normalizePlayers 결과(또는 CSV 명단에서 만든 선수 목록)
+ * @param {{teamCount?:number, variant?:number, recentTeams?:Array, teamKeys?:Array<string>,
+ *   constraints?:{mustPair?:Array<Array<string>>, mustSeparate?:Array<Array<string>>}}} options
+ *   recentTeams: 직전 1~2회 자체전 팀 편성 — 같은 팀 겹침을 줄이고, 100% 같은 팀 구성은 피한다.
+ *   teamKeys: 팀 자리별 조끼 색 key(없으면 옐로우·주황·검정).
+ *   constraints: 팀 규칙 — mustPair(같은 팀 묶기)·mustSeparate(다른 팀 분리) 그룹의 선수 ID 목록. 기본값 없음.
+ * @returns {{teams:Array, teamCount:number, playerCount:number, spread:number,
+ *   overlapCount:number, overlapPrev:number, overlap:Object, recentOverlapPairs:number,
+ *   exactMatchAvoided:boolean, ruleError:string|null, ruleViolations:string[],
+ *   pairGroups:string[][], separateGroups:string[][]}}
+ *   teams[i] = { key, name, color, soft, text, members, total, avg, count, counts }
+ */
+export function buildTeams(
+  players,
+  { teamCount = 2, variant = 0, recentTeams = [], teamKeys = null, constraints = null } = {},
+) {
+  const count = TEAM_COUNTS.includes(Number(teamCount)) ? Number(teamCount) : 2;
+  const colors = teamColorsFor(count, teamKeys);
+  const recent = normalizeRecentTeams(recentTeams);
+  const pairWeights = recent.length ? pairWeightsOf(recent) : null;
+  const recentKeys = recentTeamSetKeys(recent);
+  const prepared = (players || []).map((player) => ({
+    ...player,
+    name: player.name || player.display_name || '팀원',
+    tier: player.tier || null,
+    position: groupOf(player.position),
+    score: Number.isFinite(player.score) ? player.score : tierScore(player.tier),
+  }));
+  const variantValue = Math.max(0, Math.floor(variant) || 0);
+  const rules = normalizeConstraints(prepared, constraints || EMPTY_CONSTRAINTS, { teamCount: count });
+  const hasRules = rules.pairGroups.length > 0 || rules.separateGroups.length > 0;
+  const base = { count, colors, recent, pairWeights, variantValue, recentKeys };
+
+  let outcome;
+  if (!rules.ok) {
+    // 불가능한 규칙 — 규칙을 뺀 기본 배분을 돌려주고 사유를 결과에 담는다(크래시·무한 루프 없음).
+    const plain = solveUnconstrained(prepared, base);
+    outcome = { teams: plain.teams, ruleError: rules.error, ruleViolations: [rules.error] };
+  } else if (!hasRules) {
+    outcome = solveUnconstrained(prepared, base);
+  } else {
+    outcome = solveConstrained(prepared, { ...base, rules });
+    if (!outcome.teams) {
+      // 규칙을 지키는 조합이 아예 없음 — 기본 배분으로 대체하고 사유를 남긴다.
+      const plain = solveUnconstrained(prepared, base);
+      outcome = { teams: plain.teams, ruleError: outcome.ruleError, ruleViolations: outcome.ruleViolations };
+    }
+  }
+
+  const result = outcome.teams.map((team) => {
+    const members = [...teamMembers(team)].sort(memberSort);
     const stats = teamStats(members);
     return {
-      key: team.key,
-      name: team.name,
-      color: team.color,
-      soft: team.soft,
-      text: team.text,
+      key: team.key ?? team.preset?.key,
+      name: team.name ?? team.preset?.name,
+      color: team.color ?? team.preset?.color,
+      soft: team.soft ?? team.preset?.soft,
+      text: team.text ?? team.preset?.text,
       members,
       total: stats.total,
       avg: stats.avg,
@@ -721,15 +1294,22 @@ export function buildTeams(players, { teamCount = 2, variant = 0, recentTeams = 
   const totals = result.map((team) => team.total);
   const spread = totals.length ? Math.max(...totals) - Math.min(...totals) : 0;
   const overlap = overlapSummary(result, recent);
+  const exactMatchAvoided = recent.length > 0 && exactRecentMatches(result, recent).length === 0;
 
   return {
     teams: result,
     teamCount: count,
-    playerCount: roster.length,
+    playerCount: prepared.length,
     spread,
     overlap,
     overlapCount: overlap.total,
     overlapPrev: overlap.prev,
+    recentOverlapPairs: overlap.total,
+    exactMatchAvoided,
+    ruleError: outcome.ruleError || null,
+    ruleViolations: outcome.ruleViolations || [],
+    pairGroups: rules.pairGroups,
+    separateGroups: rules.separateGroups,
   };
 }
 

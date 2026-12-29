@@ -1,4 +1,4 @@
-/* JOKBAL.L — v4 뉴모피즘 둥근 유니폼 레이어 (web-0.24.0 · 셸 v73)
+/* JOKBAL.L — v4 뉴모피즘 둥근 유니폼 레이어 (web-0.24.0 · 셸 v73 → web-0.25.0 · 셸 v74: 팀 규칙 버튼·시트)
  *
  * 승인 시안: scratch/jokbal-ux-redesign-v4/ (2026-12-28)
  *   · 단일 다크 무대(#11171F) 위에 유니폼만 직접 뜬다 — 선수별 카드 박스·메탈릭 배경·글로우 없음
@@ -164,7 +164,8 @@ html[data-theme='dark'] .nm-board .seg-field .vote-btn.is-active:active {
 .nm-head {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
+  gap: 8px;
   padding: 0 6px;
   margin-top: -4px;
 }
@@ -491,8 +492,9 @@ html[data-theme='dark'] .nm-board .team-swatch.nm-swatch.is-active {
 
 .nm-shell .nm-footer .btn-ghost,
 .nm-shell .nm-footer .btn-ghost:active {
-  flex: 0 1 auto;
-  padding: 0 16px;
+  flex: 0 0 auto;
+  padding: 0 14px;
+  white-space: nowrap;
   border: 0;
   border-radius: 16px;
   background: #151d28;
@@ -520,6 +522,244 @@ html[data-theme='dark'] .nm-board .team-swatch.nm-swatch.is-active {
 
 .nm-shell .nm-footer .btn-primary:disabled {
   opacity: 0.42;
+}
+
+/* ------------------------------------------------------------------ 팀 규칙 버튼 · 규칙 바텀시트 (web-0.25.0) */
+
+.nm-rules-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--nm-track);
+  color: var(--nm-ink-2);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  box-shadow: -2px -2px 5px rgba(255, 255, 255, 0.03), 3px 3px 6px rgba(0, 0, 0, 0.45),
+    inset 1px 1px 1px rgba(255, 255, 255, 0.05);
+}
+
+.nm-rules-btn:active {
+  transform: translateY(1px);
+}
+
+.nm-rules-btn.has-rules {
+  color: var(--nm-green-text);
+}
+
+.nm-rules-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--nm-green);
+  color: var(--nm-green-ink);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.nm-rules-count[hidden] {
+  display: none;
+}
+
+.nm-board .scrimmage-notice.nm-rule-warn {
+  color: #f5a623;
+  font-weight: 650;
+}
+
+.nm-rule-warn[hidden] {
+  display: none;
+}
+
+.scrimmage-rules-sheet .rule-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scrimmage-rules-sheet .rule-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--surface-3);
+}
+
+.scrimmage-rules-sheet .rule-tab {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 42px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--ink-3);
+  font-family: var(--font);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.scrimmage-rules-sheet .rule-tab.is-active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.scrimmage-rules-sheet .rule-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--green, #15a34a);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.scrimmage-rules-sheet .rule-hint {
+  margin: 0;
+  color: var(--ink-3);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: center;
+  word-break: keep-all;
+}
+
+.scrimmage-rules-sheet .rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scrimmage-rules-sheet .rule-chip {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong, var(--line));
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.scrimmage-rules-sheet .rule-chip.is-selected {
+  border-color: transparent;
+  background: var(--green, #15a34a);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.scrimmage-rules-sheet .rule-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.scrimmage-rules-sheet .rule-error[hidden] {
+  display: none;
+}
+
+.scrimmage-rules-sheet .rule-helper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scrimmage-rules-sheet .rule-helper:empty {
+  display: none;
+}
+
+.scrimmage-rules-sheet .rule-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px dashed var(--line-strong, var(--line));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.scrimmage-rules-sheet .rule-quick-btn:disabled {
+  opacity: 0.42;
+}
+
+.scrimmage-rules-sheet .rule-quick-note {
+  color: var(--ink-4);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.scrimmage-rules-sheet .rule-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scrimmage-rules-sheet .rule-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--surface-3);
+}
+
+.scrimmage-rules-sheet .rule-group-names {
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+.scrimmage-rules-sheet .rule-group-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--ink-3);
+}
+
+.scrimmage-rules-sheet .rule-empty {
+  margin: 4px 0 0;
+  color: var(--ink-4);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: center;
 }
 
 /* ------------------------------------------------------------------ '오늘의 팀' 팝업 — 다크 뉴모피즘 시트 */
