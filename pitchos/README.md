@@ -619,3 +619,31 @@ Safari로 주소를 연 뒤 **공유 → 홈 화면에 추가**. 이후에는 �
   평균·점수가 나오지 않습니다.
 - **검증** — `tests/scrimmageRules.test.js`(32) + 기존 `tests/scrimmage.test.js` 회귀, `npm test` 전원 통과.
   iOS `ScrimmageRulesTests`(27) · Android `ScrimmageRulesTest`(27)가 같은 시나리오를 검증합니다.
+
+## 자체전 팀 짜기 — 회장·부회장 전용 + 4단계 슬라이드 위저드 (web-0.26.0, 셸 v75 · 2026-12-30)
+
+2026-12-30 요청: `"회장만 팀 짤 수 있는 권한을 만들고, 팀 짜기 누르면 한페이지씩 슬라이드로 나와서 설정하게"`.
+버전 `web-0.26.0`, 셸 캐시 `jokbal-shell-v75`(새 파일 `js/lib/scrimmageWizard.js`). **DB 변경 0**(`0046` 초안은 미적용).
+
+- **권한 — 회장(president)·부회장(vice_president)만.** 실제 `team_role` enum은 0018에서
+  `president / vice_president / captain / coach / secretary / player` 로 바뀌어 있어 부회장은
+  `team_members.role = 'vice_president'` 다(별도 컬럼 없음). `team_pre_members.role` 은 가입 전 명단의
+  표시용 직책(captain/coach/secretary/player)이라 권한과 무관하다.
+  - `store.js canBuildScrimmageTeams()` 가 `isBoard(myRole())` — 팀 수정·직책 임명과 같은 경계다.
+  - 경기 상세 자체전 카드의 `[팀 짜기]`·CSV 도구, 팀 → 라인업 탭의 `[팀 짜기]`, `오늘의 팀` 팝업의 `[편성 편집]`
+    모두 이 권한일 때만 보인다. 주장·코치·서기·일반 팀원은 규칙·티어·평균·점수 없는 v4 읽기 전용 그리드다(0040).
+  - 서버: `shared-spec/supabase/migrations/0046_scrimmage_board_only.sql` 초안 —
+    `can_build_scrimmage_teams(p_team)` (SECURITY DEFINER, 활성 president·vice_president만 true)를 만들고
+    `save_scrimmage_teams` 의 권한 검사만 `is_team_manager` → `can_build_scrimmage_teams` 로 바꾼다(그 밖 42501).
+    payload 검증(2·3팀·중복 금지·참석/지각·가입 전 팀원)과 저장은 0043 그대로다.
+- **4단계 슬라이드 위저드** (`js/lib/scrimmageWizard.js` + `home.js createScrimmageWizard`) — 바텀시트 `⚽ 팀 짜기`.
+  - 상단 `1 / 4` ~ `4 / 4` + 4개 점 인디케이터 · 닫기(✕). 하단 `[이전]` / `[다음]` (4단계는 `[다시 짜기]` / `[이대로 저장]`,
+    4단계 본문 왼쪽 위 `← 이전` 링크). 한 화면에 한 단계만.
+  - **1 / 4 팀 수 · 지각 포함** — `2팀`/`3팀` 큰 선택 카드 · `지각 포함` 토글 · `참석 N명` 요약.
+  - **2 / 4 묶기(같은 팀)** — 이름 칩 톡톡 → `선택한 N명 같은 팀 묶기` · 그룹 삭제 · 중복·정원 초과 사유 즉시 표시.
+  - **3 / 4 분리(다른 팀)** — `하위 티어 3명 분리`(3팀일 때만 활성) · 직접 추가·삭제 · 불가 사유 즉시 표시.
+  - **4 / 4 결과 확인 · 스왑 · 저장** — 어두운 무대(#11171F) v4 뉴모피즘 3열 유니폼 그리드 · 8색 조끼 ·
+    `지난 2주 중복 N쌍` 상태줄 · 유니폼 탭 → 다른 팀 탭 → 유니폼 탭 스왑(위반은 강제 차단 없이 `규칙 확인:` 경고).
+  - 규칙 저장은 종전 키 `localStorage jokbal:scrimmageRules:<matchId>`, 저장 payload(`save_scrimmage_teams`)도 종전과 100% 같다.
+- **검증** — `tests/scrimmageWizard.test.js`(신규: 권한·위저드 상태·0046 SQL) 포함 `npm test` 690/690 통과.
+  브라우저(mock Supabase · 390×844@2x) 50/50 통과 — `docs/screenshots/scrimmage-wizard/`.

@@ -1,4 +1,4 @@
-/* JOKBAL.L — v4 뉴모피즘 둥근 유니폼 레이어 (web-0.24.0 · 셸 v73 → web-0.25.0 · 셸 v74: 팀 규칙 버튼·시트)
+/* JOKBAL.L — v4 뉴모피즘 둥근 유니폼 레이어 (web-0.24.0 · 셸 v73 → web-0.25.0 · 셸 v74: 팀 규칙 버튼·시트 → web-0.26.0 · 셸 v75: 회장·부회장 전용 4단계 팀 짜기 위저드)
  *
  * 승인 시안: scratch/jokbal-ux-redesign-v4/ (2026-12-28)
  *   · 단일 다크 무대(#11171F) 위에 유니폼만 직접 뜬다 — 선수별 카드 박스·메탈릭 배경·글로우 없음
@@ -760,6 +760,316 @@ html[data-theme='dark'] .nm-board .team-swatch.nm-swatch.is-active {
   font-size: 12.5px;
   font-weight: 550;
   text-align: center;
+}
+
+/* ------------------------------------------------------------------ 자체전 팀 짜기 4단계 슬라이드 위저드 (web-0.26.0) */
+
+.scrimmage-wizard-sheet .wz {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.scrimmage-wizard-sheet .wz-dots {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 14px;
+}
+
+.scrimmage-wizard-sheet .wz-dot-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-4, #94a3b8);
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.scrimmage-wizard-sheet .wz-dot {
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--surface-3, #e2e8f0);
+  transition: width 0.15s ease;
+}
+
+.scrimmage-wizard-sheet .wz-dot-item.is-done {
+  color: var(--ink-3, #64748b);
+}
+
+.scrimmage-wizard-sheet .wz-dot-item.is-done .wz-dot {
+  background: var(--green, #15a34a);
+  opacity: 0.5;
+}
+
+.scrimmage-wizard-sheet .wz-dot-item.is-active {
+  color: var(--ink, #0f172a);
+  font-weight: 800;
+}
+
+.scrimmage-wizard-sheet .wz-dot-item.is-active .wz-dot {
+  width: 22px;
+  border-radius: 999px;
+  background: var(--green, #15a34a);
+}
+
+.scrimmage-wizard-sheet .wz-step {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.scrimmage-wizard-sheet .wz-step[hidden] {
+  display: none;
+}
+
+.scrimmage-wizard-sheet .wz-title {
+  margin: 0;
+  color: var(--ink, #0f172a);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+
+.scrimmage-wizard-sheet .wz-sub,
+.scrimmage-wizard-sheet .wz-hint {
+  margin: -6px 0 0;
+  color: var(--ink-3, #64748b);
+  font-size: 12.5px;
+  font-weight: 550;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.scrimmage-wizard-sheet .wz-team-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.scrimmage-wizard-sheet .wz-team-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 104px;
+  border: 1px solid var(--line-strong, var(--line, #e2e8f0));
+  border-radius: 20px;
+  background: var(--surface, #fff);
+  color: var(--ink-2, #334155);
+  font-family: var(--font);
+  transition: transform 0.08s ease;
+}
+
+.scrimmage-wizard-sheet .wz-team-card:active {
+  transform: scale(0.98);
+}
+
+.scrimmage-wizard-sheet .wz-team-card-num {
+  font-size: 24px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+}
+
+.scrimmage-wizard-sheet .wz-team-card-sub {
+  color: var(--ink-4, #94a3b8);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.scrimmage-wizard-sheet .wz-team-card.is-active {
+  border-color: transparent;
+  background: var(--green, #15a34a);
+  color: #ffffff;
+  box-shadow: 0 8px 18px rgba(21, 163, 74, 0.26), inset 1px 1px 1px rgba(255, 255, 255, 0.35);
+}
+
+.scrimmage-wizard-sheet .wz-team-card.is-active .wz-team-card-sub {
+  color: rgba(255, 255, 255, 0.86);
+}
+
+.scrimmage-wizard-sheet .wz-late {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--surface-3, #f1f5f9);
+  color: var(--ink, #0f172a);
+}
+
+.scrimmage-wizard-sheet .wz-late-label {
+  color: var(--ink, #0f172a);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.scrimmage-wizard-sheet .wz-attendance {
+  margin: 0;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: var(--surface-2, #f8fafc);
+  color: var(--ink-2, #334155);
+  font-size: 14px;
+  font-weight: 750;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.scrimmage-wizard-sheet .rule-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.scrimmage-wizard-sheet .rule-chip {
+  height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong, var(--line, #e2e8f0));
+  border-radius: 999px;
+  background: var(--surface, #fff);
+  color: var(--ink-2, #334155);
+  font-family: var(--font);
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.scrimmage-wizard-sheet .rule-chip.is-selected {
+  border-color: transparent;
+  background: var(--green, #15a34a);
+  color: #ffffff;
+  font-weight: 800;
+}
+
+.scrimmage-wizard-sheet .rule-error {
+  margin: 0;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(239, 68, 68, 0.12);
+  color: #dc2626;
+  font-size: 12.5px;
+  font-weight: 650;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+
+.scrimmage-wizard-sheet .rule-error[hidden] {
+  display: none;
+}
+
+.scrimmage-wizard-sheet .rule-helper {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.scrimmage-wizard-sheet .rule-quick-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px dashed var(--line-strong, var(--line, #cbd5e1));
+  border-radius: 12px;
+  background: transparent;
+  color: var(--ink-2, #334155);
+  font-family: var(--font);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.scrimmage-wizard-sheet .rule-quick-btn:disabled {
+  opacity: 0.42;
+}
+
+.scrimmage-wizard-sheet .rule-quick-note {
+  color: var(--ink-4, #94a3b8);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.scrimmage-wizard-sheet .rule-quick-note[hidden] {
+  display: none;
+}
+
+.scrimmage-wizard-sheet .rule-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.scrimmage-wizard-sheet .rule-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 14px;
+  border-radius: 14px;
+  background: var(--surface-3, #f1f5f9);
+}
+
+.scrimmage-wizard-sheet .rule-group-names {
+  color: var(--ink, #0f172a);
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  word-break: keep-all;
+}
+
+.scrimmage-wizard-sheet .rule-group-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface, #fff);
+  color: var(--ink-3, #64748b);
+}
+
+.scrimmage-wizard-sheet .rule-empty {
+  margin: 4px 0 0;
+  color: var(--ink-4, #94a3b8);
+  font-size: 12.5px;
+  font-weight: 550;
+  text-align: center;
+}
+
+/* 4단계 — 결과 확인 · 스왑 · 저장 (어두운 무대는 .nm-shell 그대로, 안쪽 여백만 시트에 맞춘다) */
+
+.scrimmage-wizard-sheet .wz-stage {
+  padding: 10px 8px 12px;
+  border-radius: 22px;
+}
+
+.scrimmage-wizard-sheet .wz-back-link {
+  flex: none;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--nm-track);
+  color: var(--nm-ink-3);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.scrimmage-wizard-sheet .wz-footer {
+  width: 100%;
+}
+
+.scrimmage-wizard-sheet .wz-footer .btn[hidden] {
+  display: none;
 }
 
 /* ------------------------------------------------------------------ '오늘의 팀' 팝업 — 다크 뉴모피즘 시트 */

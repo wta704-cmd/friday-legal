@@ -20,7 +20,7 @@ import {
   teamPreMembers,
 } from '../api.js';
 import { HOME_AD_BANNER, KAKAO_JS_KEY } from '../config.js';
-import { state, loadMatches, loadMembers, currentTeam, canManage, memberMap, selectTeam } from '../store.js';
+import { state, loadMatches, loadMembers, currentTeam, canManage, canBuildScrimmageTeams, memberMap, selectTeam } from '../store.js';
 import * as fmt from '../lib/format.js';
 import { draftLineup, PER_SIDE, lineupTeams, rotationGrid, benchPlayers, myQuarters, bibToneForQuarter, normalizePosition } from '../lib/lineup.js';
 import { lineupReveal, countdownText } from '../lib/lineupReveal.js';
@@ -55,10 +55,18 @@ import {
   loadScrimmageRules,
   quickSeparateLowest,
   removeRuleGroup,
-  ruleCount,
   sanitizeRules,
   saveScrimmageRules,
 } from '../lib/scrimmageRules.js';
+import {
+  WIZARD_STEPS,
+  canProceed,
+  clampStep,
+  nextStep,
+  prevStep,
+  stepLabel,
+  wizardFooter,
+} from '../lib/scrimmageWizard.js';
 import { kitForTeam, kitGridColumns, kitPosition, kitTabLabel, renderKits } from '../lib/kit.js';
 import {
   buildScrimmageRoster,
@@ -2677,7 +2685,8 @@ function downloadRosterTemplateFile() {
 
 /** 경기 상세의 자체전 팀 카드. 저장된 편성이 있으면 팀원 누구나 자기 조끼를 본다. */
 function scrimmageCard(match, rows, { onSaved, summary = null, preRows = [] } = {}) {
-  const manager = canManage();
+  // 2026-12-30(0046): 팀 짜기·편집 보드는 회장·부회장만. 다른 운영진(주장·코치·서기)·선수는 저장된 편성 읽기 전용.
+  const builder = canBuildScrimmageTeams();
   const players = scrimmagePlayers(match, rows, preRows);
   // 0040: 일반 팀원은 남의 티어가 NULL이므로, 서버 집계(summary)를 얹어 팀 비율·평균·밸런스를 유지한다.
   const saved = applyScrimmageSummary(hydrateTeams(match.scrimmage_teams, players), summary);
@@ -2686,14 +2695,14 @@ function scrimmageCard(match, rows, { onSaved, summary = null, preRows = [] } = 
   const myId = state.profile?.id;
   const myTeam = saved?.teams.find((team) => team.members.some((member) => member.user_id === myId));
   // 자체전 팀도 '누가 어느 조끼를 입는가'라서 라인업과 같은 규칙으로 잠근다
-  // (0022가 서버에 올라가기 전에도, 일반 팀원은 경기 10분 전까지 팀 편성을 못 본다).
+  // (0022가 서버에 올라가기 전에도, 팀 짜기 권한이 없는 사람은 경기 10분 전까지 팀 편성을 못 본다).
   const reveal = lineupReveal({
     kickoffAt: match.kickoff_at,
-    canManage: manager,
+    canManage: builder,
     revealMode: match.lineup_reveal_mode,
     revealedAt: match.lineup_revealed_at,
   });
-  const hidden = !manager && reveal.locked;
+  const hidden = !builder && reveal.locked;
   const revealText = reveal.revealAt ? fmt.formatClock(reveal.revealAt) : '경기 시작 10분 전';
   const headline = overlapHeadline(overlap);
 
@@ -2718,23 +2727,27 @@ function scrimmageCard(match, rows, { onSaved, summary = null, preRows = [] } = 
           '그때 내 조끼 색과 팀, 팀원 명단을 볼 수 있어요.',
         )
       : saved
-        ? h(
-            'div',
-            { class: 'stack plab-board' },
-            plabBalanceCard(saved.teams),
-            h(
+        ? builder
+          ? h(
               'div',
-              { class: 'plab-team-list' },
-              ...saved.teams.map((team) => plabTeamSummaryCard(team, { mine: team === myTeam, compact: true })),
-            ),
-            overlapLine(overlap),
-          )
+              { class: 'stack plab-board' },
+              plabBalanceCard(saved.teams),
+              h(
+                'div',
+                { class: 'plab-team-list' },
+                ...saved.teams.map((team) => plabTeamSummaryCard(team, { mine: team === myTeam, compact: true })),
+              ),
+              overlapLine(overlap),
+            )
+          : savedScrimmageStage(match, rows, preRows, summary, {
+              hint: '회장·부회장이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
+            })
         : h(
             'p',
             { class: 'hint-box' },
-            manager
+            builder
               ? '참석 인원의 티어와 포지션으로 두세 팀을 자동으로 나눠 보세요. 엑셀 양식으로 명단을 올리면 용병까지 함께 짤 수 있어요.'
-              : '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
+              : '회장·부회장이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
           ),
     hidden ? null : myTeam
       ? h(
@@ -2745,7 +2758,7 @@ function scrimmageCard(match, rows, { onSaved, summary = null, preRows = [] } = 
           h('span', { class: 'my-team-sub' }, `내 팀 · ${myTeam.count}명`),
         )
       : null,
-    manager && !hidden
+    builder && !hidden
       ? h(
           'div',
           { class: 'scrimmage-tools' },
@@ -2757,16 +2770,16 @@ function scrimmageCard(match, rows, { onSaved, summary = null, preRows = [] } = 
           }),
         )
       : null,
-    manager
-      ? button(saved ? '다시 짜기' : '자동 팀 짜기', {
-          kind: saved ? 'ghost' : 'primary',
+    builder
+      ? button('팀 짜기', {
+          kind: saved ? 'soft' : 'primary',
           block: true,
           iconName: 'sparkles',
           disabled: players.length < 2,
           onClick: () => openScrimmageSheet(match, rows, { onSaved, preRows }),
         })
       : null,
-    manager ? (headline ? h('p', { class: 'field-hint' }, `${headline}. 팀원에게는 ${revealText}에 공개됩니다.`) : null) : null,
+    builder && headline ? h('p', { class: 'field-hint' }, `${headline}. 팀원에게는 ${revealText}에 공개됩니다.`) : null,
   );
 }
 
@@ -3033,233 +3046,29 @@ function neumorphKitGrid(team, { kitKey = null, myId = null, interactive = false
   return grid;
 }
 
-/**
- * 팀 규칙 바텀시트 (web-0.25.0) — 운영진 전용.
- * 묶기(같은 팀) / 분리(다른 팀) 2탭에서 인원만 톡톡 골라 추가·삭제한다.
- * 분리 탭에는 빠른 도우미 '하위 티어 3명 분리'(3팀일 때만 활성 · 이미 있으면 중복 방지)가 한 줄로 있다.
- * 바뀐 규칙은 검증을 통과한 것만 바로 적용(onChange)되고, 이 기기의 localStorage에 저장된다.
- */
-function openScrimmageRulesSheet({ match, roster, teamCount, rules: initial, onChange }) {
-  let activeTab = 'pair';
-  let selected = [];
-  let applied = sanitizeRules(initial);
-  let sheet = null;
+// ---------------------------------------------------------------------------
+// 자체전 팀 짜기 — 4단계 슬라이드 위저드 (web-0.26.0 · 2026-12-30)
+//
+// 2026-12-30 요청: "회장만 팀 짤 수 있는 권한을 만들고, 팀 짜기 누르면 한페이지씩 슬라이드로
+// 나와서 설정하게" → 회장(president)·부회장(vice_president) 전용 + 4단계 위저드로 확정.
+//   · 1 / 4 팀 수(2팀·3팀 큰 선택 카드) · 지각 포함 토글 · 참석 인원 요약
+//   · 2 / 4 묶기(같은 팀) — 이름 칩 톡톡 → 2~N명 묶음 추가·삭제
+//   · 3 / 4 분리(다른 팀) — '하위 티어 3명 분리'(3팀일 때만) + 직접 추가·삭제 + 사유 즉시 표시
+//   · 4 / 4 결과 확인 · 스왑 · 저장 — v4 뉴모피즘 3열 유니폼 그리드 · 조끼 색 · 지난 2주 중복 N쌍
+// 상단 단계 표시(1 / 4 + 4개 점) + 닫기(✕, openSheet 기본 헤더) · 하단 [이전]/[다음]
+// (4단계는 [다시 짜기]/[이대로 저장]).
+// 규칙은 종전과 같은 localStorage 키(jokbal:scrimmageRules:<matchId>), 저장 payload도 종전과
+// 100% 같다(save_scrimmage_teams RPC · 서버 0046이 회장·부회장만 허용하는지 다시 검증).
+// 0040: 이 화면은 회장·부회장에게만 열린다 — 주장·코치·서기·선수 화면에는 규칙·티어·평균·점수가 없다.
+// ---------------------------------------------------------------------------
 
-  const tabsHost = h('div', { class: 'rule-tabs', role: 'tablist', 'aria-label': '규칙 종류' });
-  const hint = h('p', { class: 'rule-hint' });
-  const chipsHost = h('div', { class: 'rule-chips', role: 'group', 'aria-label': '선수 고르기' });
-  const addBtn = button('', { block: true, kind: 'soft' });
-  const helperHost = h('div', { class: 'rule-helper' });
-  const groupsHost = h('div', { class: 'rule-groups' });
-  const errorBox = h('p', { class: 'rule-error', role: 'alert', hidden: true });
-
-  const players = () => roster() || [];
-  const count = () => (typeof teamCount === 'function' ? teamCount() : teamCount);
-  const nameOf = (id) => players().find((player) => String(player.user_id) === String(id))?.name || id;
-  const namesOf = (ids) => ids.map(nameOf).join(' · ');
-
-  function showError(text) {
-    errorBox.textContent = text || '';
-    errorBox.hidden = !text;
-  }
-
-  /** 검증을 통과한 규칙만 적용한다 — 불가능한 규칙이면 사유를 보여 주고 그대로 둔다. */
-  function commit(next, { keepSelection = false } = {}) {
-    const check = normalizeConstraints(players(), next, { teamCount: count() });
-    if (!check.ok) {
-      showError(check.error);
-      return false;
-    }
-    applied = sanitizeRules(next);
-    if (!keepSelection) selected = [];
-    showError('');
-    onChange(applied);
-    render();
-    return true;
-  }
-
-  function switchTab(kind) {
-    if (kind === activeTab) return;
-    activeTab = kind;
-    selected = [];
-    showError('');
-    render();
-  }
-
-  function togglePlayer(player) {
-    const id = String(player.user_id);
-    selected = selected.includes(id) ? selected.filter((item) => item !== id) : [...selected, id];
-    showError('');
-    render();
-  }
-
-  function addSelected() {
-    if (selected.length < 2) return;
-    const added = addRuleGroup(applied, activeTab, selected);
-    if (!added.added) {
-      showError('같은 인원 구성이 이미 있어요.');
-      return;
-    }
-    commit(added.rules);
-  }
-
-  function removeAt(index) {
-    commit(removeRuleGroup(applied, activeTab, index), { keepSelection: true });
-  }
-
-  function addLowestThree() {
-    const result = quickSeparateLowest(applied, players(), { teamCount: count(), size: 3 });
-    if (!result.ok) {
-      showError(result.error);
-      return;
-    }
-    selected = [];
-    commit(result.rules);
-  }
-
-  addBtn.addEventListener('click', addSelected);
-
-  function render() {
-    mount(
-      tabsHost,
-      ...[
-        { kind: 'pair', label: '묶기', sub: '같은 팀', total: applied.mustPair.length },
-        { kind: 'separate', label: '분리', sub: '다른 팀', total: applied.mustSeparate.length },
-      ].map((tab) =>
-        h(
-          'button',
-          {
-            class: `rule-tab${activeTab === tab.kind ? ' is-active' : ''}`,
-            type: 'button',
-            role: 'tab',
-            'aria-selected': activeTab === tab.kind ? 'true' : 'false',
-            dataset: { ruleTab: tab.kind },
-            onclick: () => switchTab(tab.kind),
-          },
-          h('span', { class: 'rule-tab-label' }, `${tab.label} · ${tab.sub}`),
-          tab.total ? h('span', { class: 'rule-tab-count' }, String(tab.total)) : null,
-        ),
-      ),
-    );
-
-    hint.textContent =
-      activeTab === 'pair'
-        ? '같이 뛸 인원을 2명 이상 골라 한 팀으로 묶어요.'
-        : '서로 다른 팀에 있어야 할 인원을 골라요.';
-
-    mount(
-      chipsHost,
-      ...players().map((player) => {
-        const id = String(player.user_id);
-        const on = selected.includes(id);
-        return h(
-          'button',
-          {
-            class: `rule-chip${on ? ' is-selected' : ''}`,
-            type: 'button',
-            'aria-pressed': on ? 'true' : 'false',
-            dataset: { rulePlayer: id },
-            onclick: () => togglePlayer(player),
-          },
-          player.name,
-        );
-      }),
-    );
-
-    addBtn.textContent =
-      selected.length >= 2
-        ? activeTab === 'pair'
-          ? `선택한 ${selected.length}명 같은 팀 묶기`
-          : `선택한 ${selected.length}명 다른 팀 분리`
-        : activeTab === 'pair'
-          ? '같은 팀으로 묶을 인원 고르기'
-          : '다른 팀으로 나눌 인원 고르기';
-    addBtn.disabled = selected.length < 2;
-
-    if (activeTab === 'separate') {
-      const threeTeams = count() === 3;
-      const canPick = threeTeams && players().length >= 3;
-      mount(
-        helperHost,
-        h(
-          'button',
-          {
-            class: 'rule-quick-btn',
-            type: 'button',
-            dataset: { action: 'lowest-three-separate' },
-            disabled: !canPick,
-            onclick: addLowestThree,
-          },
-          icon('sparkles', { size: 14 }),
-          h('span', null, '하위 티어 3명 분리'),
-        ),
-        threeTeams ? null : h('span', { class: 'rule-quick-note' }, '3팀일 때 사용할 수 있어요'),
-      );
-    } else {
-      mount(helperHost);
-    }
-
-    const groups = activeTab === 'pair' ? applied.mustPair : applied.mustSeparate;
-    if (!groups.length) {
-      mount(
-        groupsHost,
-        h('p', { class: 'rule-empty' }, activeTab === 'pair' ? '묶은 인원이 아직 없어요.' : '분리한 인원이 아직 없어요.'),
-      );
-    } else {
-      mount(
-        groupsHost,
-        ...groups.map((group, index) =>
-          h(
-            'div',
-            { class: 'rule-group', dataset: { ruleGroup: String(index) } },
-            h('span', { class: 'rule-group-names' }, namesOf(group)),
-            h(
-              'button',
-              {
-                class: 'rule-group-x',
-                type: 'button',
-                'aria-label': `${namesOf(group)} 삭제`,
-                onclick: () => removeAt(index),
-              },
-              icon('x', { size: 14 }),
-            ),
-          ),
-        ),
-      );
-    }
-  }
-
-  sheet = openSheet({
-    title: '⚽ 팀 규칙',
-    subtitle: `${match.title} · 이 기기에만 저장돼요`,
-    sheetClass: 'scrimmage-rules-sheet',
-    footer: button('완료', { block: true, size: 'lg', kind: 'primary', onClick: () => sheet?.close() }),
-    render: (body) => {
-      body.appendChild(
-        h('div', { class: 'stack rule-sheet' }, tabsHost, hint, chipsHost, addBtn, errorBox, helperHost, groupsHost),
-      );
-      render();
-    },
-  });
-}
-
-/**
- * 자체전 팀 편집 보드 본체 (web-0.24.0 · v4 뉴모피즘 유니폼)
- * — 자동 팀 짜기 시트(openScrimmageSheet)와 팀 → 라인업 탭의 인라인 배분 보드(scrimmageLineupBoard)가 함께 쓴다.
- *
- * 팀 수(2/3팀) · 지각 포함 → 안쪽 팀 탭(옐로우 6 | 주황 6 | 검정 5 뉴모피즘 세그먼트)
- * → 지금 팀의 8색 조끼 색 → 3열 둥근 유니폼 그리드(6명 3×2 · 5명 3+2 가운데 정렬)
- * → 선수 탭 → 다른 팀 탭 → 선수 탭 스왑 → 이대로 저장.
- * 배경 카드 박스·등번호·티어 배지·점수는 그리지 않는다(0040 타인 티어 비공개).
- * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증) — payload는 종전과 같다.
- */
-function createScrimmageBoard(match, rows, { onSaved = null, imported = null, preRows = [], onRequestClose = null, againLabel = '다시 짜기' } = {}) {
+function createScrimmageWizard(match, rows, { onSaved = null, imported = null, preRows = [], onRequestClose = null, onStepChange = null } = {}) {
   const all = scrimmagePlayers(match, rows, preRows);
   const recent = recentScrimmagesFor(match);
   const savedPayload = match.scrimmage_teams || null;
   const myId = state.profile?.id || null;
   let includeLate = savedPayload?.includeLate !== false;
-  // 이 경기의 묶기(같은 팀)·분리(다른 팀) 규칙 — DB 변경 없이 이 기기(localStorage)에만 둔다(2026-12-29).
+  // 이 경기의 묶기(같은 팀)·분리(다른 팀) 규칙 — DB 변경 없이 이 기기(localStorage)에만 둔다(2026-12-29 키 그대로).
   let rules = loadScrimmageRules(match.id);
   let teamCount = Number(savedPayload?.teamCount) === 3 ? 3 : 2;
   // 저장된 편성 없이 다시 열었는데 분리 그룹이 3명이면 3팀으로 시작해야 규칙이 맞는다(그렇지 않으면 2팀이라 사유가 난다).
@@ -3269,11 +3078,19 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
   let saving = false;
   let teamKeys = null; // 팀 자리별로 고른 조끼 색 key — 다시 짜기·팀 수 변경에도 유지한다
   let activeTeam = 0; // 안쪽 팀 탭(지금 보고 있는 팀 index)
+  let step = 1; // 1 팀 수 · 2 묶기 · 3 분리 · 4 결과·저장
+  let pairSelected = [];
+  let separateSelected = [];
+  let pairError = '';
+  let separateError = '';
 
   function roster() {
     if (imported) return imported;
     return includeLate ? all : all.filter((player) => player.status === 'going');
   }
+
+  const nameOf = (id) => roster().find((player) => String(player.user_id) === String(id))?.name || id;
+  const namesOf = (ids) => ids.map(nameOf).join(' · ');
 
   /** 지금 팀 목록의 색 key를 자리별로 기억한다. */
   function rememberTeamKeys(teams) {
@@ -3352,6 +3169,48 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
   const initialMine = myIndexOf(result.teams);
   activeTeam = initialMine >= 0 ? initialMine : 0;
 
+  // -------------------------------------------------------------------------
+  // DOM — 단계 표시 · 4개 패널 · 하단 버튼
+  // -------------------------------------------------------------------------
+
+  const dotsHost = h('div', { class: 'wz-dots', role: 'list', 'aria-label': '팀 짜기 4단계' });
+
+  // 1단계 — 팀 수 · 지각 포함
+  const teamCards = h('div', { class: 'wz-team-cards', role: 'radiogroup', 'aria-label': '팀 수' });
+  const lateToggle = h(
+    'div',
+    { class: 'nm-late wz-late' },
+    h('span', { class: 'nm-late-label wz-late-label' }, '지각 포함'),
+    switchToggle({
+      checked: includeLate,
+      label: '지각 포함',
+      onChange: (next) => setIncludeLate(next),
+    }),
+  );
+  const attendanceLabel = h('p', { class: 'wz-attendance', dataset: { attendance: '' } });
+
+  // 2단계 — 묶기 (같은 팀)
+  const pairChipsHost = h('div', { class: 'rule-chips wz-chips', role: 'group', 'aria-label': '묶을 선수 고르기' });
+  const pairAddBtn = button('', { block: true, kind: 'soft' });
+  const pairErrorBox = h('p', { class: 'rule-error wz-error', role: 'alert', hidden: true });
+  const pairGroupsHost = h('div', { class: 'rule-groups wz-groups' });
+  pairAddBtn.addEventListener('click', addPair);
+
+  // 3단계 — 분리 (다른 팀)
+  const quickBtn = h(
+    'button',
+    { class: 'rule-quick-btn wz-quick-btn', type: 'button', dataset: { action: 'lowest-three-separate' }, onclick: addLowestThree },
+    icon('sparkles', { size: 14 }),
+    h('span', null, '하위 티어 3명 분리'),
+  );
+  const quickNote = h('span', { class: 'rule-quick-note wz-quick-note' });
+  const separateChipsHost = h('div', { class: 'rule-chips wz-chips', role: 'group', 'aria-label': '분리할 선수 고르기' });
+  const separateAddBtn = button('', { block: true, kind: 'soft' });
+  const separateErrorBox = h('p', { class: 'rule-error wz-error', role: 'alert', hidden: true });
+  const separateGroupsHost = h('div', { class: 'rule-groups wz-groups' });
+  separateAddBtn.addEventListener('click', addSeparate);
+
+  // 4단계 — 결과 확인 · 스왑 · 저장 (어두운 무대 · v4 뉴모피즘 유니폼)
   const tabsHost = h('div', { class: 'nm-tabs-host' });
   const swatchRow = h('div', { class: 'team-color-picker nm-swatches', role: 'group', 'aria-label': '조끼 색 고르기' });
   const gridHost = h('div', { class: 'nm-grid-host', role: 'tabpanel' });
@@ -3359,48 +3218,175 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
   const overlapLabel = h('div', { class: 'scrimmage-overlap-row nm-overlap' });
   const notice = h('p', { class: 'scrimmage-notice nm-notice' });
   const ruleWarn = h('p', { class: 'scrimmage-notice nm-notice nm-rule-warn', hidden: true });
-  const rulesCount = h('span', { class: 'nm-rules-count' });
-  const rulesButton = h(
-    'button',
-    {
-      class: 'nm-rules-btn',
-      type: 'button',
-      dataset: { action: 'scrimmage-rules' },
-      'aria-label': '팀 규칙',
-      onclick: () => openRulesSheet(),
-    },
-    h('span', { class: 'nm-rules-label' }, '규칙'),
-    rulesCount,
-  );
-  const saveButton = button('이대로 저장', { block: true, size: 'lg', iconName: 'check' });
-  const copyButton = button('편성 복사', { kind: 'ghost', iconName: 'copy' });
-  const againButton = button(againLabel, {
-    kind: 'ghost',
-    iconName: 'refresh',
-    onClick: () => {
-      variant += 1;
-      selection = null;
-      result = split();
-      activeTeam = 0;
-      draw(true);
-    },
-  });
-  copyButton.hidden = true;
-  copyButton.addEventListener('click', async () => {
-    const text = [
-      `[자체전 팀] ${match.title}`,
-      ...result.teams.map((team) => `${team.name}: ${team.members.map((member) => member.name).join(', ')}`),
-      describeOverlap(result.overlap) || null,
-    ]
-      .filter(Boolean)
-      .join('\n');
-    try {
-      await copyToClipboard(text);
-      toast('팀 편성을 복사했습니다. 단톡방에 붙여 넣으세요.', { kind: 'ok' });
-    } catch {
-      toast('복사하지 못했습니다. 화면을 캡처해 공유해 주세요.', { kind: 'error' });
+  const backLink = h('button', { class: 'wz-back-link', type: 'button', dataset: { action: 'wizard-back' }, onclick: () => goStep(prevStep(step)) }, '← 이전');
+  const importHint = imported
+    ? h('p', { class: 'nm-hint' }, `올린 명단 ${imported.length}명으로 짜고 있어요. 참석 투표 명단으로 돌아가려면 시트를 닫고 [팀 짜기]를 누르세요.`)
+    : null;
+
+  const panels = {
+    1: h(
+      'section',
+      { class: 'wz-step', dataset: { step: '1' }, 'aria-label': '1단계 팀 수 · 지각 포함' },
+      h('h3', { class: 'wz-title' }, '몇 팀으로 나눌까요?'),
+      h('p', { class: 'wz-sub' }, '팀 수와 지각 포함 여부를 먼저 고르세요.'),
+      teamCards,
+      lateToggle,
+      attendanceLabel,
+    ),
+    2: h(
+      'section',
+      { class: 'wz-step', dataset: { step: '2' }, 'aria-label': '2단계 묶기' },
+      h('h3', { class: 'wz-title' }, '묶기 · 같은 팀'),
+      h('p', { class: 'rule-hint wz-hint' }, '같이 뛸 인원을 2명 이상 골라 한 팀으로 묶어요.'),
+      pairChipsHost,
+      pairAddBtn,
+      pairErrorBox,
+      pairGroupsHost,
+    ),
+    3: h(
+      'section',
+      { class: 'wz-step', dataset: { step: '3' }, 'aria-label': '3단계 분리' },
+      h('h3', { class: 'wz-title' }, '분리 · 다른 팀'),
+      h('p', { class: 'rule-hint wz-hint' }, '서로 다른 팀에 있어야 할 인원을 골라요.'),
+      h('div', { class: 'rule-helper wz-helper' }, quickBtn, quickNote),
+      separateChipsHost,
+      separateAddBtn,
+      separateErrorBox,
+      separateGroupsHost,
+    ),
+    4: h(
+      'section',
+      { class: 'wz-step wz-step-result', dataset: { step: '4' }, 'aria-label': '4단계 결과 확인 · 저장' },
+      h(
+        'div',
+        { class: 'nm-shell wz-stage' },
+        h('div', { class: 'nm-board scrimmage-sheet' }, h('div', { class: 'nm-head' }, summaryLabel, backLink), importHint, tabsHost, swatchRow, gridHost, notice, overlapLabel, ruleWarn),
+      ),
+    ),
+  };
+
+  // 하단 내비게이션 — 1단계 [다음] / 2·3단계 [이전][다음] / 4단계 [다시 짜기][이대로 저장]
+  const prevBtn = button('이전', { kind: 'ghost', onClick: () => goStep(prevStep(step)) });
+  const nextBtn = button('다음', { kind: 'primary', size: 'lg', onClick: () => goStep(nextStep(step)) });
+  const rerollBtn = button('다시 짜기', { kind: 'ghost', iconName: 'refresh', onClick: () => reroll() });
+  const saveBtn = button('이대로 저장', { kind: 'primary', size: 'lg', iconName: 'check', onClick: () => void save() });
+  const footer = h('div', { class: 'scrimmage-footer nm-footer wz-footer' }, prevBtn, rerollBtn, nextBtn, saveBtn);
+
+  const el = h('div', { class: 'wz' }, dotsHost, panels[1], panels[2], panels[3], panels[4]);
+
+  // -------------------------------------------------------------------------
+  // 상태 변경
+  // -------------------------------------------------------------------------
+
+  function setTeamCount(nextCount) {
+    const next = Number(nextCount) === 3 ? 3 : 2;
+    if (next === teamCount) return;
+    // 지금 고른 조끼 색은 자리별로 유지하고, 새로 생긴 팀은 기본 색을 준다.
+    const kept = teamKeys || result.teams.map((team, index) => paletteFor(team)?.key || defaultTeamColor(index).key);
+    teamKeys = teamColorsFor(next, kept).map((item) => item.key);
+    teamCount = next;
+    variant = 0;
+    selection = null;
+    activeTeam = 0;
+    result = split();
+    draw();
+  }
+
+  function setIncludeLate(next) {
+    includeLate = Boolean(next);
+    variant = 0;
+    selection = null;
+    activeTeam = 0;
+    result = split();
+    draw();
+  }
+
+  /** 규칙 변경 — 이 기기에 저장하고 그 규칙으로 다시 짠다(다시 짜기·팀 수 변경에도 유지). */
+  function applyRules(nextRules) {
+    rules = sanitizeRules(nextRules);
+    saveScrimmageRules(match.id, rules);
+    variant = 0;
+    selection = null;
+    activeTeam = 0;
+    result = split();
+  }
+
+  function reroll() {
+    variant += 1;
+    selection = null;
+    result = split();
+    activeTeam = 0;
+    draw();
+  }
+
+  function toggleChip(kind, id) {
+    if (kind === 'pair') {
+      pairSelected = pairSelected.includes(id) ? pairSelected.filter((item) => item !== id) : [...pairSelected, id];
+      pairError = '';
+    } else {
+      separateSelected = separateSelected.includes(id) ? separateSelected.filter((item) => item !== id) : [...separateSelected, id];
+      separateError = '';
     }
-  });
+    draw();
+  }
+
+  /** 검증을 통과한 규칙만 적용한다 — 불가능한 규칙이면 사유를 보여 주고 그대로 둔다. */
+  function commitRules(kind, next, errorText) {
+    const check = normalizeConstraints(roster(), next, { teamCount });
+    if (!check.ok) {
+      if (kind === 'pair') pairError = check.error;
+      else separateError = check.error;
+      draw();
+      return false;
+    }
+    if (kind === 'pair') {
+      pairSelected = [];
+      pairError = '';
+    } else {
+      separateSelected = [];
+      separateError = '';
+    }
+    applyRules(next);
+    draw();
+    return true;
+  }
+
+  function addPair() {
+    if (pairSelected.length < 2) return;
+    const added = addRuleGroup(rules, 'pair', pairSelected);
+    if (!added.added) {
+      pairError = '같은 인원 구성이 이미 있어요.';
+      draw();
+      return;
+    }
+    commitRules('pair', added.rules);
+  }
+
+  function addSeparate() {
+    if (separateSelected.length < 2) return;
+    const added = addRuleGroup(rules, 'separate', separateSelected);
+    if (!added.added) {
+      separateError = '같은 인원 구성이 이미 있어요.';
+      draw();
+      return;
+    }
+    commitRules('separate', added.rules);
+  }
+
+  function removeRule(kind, index) {
+    commitRules(kind, removeRuleGroup(rules, kind, index));
+  }
+
+  function addLowestThree() {
+    const quick = quickSeparateLowest(rules, roster(), { teamCount, size: 3 });
+    if (!quick.ok) {
+      separateError = quick.error;
+      draw();
+      return;
+    }
+    separateSelected = [];
+    commitRules('separate', quick.rules);
+  }
 
   function sameSelection(teamIndex, player) {
     return selection && selection.teamIndex === teamIndex && selection.userId === player.user_id;
@@ -3444,37 +3430,182 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
     window.setTimeout(() => swapped?.classList.remove('is-swapped'), 420);
   }
 
-  /** 규칙 변경 — 이 기기에 저장하고 그 규칙으로 다시 짠다(다시 짜기·팀 수 변경에도 유지). */
-  function applyRules(nextRules) {
-    rules = sanitizeRules(nextRules);
-    saveScrimmageRules(match.id, rules);
-    variant = 0;
-    selection = null;
-    result = split();
-    activeTeam = 0;
-    draw(true);
+  function goStep(target) {
+    const at = clampStep(target);
+    if (at === step) return;
+    if (at > step && !canProceed(step, { playerCount: roster().length })) return;
+    step = at;
+    if (step === 4) {
+      selection = null;
+      if (!result) result = restoredSplit() || split();
+      activeTeam = Math.max(0, Math.min(activeTeam, result.teams.length - 1));
+      if (activeTeam === 0) {
+        const mine = myIndexOf(result.teams);
+        if (mine >= 0) activeTeam = mine;
+      }
+    }
+    draw();
+    onStepChange?.(step);
   }
 
-  function openRulesSheet() {
-    openScrimmageRulesSheet({
-      match,
-      roster: () => roster(),
-      teamCount: () => teamCount,
-      rules,
-      onChange: (next) => applyRules(next),
-    });
+  async function save() {
+    if (saving) return;
+    saving = true;
+    draw();
+    const payload = {
+      teamCount: result.teams.length,
+      includeLate,
+      teams: result.teams.map((team) => ({
+        key: team.key,
+        name: team.name,
+        color: team.color,
+        soft: team.soft,
+        text: team.text,
+        members: team.members.map((member) => member.user_id),
+      })),
+    };
+    try {
+      const saved = await matchesApi.saveScrimmageTeams(match.id, payload);
+      match.scrimmage_teams = saved || payload;
+      toast('팀 편성을 저장했습니다. 팀원 모두가 내 조끼 색을 볼 수 있어요.', { kind: 'ok', ms: 3400 });
+      onRequestClose?.();
+      onSaved?.();
+    } catch (error) {
+      toast(error.message, { kind: 'error', ms: 4400 });
+      saving = false;
+      draw();
+    }
   }
 
-  function draw(animate = false) {
+  // -------------------------------------------------------------------------
+  // 그리기
+  // -------------------------------------------------------------------------
+
+  function renderGroups(host, kind, groups, emptyText) {
+    if (!groups.length) {
+      mount(host, h('p', { class: 'rule-empty wz-empty' }, emptyText));
+      return;
+    }
+    mount(
+      host,
+      ...groups.map((group, index) =>
+        h(
+          'div',
+          { class: 'rule-group wz-group', dataset: { ruleGroup: String(index) } },
+          h('span', { class: 'rule-group-names' }, namesOf(group)),
+          h(
+            'button',
+            {
+              class: 'rule-group-x',
+              type: 'button',
+              'aria-label': `${namesOf(group)} 삭제`,
+              onclick: () => removeRule(kind, index),
+            },
+            icon('x', { size: 14 }),
+          ),
+        ),
+      ),
+    );
+  }
+
+  function renderChips(host, selected, kind, players) {
+    mount(
+      host,
+      ...players.map((player) => {
+        const id = String(player.user_id);
+        const on = selected.includes(id);
+        return h(
+          'button',
+          {
+            class: `rule-chip${on ? ' is-selected' : ''}`,
+            type: 'button',
+            'aria-pressed': on ? 'true' : 'false',
+            dataset: { rulePlayer: id },
+            onclick: () => toggleChip(kind, id),
+          },
+          player.name,
+        );
+      }),
+    );
+  }
+
+  function draw() {
+    const at = clampStep(step);
+    const players = roster();
+    const emptyTeam = result.teams.some((team) => team.count === 0);
+    const blockReason = saveBlockReason();
+    const canSave = !emptyTeam && result.playerCount >= 2 && !blockReason;
+
+    // 상단 — 4개 점 인디케이터(현재 단계 강조 · 지난 단계 체크 색)
+    mount(
+      dotsHost,
+      ...WIZARD_STEPS.map((meta) =>
+        h(
+          'span',
+          {
+            class: `wz-dot-item${meta.step === at ? ' is-active' : ''}${meta.step < at ? ' is-done' : ''}`,
+            role: 'listitem',
+            'aria-current': meta.step === at ? 'step' : null,
+            dataset: { step: String(meta.step) },
+          },
+          h('i', { class: 'wz-dot', 'aria-hidden': 'true' }),
+          h('span', { class: 'wz-dot-label' }, meta.short),
+        ),
+      ),
+    );
+    dotsHost.setAttribute('aria-label', `팀 짜기 ${stepLabel(at)}`);
+
+    for (const [num, panel] of Object.entries(panels)) panel.hidden = Number(num) !== at;
+
+    // 1단계
+    mount(
+      teamCards,
+      ...[2, 3].map((n) =>
+        h(
+          'button',
+          {
+            class: `wz-team-card${teamCount === n ? ' is-active' : ''}`,
+            type: 'button',
+            role: 'radio',
+            'aria-checked': teamCount === n ? 'true' : 'false',
+            dataset: { teamCount: String(n) },
+            onclick: () => setTeamCount(n),
+          },
+          h('b', { class: 'wz-team-card-num' }, `${n}팀`),
+          h('span', { class: 'wz-team-card-sub' }, n === 2 ? '둘로 나눠요' : '셋으로 나눠요'),
+        ),
+      ),
+    );
+    attendanceLabel.textContent = `참석 ${players.length}명`;
+    attendanceLabel.dataset.count = String(players.length);
+
+    // 2단계 — 묶기
+    renderChips(pairChipsHost, pairSelected, 'pair', players);
+    pairAddBtn.textContent =
+      pairSelected.length >= 2 ? `선택한 ${pairSelected.length}명 같은 팀 묶기` : '같은 팀으로 묶을 인원 고르기';
+    pairAddBtn.disabled = pairSelected.length < 2;
+    pairErrorBox.textContent = pairError;
+    pairErrorBox.hidden = !pairError;
+    renderGroups(pairGroupsHost, 'pair', rules.mustPair, '묶은 인원이 아직 없어요.');
+
+    // 3단계 — 분리
+    renderChips(separateChipsHost, separateSelected, 'separate', players);
+    separateAddBtn.textContent =
+      separateSelected.length >= 2 ? `선택한 ${separateSelected.length}명 다른 팀 분리` : '다른 팀으로 나눌 인원 고르기';
+    separateAddBtn.disabled = separateSelected.length < 2;
+    separateErrorBox.textContent = separateError;
+    separateErrorBox.hidden = !separateError;
+    quickBtn.disabled = !(teamCount === 3 && players.length >= 3);
+    quickNote.textContent = teamCount === 3 ? '' : '3팀일 때 사용할 수 있어요';
+    quickNote.hidden = teamCount === 3;
+    renderGroups(separateGroupsHost, 'separate', rules.mustSeparate, '분리한 인원이 아직 없어요.');
+
+    // 4단계 — 결과 확인 · 스왑 · 저장
     if (!result.teams[activeTeam]) activeTeam = 0;
     const current = result.teams[activeTeam] || result.teams[0];
     const kitSpec = kitForTeam(current);
-    const emptyTeam = result.teams.some((team) => team.count === 0);
-    const blockReason = saveBlockReason();
-
     summaryLabel.textContent = `${result.playerCount}명 · ${result.teams.length}팀`;
 
-    // 안쪽 팀 탭 — 옐로우 6 | 주황 6 | 검정 5
     mount(
       tabsHost,
       neumorphTeamTabs(result.teams, {
@@ -3540,148 +3671,75 @@ function createScrimmageBoard(match, rows, { onSaved = null, imported = null, pr
     const ruleMessage = result.ruleError || warnings[0] || '';
     ruleWarn.textContent = ruleMessage ? `규칙 확인: ${ruleMessage}` : '';
     ruleWarn.hidden = !ruleMessage;
-    const ruleTotal = ruleCount(rules);
-    rulesCount.textContent = String(ruleTotal);
-    rulesCount.hidden = ruleTotal === 0;
-    rulesButton.classList.toggle('has-rules', ruleTotal > 0);
-    rulesButton.setAttribute('aria-label', ruleTotal > 0 ? `팀 규칙 ${ruleTotal}개` : '팀 규칙 없음');
     notice.textContent = selection
       ? '바꿀 상대 선수를 다른 팀 탭에서 고른 뒤 탭하세요.'
       : emptyTeam
         ? '팀마다 최소 1명이 필요해요. 팀 수를 줄이거나 참석 인원을 더 모아 주세요.'
         : blockReason || '유니폼을 탭한 뒤 다른 팀 탭에서 선수를 탭하면 서로 바뀝니다.';
     notice.classList.toggle('is-warn', (emptyTeam || Boolean(blockReason)) && !selection);
-    if (animate) {
-      const grid = gridHost.querySelector('.nm-kit-grid');
-      grid?.classList.remove('is-fresh');
-      void grid?.offsetWidth;
-      grid?.classList.add('is-fresh');
+
+    // 하단 버튼 — 단계별로 보임·글자·비활성
+    const nav = wizardFooter(at, { playerCount: players.length, saving, canSave });
+    prevBtn.hidden = !nav.prev;
+    nextBtn.hidden = !nav.next;
+    rerollBtn.hidden = !nav.reroll;
+    saveBtn.hidden = !nav.save;
+    if (nav.prev) {
+      prevBtn.textContent = nav.prev.label;
+      prevBtn.disabled = nav.prev.disabled;
     }
-    saveButton.disabled = saving || result.playerCount < 2 || emptyTeam || Boolean(blockReason);
-    copyButton.hidden = !blockReason;
-    againButton.disabled = result.playerCount < 2;
+    if (nav.next) {
+      nextBtn.textContent = nav.next.label;
+      nextBtn.disabled = nav.next.disabled;
+    }
+    if (nav.reroll) {
+      rerollBtn.disabled = nav.reroll.disabled;
+    }
+    if (nav.save) {
+      saveBtn.replaceChildren(icon('check', { size: 17 }), nav.save.label);
+      saveBtn.disabled = nav.save.disabled;
+    }
   }
 
-  saveButton.addEventListener('click', async () => {
-    if (saving || saveButton.disabled) return;
-    saving = true;
-    saveButton.disabled = true;
-    saveButton.textContent = '저장 중…';
-    const payload = {
-      teamCount: result.teams.length,
-      includeLate,
-      teams: result.teams.map((team) => ({
-        key: team.key,
-        name: team.name,
-        color: team.color,
-        soft: team.soft,
-        text: team.text,
-        members: team.members.map((member) => member.user_id),
-      })),
-    };
-    try {
-      const saved = await matchesApi.saveScrimmageTeams(match.id, payload);
-      match.scrimmage_teams = saved || payload;
-      toast('팀 편성을 저장했습니다. 팀원 모두가 내 조끼 색을 볼 수 있어요.', { kind: 'ok', ms: 3400 });
-      onRequestClose?.();
-      onSaved?.();
-    } catch (error) {
-      toast(error.message, { kind: 'error', ms: 4400 });
-      saving = false;
-      saveButton.textContent = '이대로 저장';
-      draw();
-    }
-  });
-
-  const teamSegment = segmentField(
-    '팀 수',
-    [
-      { value: '2', label: '2팀' },
-      { value: '3', label: '3팀' },
-    ],
-    String(teamCount),
-    (value) => {
-      const nextCount = Number(value) === 3 ? 3 : 2;
-      // 지금 고른 조끼 색은 자리별로 유지하고, 새로 생긴 팀은 기본 색을 준다.
-      const kept = teamKeys || result.teams.map((team, index) => paletteFor(team)?.key || defaultTeamColor(index).key);
-      teamKeys = teamColorsFor(nextCount, kept).map((item) => item.key);
-      teamCount = nextCount;
-      variant = 0;
-      selection = null;
-      result = split();
-      activeTeam = 0;
-      draw(true);
-    },
-  );
-
-  const lateToggle = h(
-    'div',
-    { class: 'nm-late' },
-    h('span', { class: 'nm-late-label' }, '지각 포함'),
-    switchToggle({
-      checked: includeLate,
-      label: '지각 포함',
-      onChange: (next) => {
-        includeLate = next;
-        variant = 0;
-        selection = null;
-        result = split();
-        activeTeam = 0;
-        draw(true);
-      },
-    }),
-  );
-
-  const view = {
-    footer: h('div', { class: 'scrimmage-footer nm-footer' }, copyButton, againButton, saveButton),
-    render(body) {
-      body.appendChild(
-        h(
-          'div',
-          { class: 'stack scrimmage-sheet nm-board' },
-          h('div', { class: 'nm-controls' }, teamSegment.el, lateToggle),
-          imported
-            ? h('p', { class: 'nm-hint' }, `올린 명단 ${imported.length}명으로 짜고 있어요. 참석 투표 명단으로 돌아가려면 시트를 닫고 [자동 팀 짜기]를 누르세요.`)
-            : null,
-          h('div', { class: 'nm-head' }, summaryLabel, rulesButton),
-          tabsHost,
-          swatchRow,
-          gridHost,
-          notice,
-          overlapLabel,
-          ruleWarn,
-        ),
-      );
-      draw(true);
-    },
+  draw();
+  return {
+    el,
+    footer,
+    /** openSheet 헤더(부제목)가 준비된 뒤 현재 단계를 다시 알린다. */
+    announce: () => onStepChange?.(step),
   };
-  const host = h('div');
-  view.render(host);
-  return { el: host.firstElementChild, footer: view.footer };
 }
 
 /**
- * 자동 팀 짜기 시트: 팀 수·지각 포함 → 자동 배분 → 선수 두 명을 탭해 맞바꾸기 → 이대로 저장.
- * 저장은 save_scrimmage_teams RPC(운영진만, 서버가 재검증). 최근 자체전 편성이 있으면
- * 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
+ * 자동 팀 짜기 시트 = 4단계 슬라이드 위저드 (web-0.26.0) — 회장·부회장 전용.
+ * 저장은 save_scrimmage_teams RPC(운영진 중에서도 회장·부회장만, 서버 0046이 재검증).
+ * 최근 자체전 편성이 있으면 같은 팀이었던 선수 쌍을 최대한 갈라 놓고, 겹친 쌍 수를 배지로 보여 준다.
  */
 function openScrimmageSheet(match, rows, { onSaved, imported = null, preRows = [] } = {}) {
-  const all = scrimmagePlayers(match, rows, preRows);
   let sheet = null;
-  const board = createScrimmageBoard(match, rows, {
+  let subtitleEl = null;
+  const suffix = imported ? ` · 올린 명단 ${imported.length}명` : '';
+  const wizard = createScrimmageWizard(match, rows, {
     imported,
     preRows,
     onRequestClose: () => sheet?.close(),
     onSaved,
-  });
-  sheet = openSheet({
-    title: '⚽ 자동 팀 짜기',
-    subtitle: `${match.title} · ${all.length}명 참석${imported ? ` · 올린 명단 ${imported.length}명` : ''}`,
-    footer: board.footer,
-    render: (body) => {
-      body.appendChild(h('div', { class: 'nm-shell' }, board.el));
+    onStepChange: (step) => {
+      if (subtitleEl) subtitleEl.textContent = `${stepLabel(step)} · ${match.title}${suffix}`;
     },
   });
+  sheet = openSheet({
+    title: '⚽ 팀 짜기',
+    subtitle: `${stepLabel(1)} · ${match.title}${suffix}`,
+    sheetClass: 'scrimmage-wizard-sheet',
+    footer: wizard.footer,
+    render: (body) => {
+      subtitleEl = body.closest('.sheet')?.querySelector('.sheet-titles p') || null;
+      body.appendChild(wizard.el);
+      wizard.announce();
+    },
+  });
+  return sheet;
 }
 
 // ---------------------------------------------------------------------------
@@ -3726,27 +3784,14 @@ function lockedScrimmageNotice({ match, reveal, onReveal }) {
 }
 
 /**
- * 일반 팀원의 자체전 보기 (web-0.24.0 · v4 뉴모피즘 유니폼) — 공개 후에는 저장된 팀을
- * 어두운 무대(#11171F) 위 둥근 유니폼으로 보여 준다. 운영진 편집 보드와 같은 안쪽 팀 탭 +
- * 3열 그리드를 쓰지만 탭 이동만 되고 색·스왑·저장은 없다.
- * 등번호·티어 배지·점수·비율 막대는 그리지 않는다(0040 타인 티어 비공개 원칙).
+ * 저장된 자체전 편성의 읽기 전용 v4 뉴모피즘 무대 — 공개된 팀원·다른 운영진·회장·부회장이 같이 쓴다.
+ * 안쪽 팀 탭 + 3열 유니폼 그리드(탭 이동만, 색·스왑·저장 없음). 등번호·티어 배지·점수·비율 막대 없음(0040).
  */
-function memberScrimmageBoard(match, rows, preRows, summary, { onRefresh = null } = {}) {
-  const reveal = lineupReveal({
-    kickoffAt: match.kickoff_at,
-    canManage: false,
-    revealMode: match.lineup_reveal_mode || 'auto',
-    revealedAt: match.lineup_revealed_at || null,
-  });
-  if (reveal.locked) return lockedScrimmageNotice({ match, reveal, onReveal: onRefresh });
+function savedScrimmageStage(match, rows, preRows, summary, { hint = '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.' } = {}) {
   const players = scrimmagePlayers(match, rows, preRows);
   const saved = applyScrimmageSummary(hydrateTeams(match.scrimmage_teams, players), summary);
   if (!saved) {
-    return h(
-      'div',
-      { class: 'card scrimmage-inline' },
-      h('p', { class: 'hint-box' }, '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.'),
-    );
+    return h('div', { class: 'card scrimmage-inline' }, h('p', { class: 'hint-box' }, hint));
   }
   const myId = state.profile?.id || null;
   const myTeam = saved.teams.find((team) => myId && (team.members || []).some((member) => isMyPlayer(member, myId)));
@@ -3781,19 +3826,33 @@ function memberScrimmageBoard(match, rows, preRows, summary, { onRefresh = null 
 }
 
 /**
+ * 일반 팀원(그리고 팀 짜기 권한이 없는 주장·코치·서기)의 자체전 보기 — 공개 전에는 잠금,
+ * 공개 후에는 저장된 팀을 어두운 무대(#11171F) 위 둥근 유니폼으로 보여 준다(읽기 전용).
+ * 등번호·티어 배지·점수·비율 막대는 그리지 않는다(0040 타인 티어 비공개 원칙).
+ */
+function memberScrimmageBoard(match, rows, preRows, summary, { onRefresh = null } = {}) {
+  const reveal = lineupReveal({
+    kickoffAt: match.kickoff_at,
+    canManage: false,
+    revealMode: match.lineup_reveal_mode || 'auto',
+    revealedAt: match.lineup_revealed_at || null,
+  });
+  if (reveal.locked) return lockedScrimmageNotice({ match, reveal, onReveal: onRefresh });
+  return savedScrimmageStage(match, rows, preRows, summary);
+}
+
+/**
  * 팀 → 라인업 탭에서 자체전(`match_type === 'scrimmage'`) 경기를 고르면 1Q~4Q 쿼터 보드 대신
- * v4 뉴모피즘 유니폼 보드를 이 탭 안에 그린다 (web-0.24.0).
- *   · 운영진: 상단 '팀원에게는 10분 전(HH:MM) 공개 + 지금 공개' 배너를 그대로 두고,
- *     그 아래 어두운 무대(.nm-shell #11171F)에 안쪽 팀 탭 · 8색 조끼 · 3열 유니폼 그리드 ·
- *     스왑 · 팀 자동 배분 · 저장(openScrimmageSheet와 같은 편집 보드 본체).
- *   · 일반 팀원: 10분 전 전에는 잠금 안내, 공개 후에는 같은 무대의 읽기 전용 유니폼 그리드.
+ * v4 뉴모피즘 유니폼 보드를 이 탭 안에 그린다 (web-0.24.0 → web-0.26.0 4단계 위저드).
+ *   · 회장·부회장(0046): 상단 '팀원에게는 10분 전(HH:MM) 공개 + 지금 공개' 배너 + [팀 짜기] 버튼
+ *     → 4단계 슬라이드 위저드 시트(openScrimmageSheet). 아래에는 저장된 편성을 읽기 전용으로 보여 준다.
+ *   · 그 밖(주장·코치·서기·일반 팀원): 팀 짜기 버튼 없음 — 저장된 편성 읽기 전용(memberScrimmageBoard).
  */
 export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null, onSaved = null, onRefresh = null } = {}) {
-  if (!canManage()) return memberScrimmageBoard(match, rows, preRows, summary, { onRefresh });
+  if (!canBuildScrimmageTeams()) return memberScrimmageBoard(match, rows, preRows, summary, { onRefresh });
 
   let revealMode = match.lineup_reveal_mode || 'auto';
   let revealedAt = match.lineup_revealed_at || null;
-  const board = createScrimmageBoard(match, rows, { preRows, onSaved, againLabel: '팀 자동 배분' });
   const holder = h('div', { class: 'scrimmage-inline nm-inline' });
 
   function draw() {
@@ -3807,7 +3866,28 @@ export function scrimmageLineupBoard(match, rows, { preRows = [], summary = null
         draw();
       },
     });
-    mount(holder, banner, h('div', { class: 'nm-shell' }, board.el, board.footer));
+    const startButton = button('팀 짜기', {
+      kind: 'primary',
+      block: true,
+      size: 'lg',
+      iconName: 'sparkles',
+      onClick: () =>
+        openScrimmageSheet(match, rows, {
+          preRows,
+          onSaved: () => {
+            draw();
+            onSaved?.();
+          },
+        }),
+    });
+    mount(
+      holder,
+      banner,
+      startButton,
+      savedScrimmageStage(match, rows, preRows, summary, {
+        hint: '참석 인원의 티어와 포지션으로 두세 팀을 나눠 보세요. [팀 짜기]를 누르면 4단계로 안내해요.',
+      }),
+    );
   }
 
   draw();
@@ -3853,12 +3933,14 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
     render: async (body) => {
       mount(body, spinner('오늘의 팀을 불러오는 중…'));
       if (!state.members.length && state.teamId) await loadMembers(state.teamId).catch(() => []);
-      const manager = canManage();
+      // 2026-12-30(0046): 편성 편집 버튼은 회장·부회장만. 다른 운영진(주장·코치·서기)·팀원은 읽기 전용.
+      const staff = canManage();
+      const builder = canBuildScrimmageTeams();
       const [rsvps, preRsvps, summary] = await Promise.all([
         loadRsvps(match.id, true),
         loadPreRsvps(match.id, true),
         // 0040: 일반 팀원은 남의 개인 티어가 NULL이라 서버 집계로 팀 정보를 얹는다(화면에 티어는 안 그린다).
-        !manager && match.scrimmage_teams
+        !staff && match.scrimmage_teams
           ? matchesApi.scrimmageSummary(match.id).catch(() => null)
           : Promise.resolve(null),
       ]);
@@ -3871,9 +3953,9 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
           emptyState({
             iconName: 'users',
             title: '아직 팀 편성이 없어요',
-            body: manager
-              ? '경기 상세의 자체전 팀 카드에서 팀을 짜면 여기에 내 조끼 색과 팀원이 표시됩니다.'
-              : '운영진이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
+            body: builder
+              ? '경기 상세의 자체전 팀 카드에서 [팀 짜기]를 누르면 여기에 내 조끼 색과 팀원이 표시됩니다.'
+              : '회장·부회장이 팀을 짜면 여기에서 내 조끼 색과 팀원 명단을 볼 수 있습니다.',
           }),
         );
         return;
@@ -3960,7 +4042,7 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
       drawHero();
       drawMini();
 
-      const adminButton = manager
+      const adminButton = builder
         ? button('편성 편집', {
             kind: 'primary',
             block: true,
@@ -3988,11 +4070,11 @@ export function openTodayTeamsSheet(match, ctx = null, { onChanged = null } = {}
           heroHost,
           tabsHost,
           miniHost,
-          manager
+          builder
             ? h(
                 'div',
                 { class: 'today-teams-admin' },
-                h('p', { class: 'nm-hint' }, '운영진은 편성 편집에서 조끼 색·팀원을 바로 바꿀 수 있어요.'),
+                h('p', { class: 'nm-hint' }, '회장·부회장은 편성 편집에서 조끼 색·팀원을 바로 바꿀 수 있어요.'),
                 adminButton,
               )
             : null,

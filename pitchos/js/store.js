@@ -68,6 +68,14 @@ export function canEditTeam() {
   return isBoard(myRole());
 }
 
+/**
+ * 자체전 팀 짜기 권한 — 회장·부회장만(2026-12-30, 서버 0046 can_build_scrimmage_teams).
+ * 주장·코치·서기(운영진)와 선수는 팀 짜기 버튼·편집 보드가 없고 저장된 편성만 읽는다.
+ */
+export function canBuildScrimmageTeams() {
+  return isBoard(myRole());
+}
+
 /** 회장: 팀 삭제, 회장 위임, 회장 직책 변경. */
 export function isTeamPresident() {
   return isPresident(myRole());
