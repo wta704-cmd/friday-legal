@@ -64,6 +64,7 @@ import {
   matchRow,
   openCreateMatch,
   openMatchSheet,
+  openPitchForm,
   scrimmageLineupBoard,
 } from './home.js';
 import { refreshMatchBar } from './matchBar.js';
@@ -1509,6 +1510,15 @@ function venueZone(team, ctx) {
             iconName: 'search',
             onClick: () => openVenueBrowser({ mode: team.mode }),
           }),
+          // 구장 크기(4점) 등록 입구 — 2026-12-15 팀 탭 개편 때 빠졌던 버튼을 되살림.
+          canManage()
+            ? button('구장 크기 등록', {
+                kind: 'soft',
+                size: 'sm',
+                iconName: 'plus',
+                onClick: () => openPitchForm(ctx),
+              })
+            : null,
         ),
         h(
           'div',

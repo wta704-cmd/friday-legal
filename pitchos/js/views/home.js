@@ -29,6 +29,7 @@ import { buildMatchPatch, autoTitle, defaultDeadline } from '../lib/matchEdit.js
 import { addressText, directionsOptions, openDirections } from '../lib/venueLinks.js';
 import { shareMatch as shareMatchAction, matchShareUrl, appBaseUrl, directionsUrl, copyToClipboard } from '../lib/share.js';
 import { calibrationPrefill, calibrationSummary } from '../lib/venueShare.js';
+import { PITCH_CORNERS, shortEdges, edgeWarningText, pitchDiagramSvg } from '../lib/pitchGuide.js';
 import {
   TEAM_PALETTE,
   applyScrimmageSummary,
@@ -1990,14 +1991,7 @@ function geoPosition() {
   });
 }
 
-const CORNERS = [
-  { key: 'near_left', label: '① 가까운 왼쪽' },
-  { key: 'near_right', label: '② 가까운 오른쪽' },
-  { key: 'far_right', label: '③ 먼 오른쪽' },
-  { key: 'far_left', label: '④ 먼 왼쪽' },
-];
-
-function openPitchForm(ctx) {
+export function openPitchForm(ctx) {
   const team = currentTeam();
   const defaults = team.mode === 'soccer' ? { w: '105', h: '68' } : { w: '40', h: '20' };
 
@@ -2027,11 +2021,14 @@ function openPitchForm(ctx) {
   const sharedNote = h('p', { class: 'field-hint', hidden: true });
   let venuePrefillToken = 0;
 
-  const cornerFields = CORNERS.map((corner) => {
+  // 네 점이 다 찍혔는데 이웃한 변이 너무 짧으면(풋살 10m·축구 20m 미만) 저장은 막지 않고
+  // 경고만 보여 준다 — 어느 꼭짓점을 잘못 찍었는지(1.7m 납작한 구장) 바로 알아채도록.
+  const warnBox = h('div', { class: 'pg-warn', role: 'status', hidden: true });
+  const cornerFields = PITCH_CORNERS.map((corner, index) => {
     const lat = input({ label: '위도', type: 'number', step: '0.000001', inputmode: 'decimal', placeholder: '37.5…' });
     const lon = input({ label: '경도', type: 'number', step: '0.000001', inputmode: 'decimal', placeholder: '127.0…' });
-    // 1줄 코너 행에 보이는 상태(미입력 / 좌표). 위도·경도 입력칸 자체는 접기 안에 있다.
-    const stateEl = h('span', { class: 'ux-corner-state' }, '미입력');
+    // 1줄 코너 행에 보이는 상태(아직 / ✓ 좌표). 위도·경도 입력칸 자체는 접기 안에 있다.
+    const stateEl = h('span', { class: 'ux-corner-state' }, '아직');
     function syncState() {
       const a = lat.input.value.trim();
       const b = lon.input.value.trim();
@@ -2039,33 +2036,140 @@ function openPitchForm(ctx) {
       const n = Number(a);
       const m = Number(b);
       stateEl.classList.toggle('is-set', set);
-      stateEl.textContent = set && Number.isFinite(n) && Number.isFinite(m) ? `${n.toFixed(5)}, ${m.toFixed(5)}` : set ? '입력됨' : '미입력';
+      stateEl.textContent = set && Number.isFinite(n) && Number.isFinite(m) ? `✓ ${n.toFixed(5)}, ${m.toFixed(5)}` : set ? '✓ 입력됨' : '아직';
     }
-    const here = button('현재 위치', {
+    // 꼭짓점 버튼 — 바로 위치를 찍지 않고, 어느 자리인지 구장 도면 팝업을 먼저 띄운다.
+    const here = button('위치 찍기', {
       kind: 'soft',
       size: 'sm',
       iconName: 'pin',
-      onClick: async (event) => {
-        const target = event.currentTarget;
-        target.disabled = true;
-        try {
-          const coords = await geoPosition();
-          lat.input.value = coords.latitude.toFixed(6);
-          lon.input.value = coords.longitude.toFixed(6);
-          syncState();
-          toast(`정확도 ±${Math.round(coords.accuracy)}m로 기록했습니다.`, { kind: 'ok' });
-        } catch (error) {
-          toast(error.message, { kind: 'error', ms: 4600 });
-        } finally {
-          target.disabled = false;
-        }
-      },
+      onClick: () => openCornerGuide(index),
     });
-    lat.input.addEventListener('input', syncState);
-    lon.input.addEventListener('input', syncState);
+    lat.input.addEventListener('input', () => {
+      syncState();
+      syncEdgeWarning();
+    });
+    lon.input.addEventListener('input', () => {
+      syncState();
+      syncEdgeWarning();
+    });
     syncState();
     return { ...corner, lat, lon, here, stateEl, syncState };
   });
+
+  /** 지금 입력칸에 있는 네 좌표(PITCH_CORNERS 순서, 빈 칸은 null). */
+  function currentCorners() {
+    return cornerFields.map((corner) => {
+      const a = corner.lat.input.value.trim();
+      const b = corner.lon.input.value.trim();
+      const lat = Number(a);
+      const lon = Number(b);
+      return a && b && Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+    });
+  }
+
+  function syncEdgeWarning() {
+    const text = edgeWarningText(shortEdges(currentCorners(), team.mode));
+    warnBox.hidden = !text;
+    warnBox.textContent = text;
+  }
+
+  /** 꼭짓점 [위치 찍기] 팝업 — 구장 도면에서 어느 자리인지 보여 주고 그 자리에서 찍는다. */
+  function openCornerGuide(index) {
+    const corner = cornerFields[index];
+    const doneKeys = cornerFields
+      .filter((item) => item.lat.input.value.trim() && item.lon.input.value.trim())
+      .map((item) => item.key);
+    const already = doneKeys.includes(corner.key);
+
+    const gpsLine = h('p', { class: 'pg-gps', role: 'status' }, '현재 위치 확인 중…');
+    const errorLine = h('p', { class: 'pg-error', hidden: true });
+    const captureBtn = button('지금 이 지점 찍기', {
+      kind: 'primary',
+      size: 'lg',
+      iconName: 'pin',
+      onClick: () => void capture(),
+    });
+    let closeFn = null;
+    let locating = false;
+
+    function showGps(coords) {
+      const acc = Math.round(Number(coords.accuracy) || 0);
+      gpsLine.classList.remove('is-warn', 'is-ok');
+      errorLine.hidden = true;
+      if (acc > 20) {
+        gpsLine.classList.add('is-warn');
+        gpsLine.textContent = `GPS 정확도 ±${acc}m · 정확도가 낮아요. 잠시 서서 기다렸다 다시 찍어 보세요.`;
+      } else {
+        gpsLine.classList.add('is-ok');
+        gpsLine.textContent = `GPS 정확도 ±${acc}m · 이 자리에서 찍을 수 있어요.`;
+      }
+    }
+    function showGpsError(message) {
+      gpsLine.classList.remove('is-warn', 'is-ok');
+      gpsLine.textContent = '위치를 확인하지 못했어요.';
+      errorLine.hidden = false;
+      errorLine.textContent = message;
+    }
+
+    async function locate() {
+      if (locating) return;
+      locating = true;
+      try {
+        showGps(await geoPosition());
+      } catch (error) {
+        showGpsError(error.message);
+      } finally {
+        locating = false;
+      }
+    }
+
+    async function capture() {
+      if (captureBtn.disabled) return;
+      captureBtn.disabled = true;
+      errorLine.hidden = true;
+      try {
+        const coords = await geoPosition();
+        corner.lat.input.value = coords.latitude.toFixed(6);
+        corner.lon.input.value = coords.longitude.toFixed(6);
+        corner.syncState();
+        syncEdgeWarning();
+        toast(`${corner.label} 위치를 정확도 ±${Math.round(coords.accuracy)}m로 기록했습니다.`, { kind: 'ok', ms: 3200 });
+        closeFn?.();
+      } catch (error) {
+        showGpsError(error.message);
+        captureBtn.disabled = false;
+      }
+    }
+
+    const pop = openSheet({
+      title: corner.label,
+      sheetClass: 'pg-sheet',
+      render: (body, { close }) => {
+        closeFn = close;
+        body.appendChild(
+          h(
+            'div',
+            { class: 'pg-body' },
+            h('div', { class: 'pg-diagram', html: pitchDiagramSvg({ activeKey: corner.key, doneKeys }) }),
+            h('p', { class: 'pg-lead' }, '여기에 서서 찍어 주세요'),
+            h('p', { class: 'pg-desc' }, corner.desc),
+            already ? h('p', { class: 'pg-note' }, '이미 찍힌 지점이에요. 다시 찍으면 새 위치로 바뀝니다.') : null,
+            gpsLine,
+            errorLine,
+            h(
+              'div',
+              { class: 'pg-actions' },
+              button('취소', { kind: 'ghost', size: 'lg', onClick: () => close() }),
+              captureBtn,
+            ),
+          ),
+        );
+        void locate();
+      },
+    });
+    pop.overlay.classList.add('pg-overlay');
+  }
 
   /**
    * 같은 구장에 이미 등록된 4점(다른 팀 포함)을 빈 칸에만 채운다. 사용자가 입력한 값은
@@ -2082,6 +2186,7 @@ function openPitchForm(ctx) {
       corner.lon.input.value = String(prefill.corners[index].lon);
     });
     cornerFields.forEach((corner) => corner.syncState());
+    syncEdgeWarning();
     if (!widthTouched && prefill.width !== null) width.input.value = String(prefill.width);
     if (!heightTouched && prefill.height !== null) height.input.value = String(prefill.height);
     if (prefill.isIndoor !== null) {
@@ -2111,10 +2216,10 @@ function openPitchForm(ctx) {
 
   const sheet = openSheet({
     title: '구장 크기 등록',
-    subtitle: '골대 뒤 왼쪽부터 시계 방향으로 네 꼭짓점을 찍습니다.',
+    subtitle: '골대 뒤 왼쪽부터 ①②③④ 순서로 네 꼭짓점을 찍습니다.',
     sheetClass: 'ux-pitch-sheet',
     render: (body) => {
-      // 좌표 8칸(위도·경도)은 보통 [현재 위치]로 채우므로 접기 안에 둔다.
+      // 좌표 8칸(위도·경도)은 보통 [위치 찍기] 팝업으로 채우므로 접기 안에 둔다.
       const coordsAcc = uxAccordion({
         label: '좌표 직접 입력',
         summary: '구장 크기 · 위도·경도 8칸',
@@ -2135,7 +2240,7 @@ function openPitchForm(ctx) {
         h(
           'div',
           { class: 'stack' },
-          h('p', { class: 'ux-cap ux-cap-first' }, '내 골대 뒤 왼쪽 → 오른쪽 → 상대 골대 오른쪽 → 왼쪽 순서로, 구장 네 귀퉁이에 서서 [현재 위치]를 누르면 정확합니다.'),
+          h('p', { class: 'ux-cap ux-cap-first' }, '내 골대 뒤 왼쪽부터 ①②③④ 순서예요. 각 줄의 [위치 찍기]를 누르면 어느 꼭짓점인지 구장 그림 팝업으로 알려 줘요.'),
           name.el,
           h(
             'div',
@@ -2172,6 +2277,7 @@ function openPitchForm(ctx) {
             ),
             coordsAcc.el,
           ),
+          warnBox,
           button('구장 저장', {
             block: true,
             size: 'lg',
@@ -2200,7 +2306,7 @@ function openPitchForm(ctx) {
                 const lat = Number(corner.lat.value);
                 const lon = Number(corner.lon.value);
                 if (!Number.isFinite(lat) || !Number.isFinite(lon)) {
-                  return toast(`${corner.label} 좌표를 입력하거나 [현재 위치]를 눌러 주세요.`, { kind: 'error', ms: 4200 });
+                  return toast(`${corner.label} 좌표를 입력하거나 [위치 찍기]를 눌러 주세요.`, { kind: 'error', ms: 4200 });
                 }
                 if (lat < -90 || lat > 90) return toast(`${corner.label} 위도가 범위를 벗어났습니다.`, { kind: 'error' });
                 if (lon < -180 || lon > 180) return toast(`${corner.label} 경도가 범위를 벗어났습니다.`, { kind: 'error' });
